@@ -21,12 +21,22 @@ wreck the month [2][3].
   done, comes back every year, or fills up again. What was paid from a goal that's done after use counts as reached, so it asks
   for nothing more.
 - **A big bill gets a goal of its own.** The card about it, and the one on payday, open a goal with its name, amount and date
-  filled in. From then on the goal's card says it, and the money for it isn't in any other goal.
+  filled in. From then on the goal's card says it, and the money for it isn't in any other goal. Pay that just came is one of
+  the paydays before the bill, so payday asks for what was said the day before. The last one asks for all that's left, however
+  near the date is: that money is kept for the bill already. Buys that are unusual but come nearly every month get a goal the
+  same way, when another goal takes the rest.
+- **Goals that hold more than there is** are put right where it went wrong. When money was taken out without saying from where,
+  and all of it can have come from one goal, the card opens that line to pick it: taking it out of a goal as well would leave
+  the gap as it was. When only a part of it did, or a savings balance you typed is lower than the goals, just the difference
+  moves out of one of them.
 - **What a month asks for** is what's left over the months to the date, this one included [4]. It goes by what was there when
   the month began, so it holds still while you pay into it, and a missed month spreads over the rest by itself. Paying what it
-  asks lands exactly on the target by the date, tried on 500 random plans.
+  asks lands exactly on the target by the date, tried on 500 random plans. One that comes back every year begins its months
+  again the month after it was paid. The payday card shares what's left of a month's part by the paydays left in that month, and
+  the last payday before the date asks for the rest.
 - **No verdict.** A goal is never "at risk". When a month asks for clearly more than it did when the plan began, the card says
-  both figures and offers a later date. Changing the amount or the date begins the plan again.
+  both figures and offers a later date. Changing the amount or the date begins the plan again. A goal for a bill goes by
+  paydays, once those are known, so then the payday card is the one that says how much.
 - **When it gets there is a range**, from how much your months differ, or only the earliest month when the range is too wide.
 - **Paid from savings.** An expense can say it was paid from a goal, all of it or a part. That part isn't this month's
   spending, and it isn't in the budget, the forecast or "above your usual". It still pays the bill it was for.

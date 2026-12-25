@@ -8,7 +8,7 @@ import { budgetPlan, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow } from "../src/lib/cash.ts"
 import { shiftDay, shiftMonth } from "../src/lib/dates.ts"
 import { detailOf, previewOf } from "../src/lib/describe.ts"
-import { goalNamed, goalNews, isUsed, paceOf, reachOf, refundOf, replanned, savingsOf } from "../src/lib/goals.ts"
+import { goalNamed, goalNews, isUsed, overdrew, paceOf, reachOf, refundOf, replanned, savingsOf } from "../src/lib/goals.ts"
 import { intoGoal, withGoal, withoutGoal } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import type { Data, Entry, SavingGoal } from "../src/lib/model.ts"
@@ -131,6 +131,36 @@ test("a goal that comes back every year moves on once it was paid from", () => {
   // Something else that savings paid about then doesn't move the date.
   const other = { ...pays, note: "hospital", goal: "" }
   assert.equal(plan({ ...goal, rest: true }, [save("2026-01-05", 20000, "trip"), other], "2026-06-20").by, "2026-06-10")
+})
+
+test("a goal that comes back begins its months again the month after it's paid", () => {
+  const goal = { name: "Registration", amount: 1200000, by: "2026-11-10", again: "year" as const, from: "2026-08-20" }
+  const put = [...["2026-09-04", "2026-10-02", "2026-10-30"].map((d) => save(d, 3300, "trip")), save("2026-11-06", 2100, "trip")]
+  const paid: Entry = { ...save("2026-11-10", 12000, "trip"), category: "bills", note: "registration" }
+  const on = (today: string, ...more: Entry[]) => (({ by, need, put: into, grown }) => ({ by, need, put: into, grown }))(plan(goal, [...put, paid, ...more], today))
+  // November's part went into the one that's paid. Then it's ₱12,000 over the 11 months to October.
+  assert.deepEqual(on("2026-11-20"), { by: "2027-11-10", need: 0, put: 210000, grown: null })
+  assert.deepEqual(on("2026-12-05"), { by: "2027-11-10", need: 110000, put: 0, grown: null }, "nothing has grown for whoever did all that was asked")
+  assert.deepEqual(on("2026-12-05", save("2026-11-25", 1000, "trip")), { by: "2027-11-10", need: 100000, put: 0, grown: null }, "what went in since comes off it")
+  assert.deepEqual(on("2027-03-05"), { by: "2027-11-10", need: 150000, put: 0, grown: 110000 }, "three months that were missed do show")
+  // The 29th of February is the 28th in most years.
+  const leap = plan({ ...goal, by: "2028-02-29", from: undefined }, [save("2028-01-05", 12000, "trip"), { ...paid, date: "2028-02-25" }], "2028-06-01")
+  assert.equal(leap.by, "2029-02-28")
+  // Kept out of the budget, paying it leaves the budget as it was, and the next month keeps the first part of the new year.
+  const kept = (today: string) => {
+    const entries = [...Array.from({ length: 12 }, (_, i) => save(`${shiftMonth("2025-12", i)}-02`, 1000, "trip")), { ...paid, date: "2026-11-09" }]
+    const data = book(entries.filter((e) => e.date <= today), [{ ...TRIP, ...goal, from: "2025-11-20", first: true }]) // prettier-ignore
+    return budgetPlan(setBudget(data, "2025-12", 800000, undefined, 1), today.slice(0, 7), today)!.kept
+  }
+  assert.deepEqual(["2026-11-08", "2026-11-09", "2026-11-10", "2026-12-01"].map(kept), [100000, 100000, 100000, 110000])
+})
+
+test("taking out more than there ever was counts what was there before Tally", () => {
+  const out = save("2026-12-09", 2000, undefined, true)
+  const bought: Entry = { ...save("2026-12-09", 2000, ""), category: "health", note: "hospital" }
+  const says = (goal: Partial<SavingGoal>, entry: Entry) => overdrew(book([save("2026-10-05", 500), entry], [{ ...LAPTOP, ...goal }]), entry)
+  assert.deepEqual([says({}, out), says({ start: 1000000 }, out)], [true, false])
+  assert.deepEqual([says({}, bought), says({ start: 1000000 }, bought), says({}, { ...bought, goal: undefined })], [true, false, false])
 })
 
 test("a goal that was used asks for nothing more, and one that fills up again does", () => {

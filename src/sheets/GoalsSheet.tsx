@@ -49,7 +49,7 @@ export function GoalsSheet({ data, today, id, add, draft }: { data: Data; today:
         ))}
         {goals.length > 0 && savings.free !== 0 && (
           <p className="flex justify-between py-2 text-row money">
-            <span className="text-muted">{savings.free > 0 ? "Not for a goal yet" : "Taken out without saying from where"}</span>
+            <span className="text-muted">{savings.free > 0 ? "Not for a goal yet" : "More in goals than there is"}</span>
             <span className={cx("font-medium", savings.free < 0 && "text-coral")}>{pesos(Math.abs(savings.free))}</span>
           </p>
         )}
@@ -112,7 +112,7 @@ function GoalPage({ state, data, today, onBack, onEdit }: { state: GoalState; da
         {by && !done && <Fact label="By" value={fullDate(by, today)} />}
         {state.reach && <Fact label="At your pace" value={reachText(state.reach)} />}
         {left > 0 && <Fact label="To go" value={pesos(left)} />}
-        {goal.first && !goal.done && <Fact label="Kept out of your budget" value="First" />}
+        {goal.first && !goal.done && <Fact label="Kept out of your budget" value="Yes" />}
       </dl>
       {!goal.done && (
         <div className="mt-4 grid grid-cols-3 gap-2">
@@ -165,9 +165,9 @@ function GoalForm({ was, draft, data, today, onDone }: { was?: GoalState; draft?
   const given: Partial<SavingGoal> = { ...goal, ...draft }
   const [name, setName] = useState(given.name ?? "")
   const [target, setTarget] = useState(text(given.amount))
-  const [when, setWhen] = useState<When>(given.by || !goal ? "date" : given.each ? "each" : "any")
+  const [when, setWhen] = useState<When>(given.by ? "date" : given.each ? "each" : goal ? "any" : "date")
   const [by, setBy] = useState(given.by ?? dayInMonth(shiftMonth(monthOf(today), 6), 31))
-  const [each, setEach] = useState(text(goal?.each))
+  const [each, setEach] = useState(text(given.each))
   const [art, setArt] = useState(goal?.art ?? "")
   const [first, setFirst] = useState(!!goal?.first)
   const [again, setAgain] = useState(!!given.again)
@@ -227,7 +227,9 @@ function GoalForm({ was, draft, data, today, onDone }: { was?: GoalState; draft?
     const before = currentData().goals?.filter((g) => g.id === goal.id || g.rest) ?? [goal]
     change((d) => withoutGoal(d, goal.id, Date.now()))
     const stays = currentData().goals?.some((g) => g.id === goal.id)
-    const kept = goal.done ? `${goal.name} holds money from before Tally. Type savings balance and what's there, and it can go.` : `${goal.name} is kept as finished, with what was there before Tally.`
+    const kept = goal.done
+      ? `Your savings still count what ${goal.name} had before Tally. Type savings balance and what's there, and it can go.`
+      : `${goal.name} is kept as finished, with what was there before Tally.`
     say(stays ? kept : `${goal.name} removed. What was put aside stays in your savings.`, {
       label: "Undo",
       run: () => (change((d) => before.reduce((next, g) => withGoal(next, { ...g, at: Date.now() }), d)), hush()),

@@ -86,6 +86,9 @@ surface. Change a hue or the order and check again: neighbours need to stay apar
 - Exact amounts for what was typed, whole pesos and "about" for what was worked out.
 - A figure keeps its meaning. The big one on Today is what's left for today, down to ₱0; going past it is said underneath.
   Once the month's budget is gone there's nothing to share out, so it's what is left of one of your own light days.
+- An amount to hold to is never less than a day of needs, or it would say to skip meals. Say that it doesn't fit, and by how much.
+- A date Tally picked itself isn't called payday.
+- A button does what its card says, and there's none when it would lead nowhere.
 - Money that isn't settled isn't called short. What a month left over is said once it's finished.
 - Say what changed and for how long: "Only December: Food ₱9,000".
 - Compare like with like: ten days of this month against the same ten of the last one, never against all of it.

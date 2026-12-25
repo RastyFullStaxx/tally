@@ -5,8 +5,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { billsOf, dueThisMonth, maybeBills } from "../src/lib/bills.ts"
 import { dayInMonth, daysBetween, monthOf, shiftDay } from "../src/lib/dates.ts"
-import { completeness, forecastMonth, unusual } from "../src/lib/forecast.ts"
+import { completeness, forecastMonth } from "../src/lib/forecast.ts"
 import { CADENCES, EXPENSES, type Cadence, type Data, type Entry, type ExpenseId } from "../src/lib/model.ts"
+import { unusual } from "../src/lib/needs.ts"
 
 let seq = 0
 const entry = (date: string, pesos: number, note = "lunch", category: ExpenseId = "food", extra: Partial<Entry> = {}): Entry => ({

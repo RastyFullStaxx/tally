@@ -3,7 +3,7 @@
 // whole. When a goal will be reached is a range, worked out from the last months, and nothing at all from too few.
 import { bookOf, type Money } from "./book.ts"
 import { savingsNow } from "./cash.ts"
-import { dayOf, daysBetween, monthOf, shiftDay, shiftMonth, toMonths } from "./dates.ts"
+import { dayInMonth, dayOf, daysBetween, monthOf, shiftDay, shiftMonth, toMonths } from "./dates.ts"
 import { fromSavings, isRefund, isSaving, type Data, type Entry, type SavingGoal } from "./model.ts"
 import { wordsOf } from "./words.ts"
 
@@ -129,17 +129,21 @@ export function startOf(from: string, by: string | null | undefined): string {
   return dayOf(from) >= 16 && (!by || by >= `${next}-15`) ? `${next}-01` : from
 }
 
-/** The date a goal is for. One that comes back every year moves on once it was paid from, or a month after its date. */
-function dateOf(goal: SavingGoal, flows: readonly Money[], today: string): string | null {
-  if (!goal.by || goal.again !== "year") return goal.by ?? null
+/**
+ * The date a goal is for. One that comes back every year moves on once it was paid from, or a month after its date. Its months
+ * begin again with the one after that (`anew`): the month it was paid in has been asked for already.
+ */
+function dateOf(goal: SavingGoal, flows: readonly Money[], today: string): { by: string | null; anew: string } {
+  if (!goal.by || goal.again !== "year") return { by: goal.by ?? null, anew: "" }
   let by = goal.by
+  let anew = ""
   for (let k = 1; k < 100; k++) {
-    const used = flows.some((m) => m.paid && m.goal === goal.id && m.date > shiftDay(by, -60) && m.date <= shiftDay(by, 31))
+    const used = flows.findLast((m) => m.paid && m.goal === goal.id && m.date > shiftDay(by, -60) && m.date <= shiftDay(by, 31))
     if (!used && by >= shiftDay(today, -31)) break
-    by = `${shiftMonth(monthOf(goal.by), 12 * k)}-${goal.by.slice(8)}`
-    if (dayOf(by) !== dayOf(shiftDay(by, 0))) by = shiftDay(`${by.slice(0, 8)}01`, -1)
+    anew = `${shiftMonth(monthOf(used?.date ?? shiftDay(by, 31)), 1)}-01`
+    by = dayInMonth(shiftMonth(monthOf(goal.by), 12 * k), dayOf(goal.by))
   }
-  return by
+  return { by, anew }
 }
 
 export function savingsOf(data: Data, today: string): Savings {
@@ -168,13 +172,14 @@ export function savingsOf(data: Data, today: string): Savings {
     const bought = reached(tomorrow)
     const left = Math.max(0, goal.amount - saved - bought)
     const done = !!goal.done || (goal.amount > 0 && left === 0)
-    const by = dateOf(goal, moves, today)
-    const begun = goal.from ? startOf(goal.from, by) : first
+    const { by, anew } = dateOf(goal, moves, today)
+    const plan = goal.from && goal.from > anew ? goal.from : anew
+    const begun = plan ? startOf(plan, by) : first
     const from = begun > first ? begun : first
     // What was there when the month began: what was paid since is put back, and what was bought before counts.
     const before = saved - put - sum(moves, (m) => !!m.paid && m.date >= from && m.date <= today) + reached(from)
     const need = goal.done || from > today ? 0 : needOf(goal.amount, before, by, goal.each, from)
-    const then = goal.from && by && !goal.done ? needOf(goal.amount, saved - sum(moves, (m) => m.date >= goal.from! && m.date <= today) + reached(goal.from), by, goal.each, begun) : null
+    const then = plan && by && !goal.done ? needOf(goal.amount, saved - sum(moves, (m) => m.date >= plan && m.date <= today) + reached(plan), by, goal.each, begun) : null
     return {
       goal,
       saved,
@@ -213,6 +218,9 @@ export function replanned(was: GoalState | undefined, plan: Pick<SavingGoal, "am
   const next = isMostlyBought(was) && (amount !== plan.amount || was.left * 10 <= amount)
   return { from: today, since: next ? today : was.since || first }
 }
+
+/** Whether an entry took more out of savings than was ever there, what was there before Tally included. */
+export const overdrew = (data: Data, entry: Entry) => (isSaving(entry) ? entry.income : fromSavings(entry) > 0) && savingsOf(data, entry.date).total < 0
 
 /** What a line just written did for its goal: now it's all there, or the thing itself was bought. Null for anything else. */
 export function goalNews(data: Data, entry: Entry, today: string): { goal: SavingGoal; news: "full" | "bought" } | null {

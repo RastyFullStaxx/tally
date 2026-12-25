@@ -181,7 +181,7 @@ const CLOSE = 0.2
 
 /** How a note names a bill: nothing else is in it, and it's in the bill's own words. */
 type Match = { whole: boolean; named: boolean }
-type Payable = Pick<Bill, "source" | "key" | "amount" | "base" | "item" | "since"> & Partial<Pick<Bill, "due" | "last">>
+type Payable = Pick<Bill, "source" | "key" | "amount" | "base" | "item" | "since"> & Partial<Pick<Bill, "due" | "last" | "left">>
 /** How far from its date a payment may be, as a part of the time between two. */
 const nearDays = (every: Cadence) => Math.floor(TIMING[every].days / 3)
 /** How long a planned bill waits for a payment that never came. A yearly one isn't due again every month until next year. */
@@ -208,6 +208,8 @@ export function paymentOf(bill: Payable): (spend: Pick<Spend, "item" | "note" | 
     return { whole: said.size === wanted.size, named: key.split(" ").every((w) => words.has(w)) }
   }
   return ({ item, note, amount, moved = amount, date, at, base: filed }) => {
+    // Once an installment is over, what's bought by its name is something new.
+    if (bill.left === 0 && since === undefined && date > shiftDay(due, LATE_DAYS)) return false
     const same = !!bill.item && item === bill.item
     // Something kept for one day is paid once: from that day on, or early if it was already written down. The same thing
     // bought last week, or again next week, isn't it.
@@ -412,6 +414,29 @@ function look(data: Data, plans: readonly Bill[], today: string): Bill[] {
 function plansOf(data: Data, today: string): Bill[] {
   const used = new Set<string>()
   return [...(data.planned ?? [])].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)).map((p) => planned(p, bookOf(data.entries), today, used))
+}
+
+/** What you added that has been paid to its end. Its payments were owed in their months, whoever looks back at those. */
+export const endedBills = (data: Data, today: string): Bill[] => plansOf(data, today).filter((b) => b.left === 0)
+
+/**
+ * Tells a payment of an installment you added, also of one that's over. There are as many as dates have been settled, and
+ * they're the ones closest to its price: whatever else you buy from the same shop isn't owed to anyone.
+ */
+export function installmentPaid(data: Data, today: string): (spend: Spend) => boolean {
+  const book = bookOf(data.entries)
+  const key = (s: Spend) => `${s.id} ${s.note}`
+  const paid = new Set<string>()
+  for (const plan of data.planned ?? []) {
+    if (!plan.times || plan.times === 1) continue
+    const bill = planned(plan, book, today, new Set())
+    const pays = paymentOf(bill)
+    const first = shiftDay(plan.from, -nearDays(plan.every))
+    const off = (s: Spend) => Math.min(...[s.amount, s.moved].map((n) => Math.abs(n - plan.amount)))
+    const theirs = book.payments.filter((s) => s.date >= first && pays(s)).sort((a, b) => off(a) - off(b))
+    for (const s of theirs.slice(0, plan.times - bill.left!)) paid.add(key(s))
+  }
+  return (s) => paid.has(key(s))
 }
 
 /** Something typed for a day that hasn't come: a bill with one payment, named after its note. */

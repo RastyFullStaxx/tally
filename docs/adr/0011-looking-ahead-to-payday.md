@@ -18,15 +18,25 @@ three months of steady entries behind them, and worst where it matters most:
 - **The horizon is the next payday** (`paydays` in `advice/facts.ts`), found from the dates pay came on, or two weeks when it
   has no rhythm. Bills and needs are counted up to there, across the month's end and however far off it is. Pay that lands later is
   never counted as help. A 13th month pay, a gift or a small reward every week doesn't move it: pay is what comes back and brings
-  the money.
+  the money. Without a rhythm the end of those two weeks is never called payday, and nothing is said to be needed until then.
+  The bills of the two weeks after it are kept for as well before anything is called safe to put aside or spare, and before "Can I
+  afford it?" says what a day can take, because no pay is known to come before them. When needs leave too little for those bills,
+  that's the answer, whatever the price.
+- **No amount to hold to is less than needs take.** When what's left a day is, the card says that needs alone take more, in
+  place of a daily amount that means skipping meals. "Can I afford it?" says both figures. Today says that an amount still
+  works by the same day of needs (`needs.ts`), and neither gives one before that's known.
 - **A likely bill counts.** One that has been seen once or twice is kept for like the sure ones, and dropped five days after its
   date. Today, the budget, the forecast, "will it last" and "can I afford it" all go by one list (`comingBills` in `bills.ts`), and
   it's called likely wherever it's named. Until a bill is known, the first two months get one figure and no range.
 - **Your share is for the budget, the whole bill is for the cash.** Rent that's split leaves your hand whole before the others pay
   you back.
 - **December runs higher:** 15% more on the days left, or halfway to what your own last December added [1].
-- **The biggest one-off is named before any category,** and a category below its usual is never blamed. Needs are described,
-  never questioned, and you say which categories are needs.
+- **The biggest one-off is named before any category,** and a category below its usual is never blamed. Inside a category it's
+  what rose that is named, not what's big every month: a yearly insurance, and not the rent. Needs are described, never
+  questioned, and you say which categories are needs.
+- **An installment is owed until it ends,** so it's never what a month comes down to, and once it's over its payments are
+  neither unusual buys nor a reason to call the next month cheaper. It has one payment for each date, the ones closest to its
+  price. What else you buy from the same shop is spending like any other.
 - **One-offs aren't basics.** A hospital bill doesn't raise what a day of needs costs.
 - **One ask to put money aside at a time,** named after the goal or the bill it's for, at most half of what's free, and none next to
   money running out [2][3]. What a payday has to cover comes first for someone over budget or owing.
@@ -36,24 +46,28 @@ three months of steady entries behind them, and worst where it matters most:
 - **Slow truths take turns.** A card that stays true for weeks shows for three days and rests for six or more.
 - **Yes, tight, or no.** No means the money isn't there: past the budget, or cash that bills and needs take before pay comes,
   whatever the budget says. When only the days after get thinner, the answer is yes, with what's left a day. "With room to spare"
-  is only said when no warning would show up once it's logged.
+  is only said when no warning would show up once it's logged. Something dearer never gets a better answer than something cheaper.
+  "It fits better after pay" is only said of what the next pay can take once the bills and needs up to the payday after it are off
+  it, or of no more than a day's spending. In the first week nobody knows what a day needs, so the answer goes by the days so far:
+  when a day is left with less than those took, it says how much, and when it's less than a quarter of that, it's a no.
 - **Questions** (`advice/ask.ts`). Fourteen things a person would ask, each answered from the notebook with its sums, and only
-  offered when it can be answered today. One of them is how good last month's forecast was.
+  offered when it can be answered today. One of them is how good last month's forecast was, held to the range as it was shown.
 - **Topics can be switched off,** except for money running out.
 
 ## Measured, on the same twelve people
 
 | | Before | Now |
 | --- | --- | --- |
-| Days within five of running out with no word of it, for someone who spends most of it on payday | 309 of 1,095 | 66 |
+| Days within five of running out with no word of it, for someone who spends most of it on payday | 309 of 1,095 | 44 |
 | The same for an irregular earner | 27 | 1 |
-| A known bill due within three days and not named, all people | 678 days | 110 |
+| A known bill due within three days, named by neither its own card nor the cash warning, all people | 678 days | 122 |
 | Average miss of the forecast in the first two months, steady worker | 21.3% | 9.5% |
-| "No" to a ₱150 lunch, steady worker | 40% of days | 17% |
+| "No" to a ₱150 lunch, steady worker | 40% of days | 16% |
 | "Yes, with room to spare" to that lunch, for someone who logs half the days | 91% of days | 44% |
 
-They are made up, so the sizes matter and the exact figures don't. That no two answers disagree about the money lasting, and that the
-rows behind each figure add up to it, is held on random notebooks in `tests/money.test.ts`.
+They are made up, so the sizes matter and the exact figures don't. That no two answers disagree about the money lasting, that the
+rows behind each figure add up to it, and that a card's own button does what the card says, is held on random notebooks in
+`tests/money.test.ts`.
 
 ## Looked at and left out
 

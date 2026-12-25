@@ -734,6 +734,51 @@ await flow("changing what paid for something counts the same savings once", savi
   assert.deepEqual([bought.goal, bought.amount, bought.covered], ["g2", 4500000, 4000000])
 })
 
+const apart = {
+  goals: [
+    { id: "lap", name: "Laptop", amount: 4500000, at: 1 },
+    { id: "trip", name: "Trip", amount: 1500000, at: 1 },
+  ],
+  entries: [
+    entry("a", day(1), 5000, "", { category: "savings", goal: "lap" }),
+    entry("b", day(1), 3000, "", { category: "savings", goal: "trip" }),
+    entry("c", day(5), 2000, "", { category: "savings", income: true }),
+    entry("l", day(9), 120, "lunch"),
+  ],
+}
+await flow("goals that hold more than there is are put right from the card's own button", apart, async (page) => {
+  await tab(page, "Insights")
+  await page.getByText("₱2,000 came out without saying from where").waitFor()
+  await page.getByRole("button", { name: "Pick the goal" }).click()
+  await sheet(page).getByLabel("Out of").selectOption("trip")
+  await sheet(page).getByRole("button", { name: "Save" }).click()
+  await page.getByText("₱2,000 came out without saying from where").waitFor({ state: "detached" })
+  assert.equal((await stored(page)).entries.find((e) => e.id === "c").goal, "trip")
+  // A savings balance lower than the goals has no line behind it, so the difference moves out of one of them.
+  await tab(page, "Today")
+  await type(page, "savings balance 5500")
+  await tab(page, "Insights")
+  await page.getByText("Your goals hold ₱500 too many").waitFor()
+  const off = page.getByRole("button", { name: "Take it off Trip" })
+  await off.click()
+  await page.getByText("₱500 taken off Trip. It stays in your savings.").waitFor()
+  await page.getByRole("button", { name: "Undo" }).click()
+  await off.waitFor()
+  assert.equal((await stored(page)).entries.length, 4)
+  await off.click()
+  await off.waitFor({ state: "detached" })
+  const moved = (await stored(page)).entries.slice(-2)
+  assert.deepEqual(
+    moved.map((e) => [e.category, e.income, e.goal, e.amount]),
+    [
+      ["savings", true, "trip", 50000],
+      ["savings", false, undefined, 50000],
+    ]
+  )
+  await page.getByText("Can I afford it?").waitFor()
+  assert.equal(await page.getByText("Your goals hold").count(), 0)
+})
+
 await flow("a goal takes the savings that name it, and pays for the thing itself", { budget: 2000000, entries: [entry("l", day(2), 500, "lunch")] }, async (page) => {
   await tab(page, "Budget")
   await page.getByRole("button", { name: "Set a goal" }).click()

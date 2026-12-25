@@ -1,8 +1,10 @@
 // What an advice card's button does. Apart from the other actions, so it comes with Insights and not with the first line typed.
+import { removeMany } from "@/app/actions"
 import type { Action } from "@/lib/advice/rules"
 import { billsOf } from "@/lib/bills"
 import { localDate, monthOf } from "@/lib/dates"
-import { editEntry, withBill, withoutPlanned, withPlanned } from "@/lib/ledger"
+import { formatPeso } from "@/lib/format"
+import { addEntries, editEntry, outOfGoal, withBill, withoutPlanned, withPlanned } from "@/lib/ledger"
 import { markLoans, oldLoans } from "@/lib/tidy"
 import { change, currentData } from "@/store/notebook"
 import { askTally, hush, openSheet, say, writeLine } from "@/store/ui"
@@ -44,6 +46,17 @@ export function act(action: Action) {
     }
     case "ask":
       return askTally(action.id)
+    case "loosen": {
+      const goal = currentData().goals?.find((g) => g.id === action.id)
+      if (!goal) return
+      const moved = outOfGoal(goal.id, action.amount, localDate(), [crypto.randomUUID(), crypto.randomUUID()], Date.now())
+      change((d) => addEntries(d, moved))
+      return say(`${formatPeso(action.amount)} taken off ${goal.name}. It stays in your savings.`, { label: "Undo", run: () => removeMany(moved) })
+    }
+    case "entry": {
+      const entry = currentData().entries.find((e) => e.id === action.id)
+      return entry && openSheet({ kind: "entry", entry })
+    }
     case "goals":
       return openSheet({ kind: "goals", id: action.id, add: !!action.goal || !currentData().goals?.length, goal: action.goal })
     case "stop":

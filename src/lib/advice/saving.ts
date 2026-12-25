@@ -3,18 +3,20 @@
 import { between, total } from "../book.ts"
 import { billWord, type Bill } from "../bills.ts"
 import { cashSince } from "../cash.ts"
-import { daysBetween, longDate, monthName, monthOf, shortDate } from "../dates.ts"
+import { daysBetween, fullDate, longDate, monthName, monthOf, shortDate } from "../dates.ts"
 import { ENOUGH_DAYS } from "../forecast.ts"
 import { formatPesoWhole as pesos, roundDown } from "../format.ts"
 import { goalOf, isUsed, likelyMonth, type GoalState, type Reach } from "../goals.ts"
 import { CADENCES } from "../model.ts"
+import { median } from "../needs.ts"
 import { wordsOf } from "../words.ts"
 import type { Action, Line, Rule } from "./card.ts"
-import { days, down, line, row, rows, seeDue, short, up } from "./card.ts"
-import { fullMonths, median, SALARY, type Facts } from "./facts.ts"
+import { days, down, dueRow, line, row, rows, seeDue, short, up } from "./card.ts"
+import { fullMonths, SALARY, type Facts } from "./facts.ts"
+import { cashShort } from "./safety.ts"
 
 /** How many paydays there still are up to a date, or null when nobody knows when pay comes. */
-const paydaysTo = ({ pay }: Facts, date: string): number | null => (pay?.next && pay.gap ? (pay.next > date ? 0 : 1 + Math.floor(daysBetween(pay.next, date) / pay.gap)) : null)
+const paydaysTo = ({ pay }: Facts, date: string): number | null => (pay?.next ? pay.coming.filter((d) => d <= date).length : null)
 
 /** What's in hand, or without a balance what's left of the pay that just came, for someone who earns more than they spend. */
 function inHand({ cash, pay, window, data, today }: Facts): number | null {
@@ -23,27 +25,40 @@ function inHand({ cash, pay, window, data, today }: Facts): number | null {
 }
 
 /**
- * What's free today once bills and needs until the next payday are covered. Null when the notebook can't say: before it's
- * known what a day of needs costs, and with half of the days missing, unless even the needs that were logged are too much.
+ * What's free today once bills and needs until the next payday are covered, and without a payday the bills right after the
+ * days looked at too. Null when the notebook can't say: before it's known what a day of needs costs, and with half of the
+ * days missing, unless even the needs that were logged are too much.
  */
 export function spare(f: Facts): number | null {
   const have = inHand(f)
   if (have === null || f.basics === null) return null
-  const free = have - f.ahead.need
+  const free = have - f.ahead.need - total(f.ahead.after)
   return free > 0 && f.complete.share < ENOUGH_DAYS ? null : free
 }
 
-/** `goal` is the one it's saved for in, and `used` is one that paid the last of these. `loose` is what was saved for it without one. */
-export type BigBill = { bill: Bill; left: number; saved: number; step: number; turns: number | null; goal: GoalState | null; used: GoalState | null; loose: string[] }
+/** Pay of the last days, that nothing was put aside from yet: the payday card is about this one. */
+const justPaid = ({ pay, book, today }: Facts) =>
+  !!pay && pay.sinceDays <= 2 && total(between(book.incomes, pay.last.date, pay.last.date)) >= 50000 && !between(book.savings, pay.last.date, today).some((s) => s.amount > 0)
 
-/** The big bills that aren't monthly ones, 10 days to 4 months away, and what each payday takes to have them ready. Soonest first. */
+/**
+ * `turns` are the paydays still to come before it. `last` is when pay just came and there are none: then all of it is due from
+ * this one. `goal` is the one it's saved for in, and `used` is one that paid the last of these. `loose` is what was saved for
+ * it without one.
+ */
+export type BigBill = { bill: Bill; left: number; saved: number; step: number; turns: number | null; last: boolean; goal: GoalState | null; used: GoalState | null; loose: string[] }
+
+/**
+ * The big bills that aren't monthly ones, 10 days to 4 months away, and what each payday takes to have them ready. Soonest
+ * first. One with a goal stays until its last payday, however near that is.
+ */
 export function bigBillsAhead(f: Facts): BigBill[] {
   // Only what no goal holds: a peso that's in one can't be a bill's too.
   const free = f.book.savings.filter((s) => goalOf(s, f.data.goals ?? []) === null)
+  const fresh = justPaid(f) ? 1 : 0
   return f.bills.flatMap((bill) => {
     const away = daysBetween(f.today, bill.due)
     const rare = bill.every === "quarter" || bill.every === "year" || bill.times === 1
-    if (!rare || bill.left === 0 || away < 10 || away > 120 || bill.amount < 100000 || (f.usual && bill.amount < f.usual.spent * 0.1)) return []
+    if (!rare || bill.left === 0 || away < 0 || away > 120 || bill.amount < 100000 || (f.usual && bill.amount < f.usual.spent * 0.1)) return []
     const own = f.pots.goals.find((g) => g.goal.id === bill.pot?.goal.id) ?? null
     // A goal that paid the last one has done its job.
     const used = own && isUsed(own) ? own : null
@@ -53,9 +68,10 @@ export function bigBillsAhead(f: Facts): BigBill[] {
     const saved = Math.max(0, goal ? goal.saved : total(loose))
     const left = bill.amount - saved
     const turns = paydaysTo(f, bill.due)
-    // Due before the next pay, it's simply one of the bills to keep money for.
-    if (left <= 0 || turns === 0) return []
-    return [{ bill, left, saved, turns, step: up(left / (turns ?? Math.max(1, Math.floor(away / 7))), 50), goal, used, loose: loose.map((s) => s.id) }]
+    // Due before the next pay, it's simply one of the bills to keep money for, unless a goal still waits for this pay's part.
+    const last = !!goal && !!fresh && turns === 0
+    if (left <= 0 || (!last && (turns === 0 || away < 10))) return []
+    return [{ bill, left, saved, turns, last, step: up(left / (turns === null ? Math.max(1, Math.floor(away / 7)) : turns + fresh), 50), goal, used, loose: loose.map((s) => s.id) }]
   })
 }
 
@@ -74,7 +90,16 @@ export const bigBill: Rule = (f) => {
   const { bill, left, saved, step, turns } = big
   const weeks = weeksTo(f, bill.due)
   const free = spare(f)
-  const each = turns === null ? `About ${pesos(step)} a week` : turns <= 1 ? `${pesos(left)} from the next payday` : `${pesos(step)} from each of the next ${turns} paydays`
+  const once = step >= left
+  const later = turns === 1 ? "the next" : `each of the next ${turns}`
+  const each =
+    turns === null
+      ? once
+        ? `${pesos(left)} by then`
+        : `About ${pesos(step)} a week`
+      : once
+        ? `${pesos(left)} from the next payday`
+        : `${pesos(step)} from ${justPaid(f) ? `this pay and ${later}` : `${later} paydays`}`
   // Saving for it only helps when today's bills and needs are safe.
   const can = free === null || free >= step
   return {
@@ -83,7 +108,7 @@ export const bigBill: Rule = (f) => {
     figure: left,
     saves: can,
     headline: `${short(bill.name, 16)} in ${weeks <= 1 ? "a week" : `${weeks} weeks`}: ${pesos(bill.amount)}`,
-    reason: `${each} covers ${saved ? "the rest of it" : "it"} without a dent in that month.`,
+    reason: `${each} covers ${saved ? "the rest of it" : "it"}${once ? "" : " without a dent in that month"}.`,
     action: can ? { label: "Make it a goal", do: asGoal(big) } : { label: "See the bill", do: { type: "bills" } },
     why: [["Due", longDate(bill.due)], ["Amount", pesos(bill.amount)], ...row("Set aside for it", saved), ...(turns ? [["Paydays before it", String(turns)] as Line] : [])],
   }
@@ -115,36 +140,33 @@ export const isTight = (f: Facts) => (!!f.plan && f.plan.left < 0) || f.people.s
 /** Pay that just came in: what it has to cover, or one amount for one named thing. */
 export const payday: Rule = (f) => {
   const { pay, ahead } = f
-  if (!pay || pay.sinceDays > 2) return null
+  if (!pay || !justPaid(f)) return null
   const came = total(between(f.book.incomes, pay.last.date, pay.last.date))
-  if (came < 50000 || between(f.book.savings, pay.last.date, f.today).some((s) => s.amount > 0)) return null
   const free = spare(f)
   const until = ahead.payday && shortDate(ahead.payday)
   if (isTight(f) || (free !== null && free < 10000)) {
+    // The cash warning says this better.
+    if (cashShort(f)) return null
     const have = f.cash.known ? f.cash.amount : cashSince(f.data, pay.last.date, f.today)
     const left = have - ahead.dueTotal
     const each = roundDown(left / (ahead.days + 1))
     const due = `${pesos(ahead.dueTotal)} of ${billWord(ahead.dueTotal, ahead.likely)} come before ${until}`
-    // With a balance the cash warning says this better.
     if (!until || (each <= 0 && (f.cash.known || !ahead.dueTotal))) return null
     return {
       id: `payday:${pay.last.id}`,
       group: "look",
-      headline: ahead.dueTotal ? `${pesos(came)} came in. Bills first` : `${pesos(came)} until ${until}`,
+      headline: ahead.dueTotal ? `${pesos(came)} came in. Bills first` : `${pesos(have)} until ${until}`,
       reason:
         left < 0
           ? `${due}, more than what's left of this pay.`
-          : each <= 0
-            ? `${due}. That leaves ${pesos(left)} until then.`
-            : `${ahead.dueTotal ? `${due}. That leaves` : "Spread out, that's"} about ${pesos(each)} a day.`,
+          : !ahead.dueTotal
+            ? `Spread out, that's about ${pesos(each)} a day.`
+            : `${due}. After those, ${f.cash.known ? "what's in hand" : "what's left of this pay"} is ${each > 0 ? `about ${pesos(each)} a day` : `${pesos(left)} until then`}.`,
       action: seeDue(f),
       why: [
         ["Came in", `${pesos(came)} on ${shortDate(pay.last.date)}`],
         [f.cash.known ? "In hand" : "Left of it", pesos(have)],
-        ...rows(
-          ahead.due.map((d) => ({ name: `${short(d.bill.name, 20)}, ${shortDate(d.date)}${d.bill.sure ? "" : ", likely"}`, amount: d.amount })),
-          6
-        ),
+        ...rows(ahead.due.map(dueRow), 6),
         ["Next payday, going by the last ones", longDate(ahead.payday!)],
       ],
     }
@@ -154,10 +176,14 @@ export const payday: Rule = (f) => {
   // A bill has a date that won't move, so it goes before any other goal, in a goal of its own or not yet.
   const [big] = bigBillsAhead(f)
   const goal = big ? big.goal : nextGoal(f)
-  const turns = pay.gap && pay.gap <= 17 ? 2 : 1
   const { aside } = f.data
-  const wish = aside ? (came * aside) / 100 : extra ? came / 2 : big ? big.step : goal && goal.need > goal.put ? Math.min(goal.need / turns, goal.need - goal.put) : (came * nextRate(f)) / 100
-  const amount = down(Math.min(wish, free / 2, goal && !big && goal.goal.amount ? goal.left : Infinity), 50)
+  // What's free has all of a bill that comes before the next pay taken off it, so the last part of one is there already.
+  const last = !!big?.last
+  // This month's part of a goal is shared by the paydays left in it, and the last one before its date asks for all of it.
+  const next = pay.coming.filter((d) => !goal?.by || d <= goal.by)
+  const part = !goal || goal.need <= goal.put ? 0 : pay.coming.length && !next.length ? goal.left : (goal.need - goal.put) / (1 + next.filter((d) => monthOf(d) === f.month).length)
+  const wish = aside ? (came * aside) / 100 : extra ? came / 2 : big ? big.step : part || (came * nextRate(f)) / 100
+  const amount = last ? big.left : down(Math.min(wish, free / 2, goal && !big && goal.goal.amount ? goal.left : Infinity), 50)
   if (amount < 5000) return null
   const what = goal ? goal.goal.name : big?.bill.name
   const safe = f.cash.known && until ? ` Bills and needs until ${until} are covered.` : ""
@@ -176,7 +202,7 @@ export const payday: Rule = (f) => {
       ["Came in", `${pesos(came)} on ${shortDate(pay.last.date)}`],
       ...(pay.usual ? [["Your usual payment", pesos(pay.usual)] as Line] : []),
       ...(aside ? [["Your own rule", `${aside}% of what comes in`] as Line] : []),
-      [f.cash.known ? "Free after bills and needs" : "Free, going by this pay", pesos(free)],
+      [`${f.cash.known ? "Free after bills and needs" : "Free, going by this pay"}${last ? ", this one too" : ""}`, pesos(free)],
     ],
   }
 }
@@ -196,10 +222,12 @@ export const thirteenth: Rule = (f) => {
   const got = total(logged)
   const pays = between(f.book.incomes, `${year}-01-01`, `${year}-12-31`).filter((m) => m.date <= f.today && SALARY.test(m.note))
   const byMonth = [...new Set(pays.map((m) => monthOf(m.date)))].map((key) => ({ key, sum: total(pays.filter((m) => monthOf(m.date) === key)) }))
-  if (byMonth.length < 2) return null
   const done = byMonth.filter((m) => m.key < monthOf(f.today))
+  // A month that was under way when the log began, or still is, can miss a payday, so it doesn't say what a month brings.
+  const ended = done.filter((m) => !f.book.first || f.book.first <= `${m.key}-05`)
+  if (byMonth.length < 2 || !ended.length) return null
   // The last few months, so a raise halfway through the year counts for what's still to come.
-  const usual = median((done.length ? done : byMonth).slice(-3).map((m) => m.sum))
+  const usual = median(ended.slice(-3).map((m) => m.sum))
   // The year isn't over: this month and the ones after it count at the usual pay. A log that began later in the year has
   // missed some of it, so it goes by a usual month instead.
   const whole = !!f.book.first && f.book.first <= `${year}-01-31`
@@ -248,6 +276,7 @@ export const cushion: Rule = (f) => {
   if (!next || weeklySpare <= 0 || (free !== null && free < 10000)) return null
   const gap = next[0] - saved
   const weekly = down(Math.min(gap, Math.max(gap / 8, 5000), weeklySpare * 0.5, free === null ? Infinity : free / 2), 10)
+  if (weekly < 5000) return null
   return {
     id: `cushion:${next[1]}`,
     group: "look",
@@ -257,10 +286,10 @@ export const cushion: Rule = (f) => {
     reason: pots.known
       ? `You have ${pesos(saved)} set aside. A small cushion is what stops one bad week becoming debt.`
       : `You've logged ${pesos(saved)} in savings. Have more? Type savings balance and the amount.`,
-    action: weekly >= 5000 ? { label: `Save ${pesos(weekly)}`, do: { type: "write", text: line("save", weekly) } } : null,
+    action: { label: `Save ${pesos(weekly)}`, do: { type: "write", text: line("save", weekly) } },
     why: [
       ["A month of needs costs you", `${pesos(usual.essentials)}, bills included`],
-      ["At one step a week", `${days(Math.ceil(gap / Math.max(weekly, 1)) * 7)} to get there`],
+      ["At one step a week", `${days(Math.ceil(gap / weekly) * 7)} to get there`],
     ],
     fact: "pdic",
   }
@@ -291,11 +320,12 @@ export const goals: Rule = (f) => {
       id: `goal-passed:${passed.goal.id}:${passed.by}`,
       group: "look",
       headline: `${short(passed.goal.name)}: ${pesos(passed.left)} to go`,
-      reason: `${longDate(passed.by!)} has passed. Pick another date and the months ahead share the rest.`,
+      reason: `${fullDate(passed.by!, f.today)} has passed. Pick another date and the months ahead share the rest.`,
       action: { ...change(passed), label: "Pick a new date" },
       why: inGoal(passed),
     }
-  const grown = goals.find((g) => g.grown !== null)
+  // With a payday known, a bill's goal goes by paydays and not by months, and the card on payday says how much.
+  const grown = goals.find((g) => g.grown !== null && !(f.pay?.next && billOf(f, g)))
   if (grown) {
     const likely = likelyMonth(grown, f.today)
     const bill = billOf(f, grown)
@@ -304,7 +334,7 @@ export const goals: Rule = (f) => {
       group: "look",
       figure: grown.need,
       headline: `${short(grown.goal.name)} asks ${pesos(grown.need)} a month now`,
-      reason: `It was ${pesos(grown.grown!)} when you began. ${bill ? `The bill comes on ${longDate(bill.due)}.` : likely ? `Or give it until ${monthYear(likely)}.` : "A later date works too."}`,
+      reason: `It was ${pesos(grown.grown!)} when you began. ${bill ? `The bill comes on ${fullDate(bill.due, f.today)}.` : likely ? `Or give it until ${monthYear(likely)}.` : "A later date works too."}`,
       action: bill ? { ...change(grown), label: "See the goal" } : change(grown),
       why: [...inGoal(grown), ...(grown.pace ? [["Your pace", `about ${pesos(grown.pace)} a month`] as Line] : [])],
     }
@@ -349,22 +379,42 @@ export const keptTight: Rule = (f) => {
   }
 }
 
-/** Goals that add up to more than there is: money was taken out without saying which goal it came from. */
-export const goalsShort: Rule = (f) =>
-  f.pots.free < -10000
-    ? {
-        id: `goals-short:${f.month}`,
-        group: "look",
-        figure: -f.pots.free,
-        headline: `Your goals hold ${pesos(-f.pots.free)} too many`,
-        reason: `They add up to ${pesos(f.pots.total - f.pots.free)}, and ${pesos(f.pots.total)} is put aside. Take it off the one that can wait.`,
-        action: { label: "See your goals", do: { type: "goals" } },
-        why: rows(
-          f.pots.goals.filter((g) => !g.goal.done).map((g) => ({ name: short(g.goal.name, 24), amount: g.saved })),
-          6
-        ),
-      }
-    : null
+/**
+ * Goals that add up to more than there is. Mostly money was taken out without saying which goal it came from. When all of it
+ * can have come from one, that line is the one to put right: taking it out of a goal as well would leave the gap as it was.
+ * When only a part did, or a savings balance is lower than the goals, just the difference moves out of one of them.
+ */
+export const goalsShort: Rule = (f) => {
+  const { pots, savings, book, data, today } = f
+  const gap = -pots.free
+  const held = pots.goals.filter((g) => !g.goal.done)
+  if (gap <= 10000 || pots.total + gap <= 0) return null
+  const unsaid = book.savings.findLast((m) => m.amount < 0 && m.date <= today && goalOf(m, data.goals ?? []) === null)
+  const card = {
+    id: `goals-short:${f.month}`,
+    group: "look" as const,
+    figure: gap,
+    why: rows(
+      held.map((g) => ({ name: short(g.goal.name, 24), amount: g.saved })),
+      6
+    ),
+  }
+  if (unsaid && -unsaid.amount <= gap && held.some((g) => g.saved >= -unsaid.amount) && (!savings.since || unsaid.date >= savings.since))
+    return {
+      ...card,
+      headline: `${pesos(-unsaid.amount)} came out without saying from where`,
+      reason: `Your goals add up to ${pesos(gap)} more than there is. Pick the one it came from.`,
+      action: { label: "Pick the goal", do: { type: "entry", id: unsaid.id } },
+    }
+  // The one that can wait longest has the latest date, or none.
+  const { goal, saved } = held.findLast((g) => g.saved >= gap) ?? held.reduce((a, b) => (b.saved > a.saved ? b : a))
+  return {
+    ...card,
+    headline: `Your goals hold ${pesos(gap)} too many`,
+    reason: `They add up to ${pesos(pots.total + gap)}, and ${pesos(pots.total)} is put aside. Take the difference out of the one that can wait.`,
+    action: { label: `Take it off ${short(goal.name, 12)}`, do: { type: "loosen", id: goal.id, amount: Math.min(gap, saved) } },
+  }
+}
 
 /** An installment that just ended: the one moment its money is easy to keep. */
 export const paidOff: Rule = (f) => {
