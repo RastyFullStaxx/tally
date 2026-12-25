@@ -34,6 +34,12 @@ export function setBudget(data: Data, month: string, amount: number, limits: Bud
 /** A month can pass on at most one month's budget, and an overspent one takes back at most half of the next. */
 export const MOST_BACK = 0.5
 
+/** What was left (or overspent) as far as a month with this budget can take it. */
+export const carryable = (left: number, budget: number) => Math.max(-Math.round(budget * MOST_BACK), Math.min(left, budget))
+
+/** Whether the notebook covers a month from about its start. Days before the first entry were never logged. */
+const isWhole = (first: string, month: string) => month > monthOf(first) || dayOf(first) <= 7
+
 /** What `month` starts with on top of its budget: left over from the month before, or (negative) overspent in it. */
 export function carryInto(data: Data, month: string): number {
   const book = bookOf(data.entries)
@@ -44,10 +50,15 @@ export function carryInto(data: Data, month: string): number {
     const before = shiftMonth(m, -1)
     const had = budgetFor(data, before)
     const has = budgetFor(data, m)
-    const answer = data.carry?.months?.[m] ?? (data.carry?.auto ? "carry" : "fresh")
+    const said = data.carry?.months?.[m]
+    const answer = said ?? (data.carry?.auto ? "carry" : "fresh")
     // A month with nothing logged says nothing about what was left.
     if (!had || !has || answer === "fresh" || !book.months.has(before)) carried = 0
-    else carried = Math.max(-Math.round(has.amount * MOST_BACK), Math.min(had.amount + carried - monthBook(book, before).spent, has.amount))
+    else {
+      const left = had.amount + carried - monthBook(book, before).spent
+      // Half a first month looks like money left over. That's carried only when you say so yourself.
+      carried = left > 0 && !said && !isWhole(book.first, before) ? 0 : carryable(left, has.amount)
+    }
   }
   return carried
 }
@@ -104,7 +115,11 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
     limited += limit
     inLimits += spent
   }
-  if (limits.length) limits.push({ category: null, limit: available - limited, spent: m.spent - inLimits, left: available - limited - (m.spent - inLimits) })
+  if (limits.length) {
+    // After an overspent month the limits can add up to more than there is. The rest has nothing then, not less than that.
+    const rest = Math.max(0, available - limited)
+    limits.push({ category: null, limit: rest, spent: m.spent - inLimits, left: rest - (m.spent - inLimits) })
+  }
   return {
     month,
     amount: row.amount,

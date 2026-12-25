@@ -19,14 +19,13 @@ export function editEntry(data: Data, entry: Entry, now: number): Data {
   return { ...data, entries: data.entries.with(at, { ...entry, updatedAt: stamp(now, changedAt(data.entries[at])) }) }
 }
 
-const gone = (data: Data, id: string, now: number, before: number) => ({ ...data.deleted, [id]: stamp(now, before) })
-
 /** Removes entries, keeping a note of when, and hands them back for Undo. */
 export function removeEntries(data: Data, ids: readonly string[], now: number): { data: Data; removed: Entry[] } {
   const out = new Set(ids)
   const removed = data.entries.filter((e) => out.has(e.id))
   if (!removed.length) return { data, removed }
-  const deleted = removed.reduce((d, e) => gone({ ...data, deleted: d }, e.id, now, changedAt(e)), data.deleted ?? {})
+  const deleted = { ...data.deleted }
+  for (const e of removed) deleted[e.id] = stamp(now, changedAt(e))
   return { data: { ...data, entries: data.entries.filter((e) => !out.has(e.id)), deleted }, removed }
 }
 
@@ -65,14 +64,14 @@ export const withPlanned = (data: Data, bill: PlannedBill): Data => ({ ...data, 
 export const withoutPlanned = (data: Data, id: string, now: number): Data => ({
   ...data,
   planned: (data.planned ?? []).filter((b) => b.id !== id),
-  deleted: gone(data, id, now, data.planned?.find((b) => b.id === id)?.at ?? 0),
+  deleted: { ...data.deleted, [id]: stamp(now, known(data, data.planned, id)) },
 })
 
 export const withCheck = (data: Data, check: Check): Data => ({ ...data, checks: placed(data, data.checks, check) })
 export const withoutCheck = (data: Data, id: string, now: number): Data => ({
   ...data,
   checks: (data.checks ?? []).filter((c) => c.id !== id),
-  deleted: gone(data, id, now, data.checks?.find((c) => c.id === id)?.at ?? 0),
+  deleted: { ...data.deleted, [id]: stamp(now, known(data, data.checks, id)) },
 })
 
 /** Marks a day as one with nothing spent: a zero, where an empty day is only a gap in the log. */

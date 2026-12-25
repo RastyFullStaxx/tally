@@ -7,6 +7,7 @@ import test from "node:test"
 import { bringBack, restoreBackup, toBackup, toCsv } from "../src/lib/backup.ts"
 import { bookOf } from "../src/lib/book.ts"
 import { editEntry, removeEntries } from "../src/lib/ledger.ts"
+import { readData } from "../src/lib/merge.ts"
 import type { Data, Entry } from "../src/lib/model.ts"
 import { sampleNotebook } from "../scripts/sample-notebook.ts"
 
@@ -51,6 +52,21 @@ test("a backup from the first version still opens, with its budget from its firs
   const old = { app: "tally", version: 1, exportedAt: "2026-11-02T23:14:44.472Z", entries: [entry("a", 100, { date: "2026-10-05" })], budget: 500000, goal: { name: "Laptop", amount: 100 } }
   const { data } = restoreBackup(EMPTY, old)
   assert.deepEqual([data.entries.length, data.budget, data.budgets, data.goal?.name], [1, 500000, { "2026-10": { amount: 500000, at: 0 } }, "Laptop"])
+})
+
+test("an old backup's one budget doesn't replace a newer one set here", () => {
+  const here: Data = { entries: [entry("a", 100, { date: "2026-10-05" })], budget: 1200000, budgets: { "2026-10": { amount: 1200000, at: 5 } } }
+  const old = { entries: [entry("b", 100, { date: "2026-11-03" })], budget: 800000 }
+  assert.deepEqual(restoreBackup(here, old).data.budgets, here.budgets)
+  assert.equal(restoreBackup(here, old).data.entries.length, 2)
+  // Starting earlier, it says what those months had.
+  const first = { entries: [entry("c", 100, { date: "2026-08-03" })], budget: 800000 }
+  assert.deepEqual(Object.keys(restoreBackup(here, first).data.budgets!).sort(), ["2026-08", "2026-10"])
+})
+
+test("a damaged copy that holds an entry twice counts it once", () => {
+  const { data, skipped } = readData({ entries: [entry("a", 100), entry("a", 120, { updatedAt: 9 })], budget: 0 })!
+  assert.deepEqual([data.entries.map((e) => e.amount), skipped], [[12000], 0])
 })
 
 test("a cut-off or wrong file is refused before anything changes", () => {

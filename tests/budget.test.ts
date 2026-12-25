@@ -37,7 +37,7 @@ test("changing the budget never rewrites the months before", () => {
 })
 
 test("what's left carries into the next month, both ways, only when you say so", () => {
-  const entries = [entry("2026-10-10", 8000), entry("2026-11-10", 12500), entry("2026-12-01", 100)]
+  const entries = [entry("2026-10-02", 8000), entry("2026-11-10", 12500), entry("2026-12-01", 100)]
   const base = book(entries, { budget: 1000000 })
   assert.equal(carryInto(base, "2026-11"), 0, "off until asked for")
   assert.equal(leftFrom(base, "2026-11"), 200000, "but it can say what was left")
@@ -51,7 +51,7 @@ test("what's left carries into the next month, both ways, only when you say so",
 })
 
 test("a late entry for last month corrects this month by itself", () => {
-  const data = book([entry("2026-11-10", 8000)], { budget: 1000000, carry: { auto: true } })
+  const data = book([entry("2026-11-02", 8000)], { budget: 1000000, carry: { auto: true } })
   assert.equal(carryInto(data, "2026-12"), 200000)
   assert.equal(carryInto({ ...data, entries: [...data.entries, entry("2026-11-28", 500)] }, "2026-12"), 150000)
 })
@@ -62,6 +62,24 @@ test("carry-over has sane edges: silent months, huge leftovers and huge debts", 
   const quiet = book([entry("2026-09-10", 1), entry("2026-10-10", 1), entry("2026-11-10", 1), entry("2026-12-01", 1)], { budget: 1000000, carry: auto })
   assert.equal(carryInto(quiet, "2026-12"), 1000000, "never more than one month's budget")
   assert.equal(carryInto(book([entry("2026-11-10", 90000)], { budget: 1000000, carry: auto }), "2026-12"), -500000, "never more than half taken back")
+})
+
+test("a first month that began late isn't money left over, unless you say it is", () => {
+  const data = book([entry("2026-11-28", 300), entry("2026-12-02", 100)], { budget: 1000000, carry: { auto: true } })
+  assert.equal(carryInto(data, "2026-12"), 0, "27 days were never written down")
+  assert.equal(carryInto({ ...data, carry: { auto: true, months: { "2026-12": "carry" } } }, "2026-12"), 970000)
+  assert.equal(carryInto(book([entry("2026-11-05", 300), entry("2026-12-02", 100)], { budget: 1000000, carry: { auto: true } }), "2026-12"), 970000)
+})
+
+test("limits bigger than what an overspent month left don't push the rest below zero", () => {
+  const data = book([entry("2026-11-02", 15000)], {
+    budget: 1000000,
+    budgets: { "2026-11": { amount: 1000000, at: 1, limits: { food: 500000, groceries: 400000 } } },
+    carry: { auto: true },
+  })
+  const plan = budgetPlan(data, "2026-12", "2026-12-01")!
+  assert.equal(plan.available, 500000)
+  assert.deepEqual(plan.limits.at(-1), { category: null, limit: 0, spent: 0, left: 0 })
 })
 
 test("limits live inside the budget, and everything else is the rest", () => {

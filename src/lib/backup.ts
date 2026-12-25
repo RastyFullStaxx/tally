@@ -39,7 +39,11 @@ export function restoreBackup(current: Data, file: unknown): Restore {
   if (isEmpty(incoming)) throw new Error("That backup is empty: it has no entries.")
   const here = new Map(current.entries.map((e) => [e.id, e]))
   const theirs = new Map(incoming.entries.map((e) => [e.id, e]))
-  const data = merge(current, incoming)
+  // An old file has one budget for every month, filed under its first one. A budget set here for that month or an earlier
+  // one is the later word, so the old number doesn't take over from there.
+  const start = Object.keys(incoming.budgets ?? {})[0]
+  const old = !(file as { budgets?: unknown }).budgets && start && Object.entries(current.budgets ?? {}).some(([month, row]) => month <= start && row.at > 0)
+  const data = merge(current, old ? { ...incoming, budgets: undefined, budget: 0 } : incoming)
   const now = new Set(data.entries.map((e) => e.id))
   return {
     data,

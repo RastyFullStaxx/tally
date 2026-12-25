@@ -315,3 +315,15 @@ test("an old copy's one budget still covers its months after a merge with a newe
   const now = setBudget(addEntries(EMPTY, [entry("y", 2)]), "2026-12", 500000, undefined, 5)
   assert.equal(budgetFor(merge(old, now), "2026-10")?.amount, 800000)
 })
+
+test("removing thousands of entries is quick", () => {
+  const entries = Array.from({ length: 20_000 }, (_, i) => ({ id: `e${i}`, date: "2026-12-01", amount: 100, income: false, note: "x", category: "food" as const, createdAt: 1 }))
+  const start = performance.now()
+  const { data } = removeEntries(
+    { entries, budget: 0 },
+    entries.slice(0, 5000).map((e) => e.id),
+    2
+  )
+  assert.equal(data.entries.length, 15_000)
+  assert.ok(performance.now() - start < 1000)
+})

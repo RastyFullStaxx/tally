@@ -126,8 +126,9 @@ const time = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 
  */
 export function readData(x: unknown): { data: Data; skipped: number } | null {
   if (!isRecord(x) || !Array.isArray(x.entries)) return null
-  const entries = x.entries.map(readEntry)
-  const data: Data = { entries: entries.filter((e): e is Entry => !!e), budget: isAmountLike(x.budget) ? x.budget : 0 }
+  const read = x.entries.map(readEntry).filter((e): e is Entry => !!e)
+  // A damaged copy can hold an entry twice: its newest version counts, once.
+  const data: Data = { entries: mergeById(read, [], (e) => e.id, changedAt, {}), budget: isAmountLike(x.budget) ? x.budget : 0 }
   const put = <K extends keyof Data>(key: K, value: Data[K] | undefined) => {
     if (value !== undefined && !(Array.isArray(value) && !value.length)) data[key] = value
   }
@@ -187,5 +188,5 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
   put("quiet", list(x.quiet).filter(isDay))
   put("deleted", records(x.deleted, time))
   put("stamps", records(x.stamps, time))
-  return { data, skipped: entries.length - data.entries.length }
+  return { data, skipped: x.entries.length - read.length }
 }

@@ -226,6 +226,34 @@ test("a bill you added is paid by an entry near its date that starts with its na
   assert.deepEqual(at([entry("2026-11-05", 8000, "rent"), entry("2026-12-05", 8000, "rent"), entry("2026-12-29", 8000, "rent")], "2026-12-30"), ["2027-02-05", false, true, "2026-12-29"], "paid early")
 })
 
+test("a small buy with the same first word doesn't pay a bill you added", () => {
+  const unpaid = (name: string, pesos: number, bought: Entry) => one(book([bought], { planned: [plan(name, pesos, "2026-12-10")] }), "2026-12-09").paid === false
+  assert.ok(unpaid("Water", 800, entry("2026-12-08", 25, "water", "food")))
+  assert.ok(unpaid("Globe", 1699, entry("2026-12-08", 50, "globe load")))
+  assert.ok(unpaid("Rent", 8000, entry("2026-12-08", 3000, "rent a car baguio", "leisure")))
+  assert.ok(!unpaid("Water", 800, entry("2026-12-08", 520, "water")), "a cheaper month still counts")
+})
+
+test("a yearly bill added with the day it last fell on isn't due every month until the next", () => {
+  const data = book([], { planned: [plan("Insurance", 12000, "2026-03-15", "year")] })
+  assert.deepEqual([one(data, "2026-12-10").due, dueTotal(billsOf(data, "2026-12-10"), "2026-12-10")], ["2027-03-15", 0])
+  assert.deepEqual([one(data, "2026-04-02").due, one(data, "2026-04-02").late], ["2026-03-15", true], "a month to pay it late")
+  const tuition = book([], { planned: [plan("Tuition", 9000, "2026-09-10", "quarter")] })
+  assert.equal(dueTotal(billsOf(tuition, "2026-12-05"), "2026-12-05"), 900000, "the one coming, not the last one again")
+})
+
+test("a bill named with only an emoji can be paid", () => {
+  const data = book([entry("2026-12-04", 8000, "🏠")], { planned: [plan("🏠", 8000, "2026-12-05")] })
+  assert.equal(one(data, "2026-12-06").paid, true)
+})
+
+test("an answer outlives its item getting a shorter name", () => {
+  const gym = on(["2026-08-05", "2026-09-05", "2026-10-05", "2026-11-05"], 900, "gym monthly fee", "health")
+  const said: Partial<Data> = { bills: { "gym monthly fee": "not" } }
+  assert.deepEqual(billsOf(book(gym, said), "2026-11-20"), [])
+  assert.deepEqual(billsOf(book([...gym, entry("2026-12-05", 900, "gym", "health")], said), "2026-12-10"), [])
+})
+
 test("a bill you added starts on the date you gave, and is never late before it", () => {
   const b = one(book([], { planned: [plan("Insurance", 2000, "2027-01-15", "quarter")] }), TODAY)
   assert.deepEqual([b.due, b.late, b.paid, b.last], ["2027-01-15", false, false, null])

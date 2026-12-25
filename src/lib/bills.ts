@@ -5,7 +5,8 @@ import { between, bookOf, type Spend } from "./book.ts"
 import { dayInMonth, dayNumber, dayOf, daysBetween, daysIn, fromDayNumber, monthOf, shiftDay, shiftMonth } from "./dates.ts"
 import { capitalize } from "./format.ts"
 import type { Cadence, Data, ExpenseId, PlannedBill } from "./model.ts"
-import { MARKETS, wordsOf } from "./words.ts"
+import { nameWords } from "./items.ts"
+import { MARKETS, fold, wordsOf } from "./words.ts"
 
 export type Bill = {
   key: string // the item for a found bill, the folded name for a planned one
@@ -48,7 +49,7 @@ const BILLERS: ReadonlySet<string> = new Set(
     "pldt, converge, globe, smart, dito, gomo, starlink, cignal, sky cable, postpaid, internet, wifi",
     "meralco, maynilad, manila water, veco, electricity, electric bill, water bill, association dues, condo dues",
     "rent, mortgage, amortization, insurance, hmo, sun life, axa, manulife, maxicare, philhealth, pag-ibig, sss",
-    "icloud, google one, microsoft 365, adobe, canva, dropbox, notion, subscription, membership",
+    "icloud, google one, microsoft 365, adobe, canva, figma, chatgpt, capcut, grammarly, dropbox, notion, subscription, membership",
   ].flatMap((line) => line.split(", "))
 )
 const isBiller = (item: string) => {
@@ -138,16 +139,23 @@ function changeIn(amounts: readonly number[]): Bill["change"] {
 
 const begins = (text: string, name: string) => text === name || text.startsWith(`${name} `)
 
+/** A note as a planned bill's name is compared: its words, or the whole of it when it has none ("🏠"). */
+const nameKey = (text: string) => wordsOf(text).join(" ") || fold(text).trim()
+
+/** Less than this part of a planned bill isn't a payment of it: "globe load 50" doesn't settle a ₱1,699 plan. */
+const ENOUGH = 0.4
+
 /** Tells whether a spend is a payment of this bill. */
-export function paymentOf(bill: Pick<Bill, "source" | "key">): (spend: Pick<Spend, "item" | "note">) => boolean {
+export function paymentOf(bill: Pick<Bill, "source" | "key" | "amount">): (spend: Pick<Spend, "item" | "note" | "amount">) => boolean {
   const { key } = bill
   if (bill.source === "found") return (s) => s.item === key
   // A notebook repeats its notes, so each different one is compared once.
   const known = new Map<string, boolean>()
-  return ({ item, note }) => {
+  return ({ item, note, amount }) => {
+    if (amount < bill.amount * ENOUGH) return false
     let is = known.get(note)
     if (is === undefined) {
-      const text = wordsOf(note).join(" ")
+      const text = nameKey(note)
       // "netflix" pays "Netflix Premium" too, but "water" doesn't pay the "Water bill".
       is = !!key && (begins(text, key) || begins(item, key) || (BILLERS.has(text) && begins(key, text)))
       known.set(note, is)
@@ -160,11 +168,14 @@ const monthEnd = (today: string) => dayInMonth(monthOf(today), 31)
 /** Whether the current period is paid for, given that the next payment is due on `due`. */
 const isPaid = (every: Cadence, last: string | null, due: string, today: string) => !!last && daysBetween(last, due) < TIMING[every].days * 1.5 && due > (isLong(every) ? monthEnd(today) : today)
 
-/** A bill you added. Its date stays late until it's paid or the next one comes. */
+/** How long a planned bill waits for a payment that never came. A yearly one isn't due again every month until next year. */
+const LATE_DAYS = 31
+
+/** A bill you added. Its date stays late until it's paid, the next one comes, or a month has gone by. */
 function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bill {
   const { days } = TIMING[plan.every]
-  const key = wordsOf(plan.name).join(" ")
-  const pays = paymentOf({ source: "planned", key })
+  const key = nameKey(plan.name)
+  const pays = paymentOf({ source: "planned", key, amount: plan.amount })
   const at = (k: number) => dateAt(plan.every, plan.from, k)
   let now = Math.floor(daysBetween(plan.from, today) / days)
   while (at(now + 1) <= today) now++
@@ -176,6 +187,7 @@ function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bi
   let last = paidOn(at(now)) ?? paidOn(at(now - 1)) ?? null
   let next = Math.max(now, 0) // never before the date you gave
   for (let paid = paidOn(at(next)); paid; paid = paidOn(at(++next))) last = paid
+  if (daysBetween(at(next), today) > LATE_DAYS) next++
   const due = at(next)
   return {
     key,
@@ -274,12 +286,23 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
   return { bill, strength: (named ? 10 : 0) + count + (fixed ? 0.5 : 0) }
 }
 
+/**
+ * Your answer about an item. It's kept under the name the item had then, and one new short note can rename an item for
+ * every entry ("gym monthly fee" becomes "gym"), so the payments' own notes are looked up too.
+ */
+function answerFor(data: Data, item: string, payments: readonly Payment[]) {
+  const answers = data.bills
+  if (!answers) return null
+  const name = [item, ...payments.map((p) => nameWords(p.spend.note).join(" "))].find((n) => Object.hasOwn(answers, n))
+  return name === undefined ? null : answers[name]
+}
+
 /** Every item that looks like a bill and isn't one you added or turned down, strongest first. */
 function look(data: Data, plans: readonly Bill[], today: string): Bill[] {
   const paysPlan = plans.map(paymentOf)
   const found: { bill: Bill; strength: number }[] = []
   for (const [item, payments] of paymentsByItem(bookOf(data.entries).spends, monthEnd(today))) {
-    const answer = data.bills && Object.hasOwn(data.bills, item) ? data.bills[item] : null
+    const answer = answerFor(data, item, payments)
     const read = answer === "not" ? null : readBill(item, payments, today, answer === "bill")
     if (read && !paysPlan.some((pays) => pays(payments[payments.length - 1].spend))) found.push(read)
   }
