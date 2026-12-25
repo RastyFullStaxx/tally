@@ -17,14 +17,15 @@ export function EntryRow({ entry, onOpen, lead, amount, note }: { entry: Entry; 
   const label = labelOf(entry, categories)
   const detail = note === undefined ? detailOf(entry, categories, goals) : note
   return (
-    <button type="button" onClick={() => onOpen(entry)} className="flex min-h-11 w-full items-center gap-2.5 py-1.5 text-left transition-colors active:bg-press">
+    // With much larger text the category goes under the name, so neither is cut to a letter. The width is in the text's own size.
+    <button type="button" onClick={() => onOpen(entry)} className="@container flex min-h-11 w-full items-center gap-2.5 py-1.5 text-left transition-colors active:bg-press">
       {lead}
       <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 items-center gap-2 @max-[14em]:flex-wrap">
           <span className="min-w-0 truncate text-body">{entry.note || label}</span>
           {entry.note && <CategoryChip category={isLoan(entry) ? "other" : keyOf(entry)} label={label} />}
         </span>
-        {detail && <span className="block truncate text-small text-faint">{detail}</span>}
+        {detail && <span className="line-clamp-2 text-small text-faint @max-[14em]:line-clamp-none">{detail}</span>}
       </span>
       <span className={cx("shrink-0 text-body font-medium money", TONE[own.tone])}>{amount ?? own.text}</span>
     </button>

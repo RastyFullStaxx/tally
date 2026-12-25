@@ -63,7 +63,7 @@ function meaningOf(d: Draft, categories: Categories, savings: Pots): string | nu
     return `${name} then has ${formatPeso(Math.max(0, pot.saved + (d.income ? -d.amount : d.amount)))}${!d.income && amount ? ` of ${formatPeso(amount)}` : ""}`
   }
   const from = fromSavings(d)
-  if (from) return `${potOf(d, savings.goals.map((g) => g.goal))}${from < d.amount ? ", the rest from this month" : ", not from your budget"}` // prettier-ignore
+  if (from) return `${potOf(d, savings.goals.map((g) => g.goal))}${from < d.amount ? "" : ", not from your budget"}` // prettier-ignore
   const people = d.people?.length ? names(d) : ""
   if (isLoan(d)) return d.income ? `From ${people}, not income` : `To ${people}, not spending`
   if (people) return isExpense(d) ? `Your share of ${formatPeso(d.amount)}, with ${people}` : `The rest of ${formatPeso(d.amount)} was owed to you by ${people}`

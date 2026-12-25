@@ -190,12 +190,12 @@ function Where({ month, facts }: { month: MonthBook; facts: Facts | null }) {
           <RowButton key={category} onClick={() => openSheet({ kind: "search", category, text: `${monthName(month.key).toLowerCase()} ${month.key.slice(0, 4)}` })} className="min-h-12 py-1">
             <CategoryArt category={category} size={34} />
             <span className="min-w-0 flex-1">
-              <span className="flex items-baseline justify-between gap-2">
-                <span className="truncate">{name}</span>
+              <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <span className="max-w-full truncate">{name}</span>
                 <span className="shrink-0 font-medium money">{pesos(total)}</span>
               </span>
-              <span className="mt-0.5 flex items-center gap-2">
-                <span className={cx("h-1.5 flex-1 overflow-hidden rounded-full", !compared && "bg-track")}>
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-2">
+                <span className={cx("h-1.5 min-w-16 flex-1 overflow-hidden rounded-full", !compared && "bg-track")}>
                   <span className="block h-full animate-fill rounded-full" style={{ width: `${Math.max(0, (total / full) * 100)}%`, background: artColor(art) }} />
                 </span>
                 <span className="min-w-24 shrink-0 text-right text-small text-faint money">

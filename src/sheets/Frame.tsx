@@ -24,10 +24,12 @@ export function Frame({ title, action, back, tall, foot, children }: Props) {
   return (
     <div className={cx("flex min-h-0 flex-col", tall && "h-dvh")}>
       <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-track" />
-      <header className="grid shrink-0 grid-cols-[minmax(3.75rem,auto)_minmax(0,1fr)_minmax(3.75rem,auto)] items-center gap-x-1.5 px-4 pt-1 pb-2">
+      <header className="grid shrink-0 grid-cols-[minmax(60px,auto)_minmax(0,1fr)_minmax(60px,auto)] items-center gap-x-1.5 px-4 pt-1 pb-2">
         {/* The circle lines up with what's under it, and its target reaches past it. */}
-        <IconButton label={back ? "Back" : "Close"} onClick={back ?? closeSheet} className="group -ml-1.5 active:bg-transparent">
-          <span className="flex size-8 items-center justify-center rounded-full bg-press text-body group-active:opacity-70">{back ? <LeftIcon /> : <CloseIcon />}</span>
+        <IconButton label={back ? "Back" : "Close"} onClick={back ?? closeSheet} className="group -ml-1.5 size-[44px] active:bg-transparent">
+          <span className="flex size-[32px] items-center justify-center rounded-full bg-press group-active:opacity-70">
+            {back ? <LeftIcon className="size-[18px]" /> : <CloseIcon className="size-[18px]" />}
+          </span>
         </IconButton>
         <Drawer.Title className="line-clamp-2 text-center sheet-title">{title}</Drawer.Title>
         <span className="flex justify-end">

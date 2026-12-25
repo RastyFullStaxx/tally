@@ -690,7 +690,7 @@ await flow("a goal takes the savings that name it, and pays for the thing itself
   await page.getByText("Laptop then has ₱25,000 of ₱30,000").waitFor()
   await line(page).press("Enter")
   await line(page).fill("laptop 30000 from savings")
-  await page.getByText("₱25,000 of it from Laptop, the rest from this month").waitFor()
+  await page.getByText("₱25,000 of it from Laptop").waitFor()
   await line(page).press("Enter")
   await page.getByText("Spent ₱5,000").waitFor()
   await page.getByText("Finished with that goal?").waitFor()

@@ -278,7 +278,7 @@ test("what a saving does is said before it's saved, and what paid stays with the
   assert.equal(preview("save 500 laptop"), "Laptop then has ₱40,500 of ₱45,000")
   assert.equal(preview("withdraw 500 laptop"), "Laptop then has ₱39,500")
   assert.equal(preview("laptop 39000 from savings"), "Paid from Laptop, not from your budget")
-  assert.equal(preview("laptop 45000 from savings"), "₱40,000 of it from Laptop, the rest from this month")
+  assert.equal(preview("laptop 45000 from savings"), "₱40,000 of it from Laptop")
   assert.equal(preview("medicine 700 from savings"), "Paid from savings, not from your budget")
   const goals = POTS.goals.map((g) => g.goal)
   assert.equal(detailOf({ ...save("2026-12-01", 500, "jp"), note: "bonus" }, undefined, goals), "For Japan trip")
