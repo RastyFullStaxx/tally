@@ -285,12 +285,38 @@ await flow("a likely bill asks once, and the answer is kept", rent, async (page)
   assert.deepEqual((await stored(page)).bills, { rent: "bill" })
 })
 
+await flow("a bill can be added and then changed, and it stays one bill", null, async (page) => {
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "Add a bill" }).click()
+  await sheet(page).getByLabel("What it is").fill("Rent")
+  await sheet(page).getByLabel("How much").fill("6500")
+  await sheet(page).getByRole("button", { name: "Add", exact: true }).click()
+  await sheet(page)
+    .getByRole("button", { name: /Rent.*Change it/ })
+    .click()
+  await sheet(page).getByLabel("How much").fill("7000")
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await sheet(page).getByText("₱7,000", { exact: true }).waitFor()
+  assert.deepEqual(
+    (await stored(page)).planned.map((p) => [p.name, p.amount]),
+    [["Rent", 700000]]
+  )
+})
+
+await flow("a tap on the empty page starts a line, and a half-typed one is kept", null, async (page) => {
+  await line(page).fill("lunch")
+  await line(page).blur()
+  await page.locator(".ruled").click({ position: { x: 200, y: 20 } })
+  assert.equal(await line(page).evaluate((el) => el === document.activeElement), true)
+  assert.equal(await line(page).inputValue(), "lunch")
+})
+
 await flow(
   "Insights: a verdict, at most three cards, and a price checked",
   { budget: 1500000, entries: Array.from({ length: 70 }, (_, i) => entry(`x${i}`, new Date(Date.UTC(2026, 9, 2 + i)).toISOString().slice(0, 10), 300, "lunch")) },
   async (page) => {
     await tab(page, "Insights")
-    await page.getByText(/Likely to finish/).waitFor()
+    await page.getByText(/^Heading for/).waitFor()
     assert.ok((await page.getByRole("button", { name: "Why?" }).count()) <= 3)
     await page.getByLabel(/Price of what/).fill("1000")
     await page.getByText("Yes, with room to spare").waitFor()

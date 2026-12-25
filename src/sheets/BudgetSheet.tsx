@@ -63,7 +63,7 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
         <p className="text-center text-small text-muted">What you plan to spend in a month. Savings don't count against it.</p>
         {usual && (
           <p className="mt-2 flex justify-center">
-            <Button kind="quiet" size="small" onClick={() => setText(textOf(round(usual.spent)))} className="text-gold money">
+            <Button kind="soft" size="small" onClick={() => setText(textOf(round(usual.spent)))} className="money">
               Your usual month: {pesos(round(usual.spent))}
             </Button>
           </p>

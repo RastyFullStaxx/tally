@@ -23,7 +23,7 @@ export function ScreenHeader({ over, title, previous, next, home }: Props) {
         {title}
       </div>
       {home && (
-        <Button kind="quiet" size="small" onClick={home.go} className="mr-1 mb-1 text-gold">
+        <Button kind="soft" size="small" onClick={home.go} className="mr-1 mb-1">
           {home.label}
         </Button>
       )}

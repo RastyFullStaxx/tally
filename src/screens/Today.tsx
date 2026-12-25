@@ -102,7 +102,8 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
             )}
           </div>
         )}
-        <div aria-hidden className="ruled min-h-44 flex-1" />
+        {/* The empty page is what the thumb reaches: a tap anywhere on it starts a line. */}
+        <div aria-hidden onClick={() => document.getElementById("entry-line")?.focus()} className="ruled min-h-44 flex-1" />
       </div>
     </div>
   )

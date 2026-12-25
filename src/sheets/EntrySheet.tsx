@@ -194,7 +194,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
             </Button>
           )}
           {kind === "expense" && !parts.length && !people.length && (
-            <Button kind="quiet" size="small" aria-pressed={back} onClick={() => setBack(!back)} className={back ? "text-gold" : undefined}>
+            <Button kind={back ? "soft" : "quiet"} size="small" aria-pressed={back} onClick={() => setBack(!back)}>
               {back ? "It's money back" : "Mark as money back"}
             </Button>
           )}

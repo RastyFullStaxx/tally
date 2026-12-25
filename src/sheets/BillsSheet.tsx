@@ -20,7 +20,8 @@ const PER_MONTH: Record<Cadence, number> = { week: 52 / 12, fortnight: 26 / 12, 
 
 /** Every bill Tally counts on: the ones it found, and the ones you added. */
 export function BillsSheet({ data, today, add }: { data: Data; today: string; add?: boolean }) {
-  const [adding, setAdding] = useState(!!add)
+  // The bill being changed, by its place in the list; "new" for one being added.
+  const [editing, setEditing] = useState<string | null>(add ? "new" : null)
   const bills = billsOf(data, today)
   const ignored = notBills(data)
   const monthly = bills.reduce((n, b) => n + b.amount * PER_MONTH[b.every], 0)
@@ -43,37 +44,52 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
         <>
           <p className="mb-1 text-center text-small text-muted money">About {pesos(monthly)} a month in all</p>
           <ul>
-            {bills.map((b) => (
-              <li key={`${b.source}${b.key}`} className="flex min-h-15 flex-wrap items-center justify-end gap-x-3 border-b border-rule py-1.5">
-                <CategoryArt category={b.category} size={34} />
-                <span className="min-w-0 flex-[1_1_6rem]">
-                  <span className="block truncate text-row font-medium">{capitalize(b.name)}</span>
-                  <span className={cx("block text-small", b.late ? "text-coral" : "text-faint")}>
-                    Every {CADENCES[b.every]}, {b.late ? `expected ${shortDate(b.due)}` : `next ${shortDate(b.due)}`}
-                  </span>
-                </span>
-                <span className="text-right money">
-                  <span className="block text-row font-medium">{formatPeso(b.amount)}</span>
-                  {!b.fixed && <span className="block text-small text-faint">about</span>}
-                </span>
-                <IconButton label={b.source === "planned" ? `Remove ${b.name}` : `${b.name} isn't a bill`} onClick={() => drop(b)} className="-mr-3">
-                  <CloseIcon />
-                </IconButton>
-              </li>
-            ))}
+            {bills.map((b) =>
+              editing === b.source + b.key ? (
+                <li key={b.source + b.key}>
+                  <BillForm data={data} today={today} bill={b} onDone={() => setEditing(null)} />
+                </li>
+              ) : (
+                <li key={b.source + b.key} className="flex min-h-15 flex-wrap items-center justify-end gap-x-3 border-b border-rule py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(b.source + b.key)}
+                    className="-mx-2 flex min-w-0 flex-[1_1_11rem] flex-wrap items-center justify-end gap-x-3 rounded-control px-2 py-1 text-left active:bg-press"
+                  >
+                    <CategoryArt category={b.category} size={34} />
+                    <span className="min-w-0 flex-[1_1_6rem]">
+                      <span className="block truncate text-row font-medium">{capitalize(b.name)}</span>
+                      <span className={cx("block text-small", b.late ? "text-coral" : "text-faint")}>
+                        Every {CADENCES[b.every]}, {b.late ? `expected ${shortDate(b.due)}` : `next ${shortDate(b.due)}`}
+                      </span>
+                    </span>
+                    <span className="text-right money">
+                      <span className="block text-row font-medium">{formatPeso(b.amount)}</span>
+                      {!b.fixed && <span className="block text-small text-faint">about</span>}
+                    </span>
+                    <span className="sr-only">Change it</span>
+                  </button>
+                  <IconButton label={b.source === "planned" ? `Remove ${b.name}` : `${b.name} isn't a bill`} onClick={() => drop(b)} className="-mr-3">
+                    <CloseIcon />
+                  </IconButton>
+                </li>
+              )
+            )}
           </ul>
         </>
       )}
-      {!bills.length && !adding && (
+      {!bills.length && !editing && (
         <p className="py-3 text-center text-row text-muted">Tally spots a bill after a few payments. Add the ones you know now, and the daily amount leaves room for them.</p>
       )}
-      {adding ? (
-        <AddBill data={data} today={today} onDone={() => setAdding(false)} />
+      {editing === "new" ? (
+        <BillForm data={data} today={today} onDone={() => setEditing(null)} />
       ) : (
-        <Button kind="quiet" className="mt-4" full onClick={() => setAdding(true)}>
-          <PlusIcon className="size-5" />
-          Add a bill
-        </Button>
+        !editing && (
+          <Button kind="quiet" className="mt-4" full onClick={() => setEditing("new")}>
+            <PlusIcon className="size-5" />
+            Add a bill
+          </Button>
+        )
       )}
       {ignored.length > 0 && (
         <div className="mt-6">
@@ -91,23 +107,25 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
   )
 }
 
-function AddBill({ data, today, onDone }: { data: Data; today: string; onDone: () => void }) {
+/** Adds a bill, or changes one. Changing one that Tally found makes it yours: from then on it's what you say it is. */
+function BillForm({ data, today, bill, onDone }: { data: Data; today: string; bill?: Bill; onDone: () => void }) {
   const id = useId()
-  const [name, setName] = useState("")
-  const [text, setText] = useState("")
-  const [every, setEvery] = useState<Cadence>("month")
-  const [from, setFrom] = useState(today)
-  const [picked, setPicked] = useState<ExpenseId | null>(null)
+  const plan = bill?.source === "planned" ? data.planned?.find((p) => p.name === bill.name) : undefined
+  const [name, setName] = useState(bill ? capitalize(bill.name) : "")
+  const [text, setText] = useState(bill ? String(bill.amount / 100) : "")
+  const [every, setEvery] = useState<Cadence>(bill?.every ?? "month")
+  const [from, setFrom] = useState(plan?.from ?? bill?.due ?? today)
+  const [picked, setPicked] = useState<ExpenseId | null>(bill?.category ?? null)
   const guess = keywordCategory(name)
   const category = picked ?? (guess === "other" ? "bills" : guess)
   const amount = parseAmount(text)
-  const twice = data.planned?.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())
+  const twice = data.planned?.some((p) => p.id !== plan?.id && p.name.trim().toLowerCase() === name.trim().toLowerCase())
   const ready = !!name.trim() && !!amount && isDay(from) && !twice
   const save = (event: FormEvent) => {
     event.preventDefault()
     event.stopPropagation()
     if (!ready || !amount) return
-    change((d) => withPlanned(d, { id: crypto.randomUUID(), name: name.trim(), amount, category, every, from, at: Date.now() }))
+    change((d) => withPlanned(d, { id: plan?.id ?? crypto.randomUUID(), name: name.trim(), amount, category, every, from, at: Date.now() }))
     onDone()
   }
   return (
@@ -143,7 +161,7 @@ function AddBill({ data, today, onDone }: { data: Data; today: string; onDone: (
           Cancel
         </Button>
         <Button type="submit" size="small" disabled={!ready}>
-          Add
+          {bill ? "Save" : "Add"}
         </Button>
       </div>
     </form>

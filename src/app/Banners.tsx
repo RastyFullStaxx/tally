@@ -81,7 +81,7 @@ function Banner({ tone, text, action, close }: { tone: "alert" | "safe"; text: s
           </IconButton>
         )}
       </div>
-      <Button kind="quiet" size="small" onClick={action.run} className="mt-2 ml-8 text-gold">
+      <Button kind="soft" size="small" onClick={action.run} className="mt-2 ml-8">
         {action.label}
       </Button>
     </aside>

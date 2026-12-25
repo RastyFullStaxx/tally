@@ -51,12 +51,14 @@ const subscribe = (listener: () => void) => {
 
 export const useUi = <T>(pick: (ui: Ui) => T): T => useSyncExternalStore(subscribe, () => pick(state))
 
+/** Opens a tab. Tapping the one you're on goes back to its top, and Today goes back to today. */
 export const goTo = (tab: Tab) => {
-  if (tab !== state.tab) window.scrollTo(0, 0)
-  set({ tab })
+  window.scrollTo(0, 0)
+  set(tab === "today" && state.tab === "today" ? { tab, day: null } : { tab })
 }
 export const showDay = (day: string | null) => set({ day })
-export const openSheet = (sheet: Sheet) => set({ sheet: { ...sheet, key: ++keys }, open: true })
+/** Opens a sheet. A message about the screen before it goes away, so it can't cover the sheet. An Undo stays in reach. */
+export const openSheet = (sheet: Sheet) => set({ sheet: { ...sheet, key: ++keys }, open: true, notice: state.notice?.action?.label === "Undo" ? state.notice : null })
 export const closeSheet = () => set({ open: false })
 /** Once it has slid away, what was in it can go. */
 export const forgetSheet = () => !state.open && set({ sheet: null })

@@ -29,7 +29,7 @@ on its chip, and the next guess is better for it.
 - **What's left over can carry into the next month**, once or every month. It's always shown on its own line. At most a month's budget goes
   forward and at most half is taken back.
 - Limits for the categories you'd like to watch. The rest share "everything else".
-- Bills are found from your payments or added by hand, and the daily amount leaves room for them.
+- Bills are found from your payments or added by hand, and the daily amount leaves room for them. Tap one to change it.
 - A savings goal, what people owe you, and what's in hand.
 
 ## Insights

@@ -7,7 +7,7 @@ import { predictCategory, trainCategoryModel } from "@/lib/classifier"
 import { cx } from "@/lib/cx"
 import { fullDate, longDate } from "@/lib/dates"
 import { amountOf, labelOf, previewOf } from "@/lib/describe"
-import { capitalize, formatPeso } from "@/lib/format"
+import { formatPeso } from "@/lib/format"
 import { isExpense, isLoan, type Entry } from "@/lib/model"
 import { BIG_AMOUNT, parseAmount, readLine, readLines, readMany, type Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
@@ -67,7 +67,8 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   const reading = text.trim() ? readLine(text, context) : null
   const many = text.trim() ? readMany(text, context) : null
   const good = reading && reading.kind !== "hint" ? reading : null
-  const usuals = useMemo(() => (good ? [] : usualLines(entries, today, text)), [entries, today, text, good])
+  const complete = !!good
+  const usuals = useMemo(() => (complete ? [] : usualLines(entries, today, text)), [entries, today, text, complete])
 
   // Text sent here from elsewhere ("Log it" on a bill), waiting to be checked and saved.
   const sent = useUi((ui) => ui.line)
@@ -114,6 +115,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
       <div className="flex h-14 items-center gap-2 border-b border-margin pr-3 pl-9">
         <input
           ref={input}
+          id="entry-line"
           value={text}
           onChange={(e) => {
             setText(e.target.value)
@@ -168,7 +170,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
                 }}
                 className="relative h-8 shrink-0 pressable rounded-full bg-press px-3 text-small after:absolute after:inset-x-0 after:-inset-y-1.5"
               >
-                {capitalize(u.note)} <span className="text-faint money">{u.amount / 100}</span>
+                {u.note} <span className="text-faint money">{u.amount / 100}</span>
               </button>
             ))}
           </div>

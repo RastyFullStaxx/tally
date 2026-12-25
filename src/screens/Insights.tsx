@@ -54,7 +54,7 @@ export function Insights({ data, today }: { data: Data; today: string }) {
           {current ? <Now data={data} facts={facts} /> : <Then data={data} month={m} today={today} />}
           {m.spends.length > 0 && <Where month={m} facts={current ? facts : null} />}
           <Days month={m} today={today} data={data} />
-          <Months book={facts.book} month={month} thisMonth={thisMonth} onPick={setPicked} />
+          <Months book={facts.book} month={month} today={today} onPick={setPicked} />
         </div>
       )}
     </div>
@@ -80,8 +80,9 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
         <PaceChart daily={now.daily} day={dayOf(today)} budget={plan?.available ?? null} forecast={forecast} monthLabel={monthShort(month)} />
         <InOut month={now} />
       </Card>
-      {top.length > 0 && <AdviceCards top={top} more={more} votes={data.votes} onVote={vote} />}
+      {/* Asked standing in a shop, so it's on the first screen. */}
       <Afford facts={facts} />
+      {top.length > 0 && <AdviceCards top={top} more={more} votes={data.votes} onVote={vote} />}
     </>
   )
 }
@@ -128,7 +129,7 @@ function InOut({ month }: { month: MonthBook }) {
   )
 }
 
-const VERDICT = { yes: "text-mint", tight: "text-gold", no: "text-coral", unknown: "text-muted" }
+const VERDICT = { yes: "text-mint", tight: "text-ink", no: "text-coral", unknown: "text-muted" }
 
 /** A price, against the budget and what's in hand. */
 function Afford({ facts }: { facts: Facts }) {
@@ -230,7 +231,7 @@ function Days({ month, today, data }: { month: MonthBook; today: string; data: D
   )
 }
 
-function Months({ book, month, thisMonth, onPick }: { book: Book; month: string; thisMonth: string; onPick: (month: string) => void }) {
+function Months({ book, month, today, onPick }: { book: Book; month: string; today: string; onPick: (month: string) => void }) {
   const all = Array.from({ length: 6 }, (_, i) => monthBook(book, shiftMonth(month, i - 5)))
   // From the first month there's anything to show for.
   const months = all.slice(
@@ -244,14 +245,20 @@ function Months({ book, month, thisMonth, onPick }: { book: Book; month: string;
   const top = Math.max(...months.flatMap((m) => [m.income, m.spent]), 1)
   const here = all[5]
   const before = known.at(-2)!
-  const gap = here.spent - before.spent
+  // Days against the same days: ten days of this month say nothing next to all of the last one.
+  const current = month === monthOf(today)
+  const upTo = (m: MonthBook) => (current ? m.daily.slice(0, dayOf(today)).reduce((n, x) => n + x, 0) : m.spent)
+  const gap = upTo(here) - upTo(before)
+  const comparable = !current || !book.first || book.first <= `${before.key}-07`
   return (
     <Card>
       <CardTitle>Month by month</CardTitle>
-      <p className="mb-3 text-small text-muted money">
-        {monthName(here.key)} is {pesos(Math.abs(gap))} {gap >= 0 ? "above" : "below"} {monthName(before.key)}
-        {here.key === thisMonth ? " so far" : ""}.
-      </p>
+      {comparable && (
+        <p className="mb-3 text-small text-muted money">
+          {monthName(here.key)} is {pesos(Math.abs(gap))} {gap >= 0 ? "above" : "below"} {monthName(before.key)}
+          {current ? " by this day of the month" : ""}.
+        </p>
+      )}
       <div className="grid auto-cols-fr grid-flow-col gap-1">
         {months.map((m) => (
           <button

@@ -3,14 +3,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { exportAll } from "@/app/actions"
 import { checkForUpdate, install, installWay, useUpdates } from "@/app/updates"
 import { Cat } from "@/components/Cat"
-import { DownloadIcon, HistoryIcon, PhoneIcon, QuestionIcon, ReceiptIcon, RefreshIcon, RightIcon, TableIcon, UploadIcon } from "@/components/icons"
+import { DownloadIcon, HistoryIcon, PhoneIcon, QuestionIcon, ReceiptIcon, RefreshIcon, RightIcon, TableIcon, UploadIcon, WalletIcon } from "@/components/icons"
 import { Button } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { bringBack, summarize, type Restore } from "@/lib/backup"
 import { cx } from "@/lib/cx"
-import { localDate, fullDate, shortDate } from "@/lib/dates"
+import { fullDate, localDate, monthOf, shortDate } from "@/lib/dates"
 import { count } from "@/lib/format"
-import { withCarry } from "@/lib/ledger"
 import { merge } from "@/lib/merge"
 import type { Data } from "@/lib/model"
 import { switchTheme, type Theme } from "@/lib/theme"
@@ -111,13 +110,7 @@ export function SettingsSheet({ data }: { data: Data }) {
       </Group>
 
       <Group title="Budget">
-        <Switch
-          checked={!!data.carry?.auto}
-          onChange={(auto) => change((d) => withCarry(d, { ...d.carry, auto }, Date.now()))}
-          hint="Left over is added to the next month. Overspent is taken from it."
-        >
-          Carry over every month
-        </Switch>
+        <Item icon={WalletIcon} label="This month's budget" detail="The amount, limits, and what carries over" onClick={() => openSheet({ kind: "budget", month: monthOf(localDate()) })} />
         <Item icon={ReceiptIcon} label="Bills" onClick={() => openSheet({ kind: "bills" })} />
       </Group>
 

@@ -29,6 +29,10 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
 - **Font.** The system font: SF Pro on iPhone. Inter elsewhere, bundled in its Latin subsets (₱ is in Latin Extended).
 - **Corners.** chip 8, control 12, card 18, sheet 24, full. Continuous corners where the browser has them.
 - **Space.** 16 px at the sides, 12 px between cards.
+- **Buttons.** `primary` for the one main action, `soft` (gold text) for another action, `quiet` for a choice, `plain` in
+  a title or header, `danger` to remove. Pick a kind; a colour passed in a class loses to the kind's own.
+- **Large text.** Rows, titles and buttons wrap, and `Hero` figures shrink to one line. Everything fits at 320 px, and at
+  390 px with text at 200%.
 - **Motion.** 160 ms for feedback, 200 to 300 ms for things that arrive, one curve. Sheets follow the finger and settle
   with its speed. Saving a line gets a short fade and nothing more, because it happens many times a day. With reduced
   motion only fades remain.
@@ -55,6 +59,8 @@ surface. Change a hue or the order and check again: neighbours need to stay apar
 - Say what happened, then what to do. "₱9,432 over budget", not "Budget exceeded".
 - Plain words: carried over, share, put aside. Not rollover, allocation, variance.
 - Exact amounts for what was typed, whole pesos and "about" for what was worked out.
+- A figure keeps its meaning. The big one on Today is what's left for today, down to ₱0; going past it is said underneath.
+- Compare like with like: ten days of this month against the same ten of the last one, never against all of it.
 - Never scold. No "too much", "failed" or "bad", and no exclamation marks.
 - Titles have no full stop. No all caps.
 

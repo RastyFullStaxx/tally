@@ -2,7 +2,7 @@ import { useMemo, useState } from "react"
 
 import { Cat } from "@/components/Cat"
 import { CategoryArt } from "@/components/category"
-import { HistoryIcon, PeopleIcon, PlusIcon, RightIcon } from "@/components/icons"
+import { HistoryIcon, PeopleIcon, PlusIcon, RightIcon, WalletIcon } from "@/components/icons"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Bar } from "@/components/ui/Bar"
 import { Button } from "@/components/ui/Button"
@@ -11,7 +11,7 @@ import { Hero } from "@/components/ui/Hero"
 import { factsOf, type Facts } from "@/lib/advice/facts"
 import { savingPace } from "@/lib/advice/rules"
 import { maybeBills } from "@/lib/bills"
-import { budgetFor, budgetPlan, carryable, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
+import { budgetFor, budgetPlan, carryable, fromTomorrow, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayLabel, dayOf, daysBetween, monthName, monthOf, shiftMonth, shortDate } from "@/lib/dates"
 import { capitalize, count, formatPeso, formatPesoWhole as pesos, roundDown } from "@/lib/format"
@@ -27,6 +27,8 @@ export function Budget({ data, today }: { data: Data; today: string }) {
   const current = month === thisMonth
   const facts = useMemo(() => factsOf(data, today), [data, today])
   const plan = current ? facts.plan : budgetPlan(data, month, today)
+  const closing = current ? leftToDecide(data, month) : null
+  const early = dayOf(today) <= 10
 
   return (
     <div className="pb-28">
@@ -38,7 +40,7 @@ export function Budget({ data, today }: { data: Data; today: string }) {
         home={current ? null : { label: "This month", go: () => setPicked(thisMonth) }}
       />
       <div className="flex flex-col gap-3 px-4">
-        {current && <CloseMonth data={data} month={month} early={dayOf(today) <= 10} />}
+        {closing && <CloseMonth month={month} {...closing} early={early} />}
         {plan ? <Left plan={plan} current={current} /> : <NoBudget facts={facts} month={month} current={current} />}
         {plan && plan.limits.length > 0 && <Limits plan={plan} current={current} />}
         {plan && !plan.limits.length && current && (
@@ -51,7 +53,7 @@ export function Budget({ data, today }: { data: Data; today: string }) {
           <>
             <ComingUp facts={facts} />
             <Owed facts={facts} />
-            <Savings facts={facts} />
+            <Savings facts={facts} cat={!!plan && !(closing && early)} />
             <InHand facts={facts} />
           </>
         )}
@@ -60,12 +62,16 @@ export function Budget({ data, today }: { data: Data; today: string }) {
   )
 }
 
-/** What the last month left behind, and what to do with it: a card in the first days, then a quiet line until answered. */
-function CloseMonth({ data, month, early }: { data: Data; month: string; early: boolean }) {
+/** What the last month left behind, and how much of it can move, while that's still yours to decide. Null when there's nothing to ask. */
+function leftToDecide(data: Data, month: string): { left: number; moves: number } | null {
   const left = leftFrom(data, month)
   const budget = budgetFor(data, month)
   if (left === null || !budget || Math.abs(left) < 10000 || data.carry?.auto || data.carry?.months?.[month]) return null
-  const moves = Math.abs(carryable(left, budget.amount))
+  return { left, moves: Math.abs(carryable(left, budget.amount)) }
+}
+
+/** What to do with it: a card in the first days, then a quiet line until answered. */
+function CloseMonth({ month, left, moves, early }: { month: string; left: number; moves: number; early: boolean }) {
   const before = monthName(shiftMonth(month, -1))
   const name = monthName(month)
   const answer = (what: "carry" | "fresh", auto = false) => change((d) => withCarry(d, { auto: auto || !!d.carry?.auto, months: { ...d.carry?.months, [month]: what } }, Date.now()))
@@ -123,6 +129,8 @@ function Left({ plan, current }: { plan: BudgetPlan; current: boolean }) {
   const over = plan.left < 0
   const before = monthName(shiftMonth(plan.month, -1))
   const ahead = plan.pace - plan.spent
+  const next = fromTomorrow(plan)
+  const each = next ?? Math.max(0, plan.left - plan.due)
   return (
     <Card>
       <CardTitle
@@ -158,11 +166,11 @@ function Left({ plan, current }: { plan: BudgetPlan; current: boolean }) {
         />
       </div>
       {current && !over ? (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-small money">
-          <Fact label="A day from today" value={plan.perDay > 0 ? pesos(roundDown(plan.perDay)) : "Nothing to spare"} />
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-small money">
+          <Fact label={next === null ? "For today" : "From tomorrow"} value={each > 0 ? `${pesos(roundDown(each))}${next === null ? "" : " a day"}` : "Nothing to spare"} />
           <Fact label="Days to go" value={String(plan.daysLeft)} />
-          <Fact label="Kept for bills" value={pesos(plan.due)} />
-          <Fact label={ahead >= 0 ? "Below an even pace" : "Above an even pace"} value={pesos(Math.abs(ahead))} />
+          {plan.due > 0 && <Fact label="Kept for bills" value={pesos(plan.due)} />}
+          {Math.abs(ahead) >= plan.available * 0.02 && <Fact label={ahead >= 0 ? "Below even pace" : "Above even pace"} value={pesos(Math.abs(ahead))} />}
         </dl>
       ) : (
         <p className="text-small text-muted money">{current ? `${count(plan.daysLeft, "day")} to go${plan.due ? `, and ${pesos(plan.due)} in bills` : ""}` : `${pesos(plan.spent)} spent`}</p>
@@ -172,9 +180,9 @@ function Left({ plan, current }: { plan: BudgetPlan; current: boolean }) {
 }
 
 const Fact = ({ label, value }: { label: string; value: string }) => (
-  <div className="flex items-baseline justify-between gap-2">
+  <div className="min-w-0">
     <dt className="text-faint">{label}</dt>
-    <dd className="font-medium">{value}</dd>
+    <dd className="text-row font-medium">{value}</dd>
   </div>
 )
 
@@ -203,7 +211,7 @@ function LimitLine({ row, pace, onOpen }: { row: LimitRow; pace?: number; onOpen
   const name = row.category ? CATEGORIES[row.category] : "Everything else"
   return (
     <RowButton onClick={onOpen} className="min-h-15 py-1.5">
-      {row.category ? <CategoryArt category={row.category} size={36} /> : <span aria-hidden className="size-9 shrink-0 rounded-control bg-track" />}
+      {row.category ? <CategoryArt category={row.category} size={36} /> : <WalletIcon className="mx-1.5 size-6 shrink-0 text-faint" />}
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-baseline justify-between gap-x-2">
           <span className="min-w-0 truncate font-medium">{name}</span>
@@ -269,12 +277,14 @@ function ComingUp({ facts }: { facts: Facts }) {
         const away = daysBetween(today, date)
         return (
           <RowButton key={`${bill.key}${date}`} onClick={() => writeLine(`${bill.name.toLowerCase()} ${Math.round(amount / 100)}`)}>
-            <span className="min-w-0 flex-[1_1_6rem] truncate">{capitalize(bill.name)}</span>
-            <span className={cx("shrink-0 text-small", late ? "text-coral" : "text-faint")}>
-              {late ? `Expected ${shortDate(bill.due)}` : away === 0 ? "Today" : away === 1 ? "Tomorrow" : dayLabel(date)}
+            <span className="min-w-0 flex-[1_1_6rem] py-1">
+              <span className="block truncate">{capitalize(bill.name)}</span>
+              <span className={cx("block text-small", late ? "text-coral" : "text-faint")}>
+                {late ? `Expected ${shortDate(bill.due)}` : away === 0 ? "Today" : away === 1 ? "Tomorrow" : dayLabel(date)}
+              </span>
             </span>
-            <span className="min-w-20 text-right font-medium money">{pesos(amount)}</span>
-            <span className="sr-only">Log it</span>
+            <span className="text-right font-medium money">{pesos(amount)}</span>
+            <span className="text-small font-medium text-gold">Log it</span>
           </RowButton>
         )
       })}
@@ -317,7 +327,8 @@ function Owed({ facts }: { facts: Facts }) {
   )
 }
 
-function Savings({ facts }: { facts: Facts }) {
+/** `cat`: whether this card may show one. A screen has one cat, and a month that just closed has it first. */
+function Savings({ facts, cat }: { facts: Facts; cat: boolean }) {
   const { savings, now } = facts
   const goal = facts.data.goal
   const saved = Math.max(0, savings.amount)
@@ -327,7 +338,7 @@ function Savings({ facts }: { facts: Facts }) {
   return (
     <Card>
       <div className="flex items-center gap-3">
-        <Cat pose={done ? "celebration" : "saving"} size={92} className="-my-1 -ml-2" />
+        {cat && <Cat pose={done ? "celebration" : "saving"} size={92} className="-my-1 -ml-2" />}
         <div className="min-w-0 flex-1">
           <CardTitle
             action={
