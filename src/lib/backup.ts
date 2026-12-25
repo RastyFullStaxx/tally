@@ -1,5 +1,5 @@
 // Getting data out and back in: the JSON backup (and restoring it) and the CSV for spreadsheets.
-import { fromSavings, isEmpty, isExpense, isIncome, isLoan, isSaving, spending, type Data, type Entry, type SavingGoal } from "./model.ts"
+import { isEmpty, isExpense, isIncome, isLoan, isSaving, paidOfMine, spending, type Data, type Entry, type SavingGoal } from "./model.ts"
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { pad } from "./dates.ts"
 import { count } from "./format.ts"
@@ -52,9 +52,12 @@ function asAnAddition(here: Data, file: Data): Data {
   const stamps = Object.fromEntries(Object.entries(file.stamps ?? {}).filter(([key]) => has(file, key) || !has(here, key)))
   const kept = (key: "carry" | "aside" | "muted") => here[key] !== undefined && !(newer(key) && has(file, key))
   const answers = Object.entries(here.bills ?? {}).filter(([item]) => !newer(`bill:${item}`))
-  // One budget for every month, filed under the file's first one, holds from there: any budget here from then on is kept.
-  const set = (month: string) => (here.budgets ? Object.keys(here.budgets).some((m) => m <= month) : here.budget > 0)
-  const budgets = Object.fromEntries(Object.entries(file.budgets ?? {}).filter(([month, row]) => row.at > 0 || !set(month)))
+  // A month's budget holds until a later one is set, so it's held against the one in force here that month, whenever that began.
+  const inForce = (month: string): number => {
+    const since = Object.keys(here.budgets ?? {}).filter((m) => m <= month)
+    return since.length ? here.budgets![since.reduce((a, b) => (b > a ? b : a))].at : !here.budgets && here.budget > 0 ? 0 : -1
+  }
+  const budgets = Object.fromEntries(Object.entries(file.budgets ?? {}).filter(([month, row]) => row.at > inForce(month)))
   const ids = new Set([here.entries, here.goals ?? [], here.planned ?? [], here.checks ?? [], here.categories ?? [], (here.unread ?? []) as { id: string }[]].flat().map((x: { id: string }) => x.id))
   return {
     ...file,
@@ -79,17 +82,25 @@ function asAnAddition(here: Data, file: Data): Data {
 function alsoBrings(here: Data, data: Data): string[] {
   // As merge writes it, so only a real difference counts. What was deleted, and when things changed, isn't something to have.
   const same = merge(here, here)
-  const differs = (key: "budgets" | "goals") => JSON.stringify(same[key]) !== JSON.stringify(data[key])
-  const added = (key: "goals" | "planned" | "checks" | "categories") => (data[key]?.length ?? 0) - (same[key]?.length ?? 0)
-  const words = [
-    differs("budgets") && (here.budget ? "a change to the budget" : "a budget"),
-    added("goals") > 0 ? count(added("goals"), "goal") : differs("goals") && "a change to your goals",
-    added("planned") > 0 && count(added("planned"), "bill"),
-    added("checks") > 0 && count(added("checks"), "balance"),
-    added("categories") > 0 && count(added("categories"), "category", "categories"),
+  const differs = (x: unknown, y: unknown) => JSON.stringify(x) !== JSON.stringify(y)
+  /** What's new in a list, and what's there already and changes. */
+  const inList = (key: "goals" | "planned" | "checks" | "categories", one: string, many?: string) => {
+    const had = new Map<string, unknown>(same[key]?.map((x) => [x.id, x]))
+    const added = (data[key] ?? []).filter((x) => !had.has(x.id)).length
+    const other = (data[key] ?? []).filter((x) => had.has(x.id) && differs(had.get(x.id), x)).length
+    return [added > 0 && count(added, one, many), other > 0 && `a change to ${count(other, one, many)}`]
+  }
+  const named = { budget: 0, budgets: undefined, goal: undefined, goals: undefined, planned: undefined, checks: undefined, categories: undefined, carry: undefined }
+  const rest = { ...named, entries: [], deleted: undefined, stamps: undefined, unread: undefined }
+  return [
+    differs(same.budgets, data.budgets) && (here.budget ? "a change to the budget" : "a budget"),
+    differs(same.carry, data.carry) && (!!data.carry?.auto === !!same.carry?.auto ? "what some months carried over" : `carry-over switched ${data.carry?.auto ? "on" : "off"}`),
+    ...inList("goals", "goal"),
+    ...inList("planned", "bill"),
+    ...inList("checks", "balance"),
+    ...inList("categories", "category", "categories"),
+    changed({ ...here, ...rest }, merge({ ...data, ...rest }, { ...data, ...rest })) && "a few settings",
   ].filter((w) => typeof w === "string")
-  const rest = { entries: [], deleted: undefined, stamps: undefined, unread: undefined }
-  return words.length || !changed({ ...here, ...rest }, merge({ ...data, ...rest }, { ...data, ...rest })) ? words : ["a few settings"]
 }
 
 /** Nothing Tally writes goes this deep, and what does couldn't be written back. */
@@ -153,7 +164,7 @@ function rowsOf(e: Entry, categories: Categories): [type: string, category: stri
 export function toCsv(entries: Entry[], categories: Categories = BUILT_IN, goals: readonly SavingGoal[] = []) {
   const pot = (e: Entry) => goals.find((g) => g.id === e.goal)?.name ?? ""
   // On the first row only, so the column adds up too.
-  const paid = (e: Entry, row: number) => (row || !fromSavings(e) ? "" : pesos(fromSavings(e)))
+  const paid = (e: Entry, row: number) => (row || !paidOfMine(e) ? "" : pesos(paidOfMine(e)))
   const rows = [...entries]
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
     .flatMap((e) =>

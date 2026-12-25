@@ -181,6 +181,28 @@ test("a file never changes or clears what's here unless it's newer", () => {
   assert.deepEqual([r.data.goals, r.data.bills, r.data.quiet, r.data.aside], [[goal], { rent: "bill" }, ["2026-12-02"], 10])
 })
 
+test("a restore names every setting it changes", () => {
+  const rent = { id: "r", name: "Rent", amount: 800000, category: "bills" as const, every: "month" as const, from: "2026-12-05", at: 1 }
+  const here: Data = { entries: [entry("a", 100)], budget: 0, planned: [rent] }
+  const other = file({
+    ...here,
+    planned: [{ ...rent, amount: 1500000, at: 9 }],
+    carry: { auto: true },
+    quiet: ["2026-12-02"],
+    stamps: { carry: 9, "quiet:2026-12-02": 9 },
+    checks: [{ id: "c", of: "cash", date: "2026-12-01", at: 9, amount: 5 }],
+  })
+  assert.deepEqual(restoreBackup(here, other).also, ["carry-over switched on", "a change to 1 bill", "1 balance", "a few settings"])
+})
+
+test("an older file doesn't take over from a budget set after it, in any month", () => {
+  const row = (amount: number, at: number) => ({ amount, at })
+  const here: Data = { entries: [entry("a", 100)], budget: 1500000, budgets: { "2026-11": row(1500000, 20) } }
+  // "Only November" writes a row for December too, on the same day.
+  const other = file({ entries: [entry("a", 100), entry("b", 50)], budget: 2000000, budgets: { "2026-10": row(2000000, 5), "2026-11": row(3000000, 10), "2026-12": row(2000000, 10) } })
+  assert.deepEqual(restoreBackup(here, other).data.budgets, { "2026-10": row(2000000, 5), "2026-11": row(1500000, 20) })
+})
+
 test("the spreadsheet adds up to what Tally says, and can't run a formula", () => {
   const entries = [
     entry("a", 2000, { note: "puregold", category: "groceries", parts: [{ category: "health", amount: 50000, note: "medicine" }] }),

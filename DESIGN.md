@@ -46,7 +46,7 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
 - **Buttons.** `primary` for the one main action, `soft` (gold text) for another action, `quiet` for a choice, `plain` in
   a title or header, `danger` to remove. Pick a kind; a colour passed in a class loses to the kind's own.
 - **Large text.** Rows, titles and buttons wrap, and `Hero` figures shrink to one line. Everything fits at 320 px, and at
-  390 px with text at 200%: there an entry's category goes under its name (a container measured in `em`).
+  390 px with text at 200%: an entry's category goes under its name, and its amount under both, when they don't fit side by side.
 - **Fields.** A picker has an arrow, so it isn't taken for a text field. A tap on an amount selects it, so typing replaces it.
   An empty amount shows a 0 with a gold line under it and says what to do.
 - **Lists of dates.** A bill starts with its date as a small calendar leaf (`DateTile`): eight bills are eight days, not eight
@@ -95,7 +95,7 @@ surface. Change a hue or the order and check again: neighbours need to stay apar
 ## Advice cards
 
 One headline, one reason, one button that does something in the app. At most three show: two warnings at the most, one good
-thing if it's true, and one way to save or spend less. Their word says how soon: "Do now", "Coming up", "Worth a look",
+thing if it's true, and one that asks to put money aside. Their word says how soon: "Do now", "Coming up", "Worth a look",
 "Going well". What stays true for weeks takes turns, so the screen is never the same nagging for a month. How a card was
 worked out waits behind "Why?", with the official rule it rests on, its source and the day it was checked. The limits (48, 120
 and 24 characters, two peso amounts at most) are held by `tests/advice.test.ts` over several hundred made-up days.

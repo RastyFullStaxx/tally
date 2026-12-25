@@ -63,7 +63,7 @@ export const goTo = (tab: Tab) => {
   // From another screen Today means today, unless a line is half typed: that one stays on the day it's for.
   if (state.tab !== tab) return set({ tab, ...(tab === "today" && !halfTyped()?.text ? { day: null } : {}) })
   if (tab !== "today") return
-  if (state.day) set({ day: null })
+  if (state.day && !halfTyped()?.text) set({ day: null })
   else startLine()
 }
 /** Opens the page of a past day, or of today with null. */

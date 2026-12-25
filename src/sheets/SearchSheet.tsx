@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button"
 import { dayLabel, monthName, monthOf } from "@/lib/dates"
 import { count, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import type { Categories } from "@/lib/categories"
-import { fromSavings, type Data } from "@/lib/model"
+import { paidOfMine, type Data } from "@/lib/model"
 import { search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
 import { Frame } from "@/sheets/Frame"
 import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
@@ -57,7 +57,7 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
   }
 
   // Bought all the same, and not out of any month's budget.
-  const paid = useMemo(() => found?.hits.reduce((n, hit) => (hit.part ? n : n + fromSavings(hit.entry)), 0) ?? 0, [found])
+  const paid = useMemo(() => found?.hits.reduce((n, hit) => (hit.part ? n : n + paidOfMine(hit.entry)), 0) ?? 0, [found])
   const months = useMemo(() => {
     // The best matches come first, so the same month can turn up again further down: one heading holds them all.
     const groups = new Map<string, Hit[]>()

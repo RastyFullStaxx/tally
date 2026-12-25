@@ -51,11 +51,11 @@ export const lastBackup = () => readJson<LastBackup | null>("tally:last-backup",
 export const saveLastBackup = (b: LastBackup) => write("tally:last-backup", JSON.stringify(b))
 
 /**
- * The last entries deleted on this phone, whole and newest first. The daily versions don't have one that was typed and
+ * Entries deleted on this phone, whole and newest first. The daily versions don't have one that was typed and
  * deleted on the same day. They stay out of the notebook and its backups: what you deleted shouldn't travel with it.
  */
 export type Deleted = { at: number; entry: Entry }
-const BIN = 30
+const BIN = 300
 const BIN_DAYS = 14
 const deleted = () => readJson<Deleted[]>("tally:deleted", [])
 /** The ones young enough to show. A time ahead of now was written by a wrong clock, so it counts as just now. */

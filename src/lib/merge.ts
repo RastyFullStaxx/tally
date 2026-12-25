@@ -297,6 +297,13 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
         [c.need, c.hidden].every((b) => b === undefined || typeof b === "boolean")
     )
   )
+  // A category of your own that can't be read still has entries in it. Something older stands in for it, so they stay where
+  // they are and the real one takes over in a version that can read it.
+  for (const c of [...waiting, ...unread].filter(isRecord)) {
+    if (!isOwnId(c.id) || data.categories?.some((known) => known.id === c.id)) continue
+    const stand = { id: c.id, name: typeof c.name === "string" && c.name ? c.name : "Your own", like: isExpenseId(c.like) ? c.like : ("other" as const), at: timeIn(c) - 1 }
+    data.categories = [...(data.categories ?? []), stand]
+  }
   put(
     "votes",
     keep(

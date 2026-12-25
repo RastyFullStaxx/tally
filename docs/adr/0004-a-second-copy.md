@@ -19,11 +19,11 @@ How that can happen on an iPhone:
 
 - **`tally:v1` in `localStorage` stays the first copy.** It's read before the first paint, so the app opens on the entries.
 - **IndexedDB holds a second copy**, and the first version of each of the last 14 days. The two fail in different ways.
-- **Both copies are put together at every launch.** What only one of them holds comes back, and the app says so. The second copy
+- **Both copies are put together at every launch.** What only one of them holds comes back, and the app says so when entries did. The second copy
   is never written before it has been read. If it doesn't answer, the first write reads it in the same step.
 - **A first copy that can't be written is said at once**, because the second one is then all there is.
-- **Nothing that can't be read is thrown away.** A notebook that can't be opened is moved aside, once, and Settings hands it over as a
-  file before it can be removed. In one that opens, fields this version doesn't know are carried along untouched, and entries,
+- **Nothing that can't be read is thrown away.** A notebook that can't be opened is moved aside, once, when there's room, and Settings
+  hands it over as a file before it can be removed. In one that opens, fields this version doesn't know are carried along untouched, and entries,
   bills, goals and balances it can't read are kept in `unread`, out of every figure, until a version that knows them reads them.
   Inside one of those, a split or a limit that makes no sense is left out: the money that moved is certain, how it was split isn't.
 - **Writing merges.** If the stored text isn't what this tab last wrote, it's merged in first, so two tabs can't erase each
@@ -36,7 +36,7 @@ How that can happen on an iPhone:
   one is known to be newer.
 - **Deleted entries wait two weeks in Settings**, on this phone only. The daily versions don't have one that was typed and deleted on
   the same day.
-- **The app asks for a backup** when there's none, after 60 new entries, or after two weeks with new ones, and warns inside a Safari tab.
+- **The app asks for a backup** from 20 entries on when there's none, after 60 new entries, or after two weeks with new ones, and warns inside a Safari tab.
 
 ## Consequences
 

@@ -10,6 +10,7 @@ import { fullMonths, median } from "@/lib/advice/facts"
 import { bookOf, spentOn } from "@/lib/book"
 import { budgetFor, carryInto, setBudget } from "@/lib/budget"
 import { monthName, monthOf, shiftMonth } from "@/lib/dates"
+import { keptFor } from "@/lib/goals"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import { withCarry } from "@/lib/ledger"
 import type { BudgetRow, Data } from "@/lib/model"
@@ -48,7 +49,10 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
   const name = monthName(month)
   // A budget holds until another month sets its own. When there was one before this, a change may be meant for this month alone.
   const after = shiftMonth(month, 1)
-  const asks = !!budgetFor(data, shiftMonth(month, -1)) && !data.budgets?.[after]
+  // One that only repeats this month's isn't its own: it's what undoing a change for one month leaves.
+  const next = data.budgets?.[after]
+  const held = next && JSON.stringify([next.amount, next.limits]) !== JSON.stringify([now?.amount, now?.limits]) ? next : undefined
+  const asks = !!budgetFor(data, shiftMonth(month, -1)) && !held
   const [only, setOnly] = useState(false)
 
   // What you usually spend, to start from: the middle of the last full months, all together and per category.
@@ -68,7 +72,8 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
     .sort((a, b) => worth(a) - worth(b))
   // What the month before left or took is in what everything else shares. Next month's isn't known yet.
   const carried = total && month <= monthOf(today) ? carryInto({ ...setBudget(data, month, total, undefined, 0), carry: { ...data.carry, auto } }, month) : 0
-  const problem = total && rest < 0 ? `The limits are ${formatPeso(-rest)} more than the budget` : null
+  const problem = total && rest < 0 ? `The limits are ${formatPeso(-rest)} more than the budget` : text && !total ? "That's not an amount Tally can use" : null
+  const kept = keptFor(data, month, today)
 
   const save = (event: FormEvent) => {
     event.preventDefault()
@@ -77,8 +82,9 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
     change((d) => {
       const later = budgetFor(d, after)
       const changed = setBudget(d, month, total, set, Date.now())
-      const next = asks && only ? setBudget(changed, after, later?.amount ?? 0, later?.limits, Date.now()) : changed
-      return auto === !!d.carry?.auto ? next : withCarry(next, { ...d.carry, auto }, Date.now())
+      // For one month only, the next one is written down. For this one and after, one that only repeated this one moves along.
+      const both = asks && only ? setBudget(changed, after, later?.amount ?? 0, later?.limits, Date.now()) : asks && d.budgets?.[after] ? setBudget(changed, after, total, set, Date.now()) : changed
+      return auto === !!d.carry?.auto ? both : withCarry(both, { ...d.carry, auto }, Date.now())
     })
     closeSheet()
     // Says what changed, and for how long, so a one-off never turns into a habit unnoticed.
@@ -86,7 +92,6 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
       ...(total === now?.amount ? [] : [`budget ${pesos(total)}`]),
       ...categories.all.flatMap(({ key, name }) => (set[key] === now?.limits?.[key] ? [] : [set[key] ? `${name} ${pesos(set[key])}` : `no limit for ${name}`])),
     ]
-    const held = data.budgets?.[after]
     const long = asks ? (only ? `Only ${name}` : `${name} and after`) : held ? `Only ${name}` : name
     say(now && changes.length ? `${long}: ${changes.join(", ")}.${held?.amount ? ` ${monthName(after)} keeps ${pesos(held.amount)}.` : ""}` : `${name}'s budget is ${pesos(total)}.`)
   }
@@ -144,12 +149,13 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
             </div>
           ))}
         </div>
-        {rows.length > 0 && (
+        {rows.length > 0 && (total || problem) && (
           <p aria-live="polite" className={problem ? "mt-2 text-small text-coral money" : "mt-2 text-small text-muted money"}>
             {problem ??
               (carried
-                ? `Everything else shares ${pesos(Math.max(0, rest + carried))} this month, ${carried > 0 ? `with ${pesos(carried)}` : `after ${pesos(-carried)} taken back`} from ${monthName(shiftMonth(month, -1))}.`
-                : `Everything else shares ${pesos(rest)}.`)}
+                ? `Everything else shares ${pesos(Math.max(0, rest + carried - kept))} this month, ${carried > 0 ? `with ${pesos(carried)}` : `after ${pesos(-carried)} taken back`} from ${monthName(shiftMonth(month, -1))}.`
+                : `Everything else shares ${pesos(Math.max(0, rest - kept))}.`)}
+            {!problem && kept > 0 && ` ${pesos(kept)} is kept for your goals first.`}
           </p>
         )}
         {free.length > 0 && (
@@ -188,7 +194,10 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
                 return asks && only ? setBudget(without, after, later?.amount ?? 0, later?.limits, Date.now()) : without
               })
               closeSheet()
-              say(`${asks && !only ? `${name} and after` : `Only ${name}`}: no budget.`, { label: "Undo", run: () => (change((d) => setBudget(d, month, now.amount, now.limits, Date.now())), hush()) })
+              say(`${(asks && only) || held ? `Only ${name}` : `${name} and after`}: no budget.`, {
+                label: "Undo",
+                run: () => (change((d) => setBudget(d, month, now.amount, now.limits, Date.now())), hush()),
+              })
             }}
           >
             Remove the budget

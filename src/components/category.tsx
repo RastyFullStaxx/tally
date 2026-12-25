@@ -9,7 +9,7 @@ export function CategoryChip({ category, label }: { category: string; label?: st
   const { name, art } = useCategories().get(category)
   return (
     <span
-      className="max-w-36 shrink-0 truncate rounded-chip px-1.5 py-0.5 text-tiny font-medium"
+      className="max-w-[min(9rem,100%)] shrink-0 truncate rounded-chip px-1.5 py-0.5 text-tiny font-medium"
       // The colour, moved toward the text colour until it reads as text.
       style={{ color: `color-mix(in oklab, ${artColor(art)} 62%, var(--ink))`, background: `color-mix(in oklab, ${artColor(art)} 17%, transparent)` }}
     >

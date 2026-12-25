@@ -104,7 +104,12 @@ test("a page that refuses isn't an empty feed, so the last good list stays", asy
   const real = globalThis.fetch
   try {
     globalThis.fetch = async () => new Response("<title>Access denied</title>")
-    assert.equal((await GET(new Request("https://tally.example/api/news"))).status, 502)
+    const ask = async () => (await GET(new Request("https://tally.example/api/news"))).status
+    assert.equal(await ask(), 502)
+    // One feed answers with nothing about everyday costs while the others are down: that isn't "no news" either.
+    let first = true
+    globalThis.fetch = async () => (first ? ((first = false), new Response("<rss><item><title>Something else entirely</title></item></rss>")) : new Response("", { status: 503 }))
+    assert.equal(await ask(), 502)
   } finally {
     globalThis.fetch = real
   }

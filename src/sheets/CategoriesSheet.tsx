@@ -41,9 +41,11 @@ const LIKE: Record<Keepsake, ExpenseId> = {
 
 /** Every category: what goes in it, and a tap to rename it, stop using it or add one of your own. */
 export function CategoriesSheet({ data, add }: { data: Data; add?: boolean }) {
-  const { all, get } = useCategories()
+  const { all } = useCategories()
   const [editing, setEditing] = useState<string | null>(add ? "new" : null)
-  if (editing) return <CategoryForm data={data} category={editing === "new" ? undefined : get(editing)} onDone={() => setEditing(null)} />
+  // One removed in another window has no form any more.
+  const edited = all.find((c) => c.key === editing)
+  if (editing === "new" || edited) return <CategoryForm data={data} category={edited} onDone={() => setEditing(null)} />
   const full = all.filter((c) => c.own).length >= MOST_OWN
   return (
     <Frame title="Categories" tall>
@@ -133,9 +135,12 @@ function CategoryForm({ data, category, onDone }: { data: Data; category?: Categ
               Move {count(past.length, "past entry", "past entries")} here
             </Switch>
           )}
-          <Switch checked={need || bills} onChange={setNeed} hint="Tally won't suggest spending less on it">
-            It's a need
-          </Switch>
+          {/* Bills always are. */}
+          {!bills && (
+            <Switch checked={need} onChange={setNeed} hint="Tally won't suggest spending less on it">
+              It's a need
+            </Switch>
+          )}
           {own && (
             <Switch checked={bills} onChange={setBills} hint="Paying one doesn't count as today's spending">
               It's for bills

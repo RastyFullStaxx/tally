@@ -214,9 +214,11 @@ export async function GET(request: Request): Promise<Response> {
   const now = Date.now()
   const feeds = await Promise.allSettled(FEEDS.map(async (url) => readFeed(await load(url), now)))
   const read = feeds.flatMap((f) => (f.status === "fulfilled" ? [f.value] : []))
-  if (!read.length) return new Response("{}", { status: 502, headers: { ...HEADERS, "Cache-Control": "no-store" } })
+  const items = choose(read.flat())
+  // With a feed down and nothing in the others, "no news" isn't known.
+  if (!items.length && read.length < FEEDS.length) return new Response("{}", { status: 502, headers: { ...HEADERS, "Cache-Control": "no-store" } })
   const fresh = read.length === FEEDS.length ? 3600 : 600
-  return new Response(JSON.stringify({ v: 1, at: new Date(now).toISOString(), items: choose(read.flat()) }), {
+  return new Response(JSON.stringify({ v: 1, at: new Date(now).toISOString(), items }), {
     headers: { ...HEADERS, "Cache-Control": `public, max-age=300, s-maxage=${fresh}, stale-while-revalidate=86400, stale-if-error=604800` },
   })
 }

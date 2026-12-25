@@ -30,7 +30,7 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
   const bills = billsOf(data, today)
   const edited = bills.find((b) => editing === b.source + b.key)
   if (editing === "new" || edited) return <BillForm data={data} today={today} bill={edited} onDone={() => setEditing(null)} onBack={add && !bills.length ? closeSheet : () => setEditing(null)} />
-  const ignored = notBills(data)
+  const ignored = notBills(data).filter((item) => !bills.some((b) => b.key === item || b.item === item))
   // A bill with a single payment isn't something a month costs.
   const monthly = bills.reduce((n, b) => n + (b.left === 0 || b.times === 1 ? 0 : b.amount * PER_MONTH[b.every]), 0)
 

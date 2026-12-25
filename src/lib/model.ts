@@ -163,6 +163,8 @@ export const isExpense = (e: Kind) => !e.income && isExpenseId(e.category)
 export const othersShare = (e: Pick<Entry, "people">) => (e.people ?? []).reduce((n, p) => n + p.amount, 0)
 /** What of this entry is really yours: spent, received or refunded. */
 export const mine = (e: Pick<Entry, "amount" | "people">) => e.amount - othersShare(e)
+/** What savings paid of your own share. Other people's is what they cover first, and it was never your spending. */
+export const paidOfMine = (e: Entry) => Math.max(0, fromSavings(e) - othersShare(e))
 /** Money that only passed through: lent, borrowed, or paid back. */
 export const isLoan = (e: Pick<Entry, "amount" | "people">) => !!e.people?.length && mine(e) === 0
 

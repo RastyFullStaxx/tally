@@ -2,7 +2,7 @@
 
 Tally is an offline web app: React on the phone, two copies of the data in the phone's own storage, no server that knows
 anything about you. The one function there is hands the same list of headlines to anyone who asks, for whoever switches news on.
-The code is in layers, and each one only imports from the ones below it.
+The code is in layers, and each one only imports from the ones below it, except that whatever has a button calls `app/actions`.
 
 ```
 api/news.ts    reads public feeds, answers with a short list (ADR 0012). Everything else works without it
@@ -13,7 +13,7 @@ src/
   components/  shared parts; ui/ is the kit: Button, Card, Field, Choice, Bar
   store/       the only code that touches storage: the notebook, its second copy, this phone's choices, files, news
   sync/        signing in and syncing, built and switched off (ADR 0008)
-  lib/         plain TypeScript: no React, no DOM, no clock. Tested under Node
+  lib/         plain TypeScript: no React and, but for `theme.ts`, no DOM. Tested under Node
 ```
 
 ## How a line becomes a figure

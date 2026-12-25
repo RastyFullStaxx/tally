@@ -37,17 +37,20 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
   const names = useMemo(() => peopleOf(data.entries).map((p) => p.name).filter(Boolean), [data.entries]) // prettier-ignore
   const [text, setText] = useState(pesosText(entry.amount))
   const [note, setNote] = useState(entry.note)
-  const [kind, setKind] = useState<Kind>(isSaving(entry) ? "savings" : entry.category === "income" ? "income" : "expense")
+  const first: Kind = isSaving(entry) ? "savings" : entry.category === "income" ? "income" : "expense"
+  const [kind, setKind] = useState<Kind>(first)
   const [back, setBack] = useState(isRefund(entry) || (isSaving(entry) && entry.income)) // a refund, or taken out of savings
   const [category, setCategory] = useState(isExpenseId(entry.category) ? keyOf(entry) : "other")
   const [date, setDate] = useState(entry.date)
   const [parts, setParts] = useState<PartRow[]>(() => (entry.parts ?? []).map((p) => ({ key: keys++, category: keyOf(p), text: pesosText(p.amount), note: p.note })))
   const [people, setPeople] = useState<ShareRow[]>(() => (entry.people ?? []).map((p) => ({ key: keys++, name: p.name, text: pesosText(p.amount) })))
 
-  const pots = useMemo(() => savingsOf(data, today), [data, today])
+  // What's put aside without this entry, so changing it never counts it twice.
+  const pots = useMemo(() => savingsOf({ ...data, entries: data.entries.filter((e) => e.id !== entry.id) }, today), [data, entry.id, today])
   // The goal savings go to or come from. On an expense it's what paid for it: "" is savings in general, null is this month.
-  const [pot, setPot] = useState<string | null>(entry.goal ?? null)
-  const [from, setFrom] = useState(entry.covered ? pesosText(entry.covered) : "") // how much of it came from there. Empty is all
+  const was = entry.goal === undefined ? null : pots.goals.some((g) => g.goal.id === entry.goal) ? entry.goal : isSaving(entry) ? null : ""
+  const [pot, setPot] = useState<string | null>(was)
+  const [from, setFrom] = useState(entry.covered ? pesosText(entry.covered) : "") // how much came from there. Empty is as much as there is
   const choices = pots.goals.filter(({ goal }) => !goal.done || goal.id === entry.goal).map(({ goal }) => goal)
 
   const amount = parseAmount(text)
@@ -67,21 +70,20 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
           ? `The parts are ${formatPeso(-rest)} more than ${formatPeso(amount)}`
           : splits.length && rest === 0
             ? `Leave something for ${nameOf(category)}`
-            : kind === "expense" && !back && pot !== null && from && !((parseAmount(from) ?? Infinity) <= amount)
-              ? `From savings can't be more than ${formatPeso(amount)}`
-              : null
+            : kind === "expense" && !back && pot !== null && from && !parseAmount(from)
+              ? "Type how much came from savings, or leave it empty"
+              : kind === "expense" && !back && pot !== null && parseAmount(from)! > amount
+                ? `From savings can't be more than ${formatPeso(amount)}`
+                : null
 
-  /** Chooses what paid for it. When less is there than it cost, that's how much came from it. */
-  const payFrom = (choice: string | null) => {
-    setPot(choice)
-    const there = (choice ? pots.goals.find((g) => g.goal.id === choice)!.saved : pots.total) + (choice === entry.goal ? fromSavings(entry) : 0)
-    setFrom(choice !== null && amount && there > 0 && there < amount ? pesosText(there) : "")
-  }
+  /** How much savings paid when nobody says: all of it, or what's there when that's less. What was said before stays as it was. */
+  const there = pot ? pots.goals.find((g) => g.goal.id === pot)!.saved : pots.total
+  const paid = !amount ? 0 : pot === was && amount === entry.amount && fromSavings(entry) && !entry.covered ? amount : there > 0 ? Math.min(there, amount) : amount
 
   function save(event: FormEvent) {
     event.preventDefault()
     if (problem || !amount) return
-    const covered = parseAmount(from)
+    const covered = parseAmount(from) ?? paid
     const ofSavings = kind === "savings" ? !!pot : kind === "expense" && !back && pot !== null
     saveEdit({
       id: entry.id,
@@ -93,7 +95,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
       ...(kind === "expense" ? filedUnder(category, categories) : { category: kind }),
       ...(splits.length ? { parts: splits.map((p) => ({ ...filedUnder(p.category, categories), amount: parseAmount(p.text)!, ...(p.note ? { note: p.note } : {}) })) } : {}),
       ...(shares.length ? { people: shares.map((p) => ({ name: p.name.trim(), amount: parseAmount(p.text)! })) } : {}),
-      ...(ofSavings ? { goal: pot!, ...(kind === "expense" && covered && covered < amount ? { covered } : {}) } : {}),
+      ...(ofSavings ? { goal: pot!, ...(kind === "expense" && covered < amount ? { covered } : {}) } : {}),
     })
     closeSheet()
   }
@@ -111,7 +113,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
           </p>
         </div>
 
-        <Segments label="Kind" value={kind} options={KINDS} onChange={(k) => (setKind(k), setBack(false))} />
+        <Segments label="Kind" value={kind} options={KINDS} onChange={(k) => (setKind(k), setBack(false), setPot(k === first ? was : null), setFrom(""))} />
 
         <div className="flex flex-wrap gap-2">
           <Field label="What it was" value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" enterKeyHint="done" className="flex-[1_1_7rem]" />
@@ -180,7 +182,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
           <div className="flex flex-wrap gap-2">
             <label className="flex-[1_1_9rem]">
               <span className="mb-1 block text-small text-muted">Paid from</span>
-              <Select value={pot ?? "month"} onChange={(e) => payFrom(e.target.value === "month" ? null : e.target.value)}>
+              <Select value={pot ?? "month"} onChange={(e) => (setPot(e.target.value === "month" ? null : e.target.value), setFrom(""))}>
                 <option value="month">This month's money</option>
                 <option value="">Savings</option>
                 {choices.map((g) => (
@@ -195,7 +197,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
                 <span aria-hidden className="mb-1 block text-small text-muted">
                   How much of it
                 </span>
-                <PesoField label="How much of it came from savings" value={from} placeholder="All" onChange={(e) => setFrom(e.target.value)} />
+                <PesoField label="How much of it came from savings" value={from} placeholder={amount && paid < amount ? formatPeso(paid).slice(1) : "All"} onChange={(e) => setFrom(e.target.value)} />
               </div>
             )}
           </div>

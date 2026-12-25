@@ -157,7 +157,7 @@ test("a new one finds the past entries that name it", () => {
   assert.deepEqual(alikeIn([entry(TODAY, 90, "milk tea"), entry(TODAY, 900, "nestogen baby milk")], "Baby milk").map((e) => e.note), ["nestogen baby milk"], "all of the name") // prettier-ignore
 })
 
-test("a backup carries them, and a damaged one is left out", () => {
+test("a backup carries them, and a damaged one keeps its entries", () => {
   const data = book([entry("2026-12-01", 900, "kibble", pets)])
   const back = restoreBackup({ entries: [], budget: 0 }, JSON.parse(toBackup(data)!) as unknown)
   assert.deepEqual(back.data.categories, data.categories)
@@ -170,12 +170,12 @@ test("a backup carries them, and a damaged one is left out", () => {
       { id: "food", name: "Kain", at: 1 },
     ],
   }
+  // The entries stay where they are, under a stand-in that's older than the real one.
   const broken = settle(readData(damaged)!.data, 9)
-  assert.deepEqual(
-    broken.categories!.map((c) => c.id),
-    ["food"]
-  )
-  assert.equal(broken.entries[0].own, undefined)
+  assert.deepEqual(broken.categories!.map((c) => [c.id, c.name, c.like]), [["food", "Kain", undefined], [PETS.id, "Pets", "other"], ["own:x", "Your own", "food"]]) // prettier-ignore
+  assert.equal(broken.entries[0].own, PETS.id)
+  const fixed = merge(broken, { ...data, entries: [] })
+  assert.deepEqual([fixed.categories!.find((c) => c.id === PETS.id), fixed.unread], [PETS, [damaged.categories[1]]])
 })
 
 test("advice asks for less of what's a choice, by your own say", () => {
