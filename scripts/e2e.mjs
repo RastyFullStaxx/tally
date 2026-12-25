@@ -659,6 +659,104 @@ await flow(
   }
 )
 
+// Your own categories, savings goals, the advisor's answers and the news.
+
+await flow("a category of your own takes the past entries that name it, and Undo after removing it brings all of it back", { ...coffees, budget: 2000000 }, async (page) => {
+  await settings(page)
+  await sheet(page).getByRole("button", { name: /^Categories/ }).click() // prettier-ignore
+  await sheet(page).getByRole("button", { name: "Add your own" }).click()
+  await sheet(page).getByLabel("Name").fill("Coffee")
+  await sheet(page).getByText("Move 5 past entries here").waitFor()
+  await sheet(page).getByRole("button", { name: "Save" }).click()
+  const filed = async () => (await stored(page)).entries.filter((e) => e.own).length
+  assert.equal(await filed(), 5)
+  await sheet(page).getByRole("button", { name: /^Coffee/ }).click() // prettier-ignore
+  await sheet(page).getByRole("button", { name: "Remove this category" }).click()
+  await page.getByText("Coffee removed. Its entries are in Food.").waitFor()
+  assert.equal(await filed(), 0)
+  await page.getByRole("button", { name: "Undo" }).click()
+  assert.equal(await filed(), 5)
+})
+
+await flow("a goal takes the savings that name it, and pays for the thing itself", { budget: 2000000, entries: [entry("l", day(2), 500, "lunch")] }, async (page) => {
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "Set a goal" }).click()
+  await sheet(page).getByLabel("What it's for").fill("Laptop")
+  await sheet(page).getByLabel("How much it takes, in pesos").fill("30000")
+  await sheet(page).getByRole("button", { name: "Save" }).click()
+  await page.keyboard.press("Escape")
+  await tab(page, "Today")
+  await line(page).fill("save 25000 laptop")
+  await page.getByText("Laptop then has ₱25,000 of ₱30,000").waitFor()
+  await line(page).press("Enter")
+  await line(page).fill("laptop 30000 from savings")
+  await page.getByText("₱25,000 of it from Laptop, the rest from this month").waitFor()
+  await line(page).press("Enter")
+  await page.getByText("Spent ₱5,000").waitFor()
+  await page.getByText("Finished with that goal?").waitFor()
+  await page.getByRole("button", { name: "Yes" }).click()
+  const { entries, goals } = await stored(page)
+  const bought = entries.find((e) => e.note === "laptop" && e.category === "shopping")
+  assert.deepEqual([bought.amount, bought.covered, bought.goal, goals[0].done], [3000000, 2500000, goals[0].id, day(10)])
+  // Changing something else about it leaves what paid for it alone.
+  await page.getByRole("listitem").filter({ hasText: "₱25,000 of it from Laptop" }).click()
+  await sheet(page).getByLabel("What it was").fill("laptop and bag")
+  await sheet(page).getByRole("button", { name: "Save" }).click()
+  const after = (await stored(page)).entries.find((e) => e.note === "laptop and bag")
+  assert.deepEqual([after.covered, after.goal], [2500000, goals[0].id])
+})
+
+/** Two months of lunches and rides, paid twice a month. */
+const steady = {
+  budget: 1500000,
+  entries: [
+    ...["10", "11", "12"].flatMap((m) =>
+      Array.from({ length: m === "12" ? 9 : 30 }, (_, i) => `2026-${m}-${String(i + 1).padStart(2, "0")}`).flatMap((d) => [
+        entry(`l${d}`, d, 150, "lunch"),
+        entry(`j${d}`, d, 40, "jeep", { category: "transport" }),
+      ])
+    ),
+    ...["2026-10-15", "2026-10-30", "2026-11-15", "2026-11-30"].map((d) => entry(`p${d}`, d, 9000, "salary", { income: true, category: "income" })),
+  ],
+}
+await flow("Tally answers a question, and stops bringing up what it's told to", steady, async (page) => {
+  await tab(page, "Insights")
+  await page.getByRole("group", { name: "Or ask" }).getByRole("button").first().click()
+  await page.getByRole("group", { name: "Or ask" }).getByRole("button", { expanded: true }).waitFor()
+  await page.getByRole("button", { name: "Choose what Tally watches" }).click()
+  await sheet(page).getByText("What's due, new prices").click()
+  assert.deepEqual((await stored(page)).muted, ["bills"])
+})
+
+await flow("money news shows when it's switched on, goes when it's switched off, and is never fetched before", coffees, async (page) => {
+  let asked = 0
+  const items = [1, 2].map((n) => ({
+    id: `/${n}`,
+    topic: n === 1 ? "fares" : "banks",
+    title: n === 1 ? "Jeepney fare stays <b>for now</b>" : "Banks end transfer fees",
+    url: `https://www.gmanetwork.com/news/${n}`,
+    source: "GMA News Online",
+    at: "2026-12-09T00:00:00.000Z",
+  }))
+  await page.route("**/api/news", (route) => (asked++, route.fulfill({ json: { v: 1, at: "2026-12-10T00:00:00.000Z", items } })))
+  await tab(page, "Insights")
+  await page.waitForTimeout(300)
+  assert.equal(asked, 0)
+  const news = async () => {
+    await page.getByRole("button", { name: "Choose what Tally watches" }).click()
+    await sheet(page).getByText("Money news").click()
+    await page.keyboard.press("Escape")
+  }
+  await news()
+  await page.getByText("Banks end transfer fees").waitFor()
+  assert.equal(await page.getByRole("link", { name: /Banks end/ }).getAttribute("href"), "https://www.gmanetwork.com/news/2")
+  for (const name of ["Today", "Insights", "Budget", "Insights"]) await tab(page, name)
+  assert.equal(asked, 1, "not again within six hours")
+  await news()
+  await page.getByText("Banks end transfer fees").waitFor({ state: "detached" })
+  assert.equal(await page.evaluate(() => localStorage.getItem("tally:news")), null)
+})
+
 // Keeping the notebook safe.
 
 /** Fills the rest of the phone's quick storage, down to the last few bytes. */
@@ -753,6 +851,26 @@ await flow("a line only one tab could keep isn't lost when the other one saves",
   })
   await page.waitForTimeout(600)
   for (const copy of [await stored(page), (await second(page)).current]) assert.deepEqual(notes(copy).slice(-2).sort(), ["isaw", "taho"])
+})
+
+await flow("two tabs with the same notebook come to rest", coffees, async (page, context) => {
+  const other = await context.newPage()
+  await other.goto(url)
+  await type(page, "taho 50")
+  await type(other, "isaw 20")
+  await page.waitForTimeout(500)
+  await page.evaluate(() => {
+    window.writes = 0
+    addEventListener("storage", () => window.writes++)
+  })
+  await page.waitForTimeout(700)
+  assert.equal(await page.evaluate(() => window.writes), 0)
+  assert.deepEqual(
+    notes(await stored(page))
+      .slice(-2)
+      .sort(),
+    ["isaw", "taho"]
+  )
 })
 
 await flow("a copy that goes bad while the app is open is kept beside the notebook, not written over", coffees, async (page) => {

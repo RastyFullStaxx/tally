@@ -11,7 +11,7 @@ import { budgetPlan, setBudget } from "../src/lib/budget.ts"
 import { BUILT_IN, categoriesOf, filedUnder, keyOf } from "../src/lib/categories.ts"
 import { predictCategory, trainCategoryModel } from "../src/lib/classifier.ts"
 import { labelOf } from "../src/lib/describe.ts"
-import { fileUnder, settle, withCategory, withoutCategory } from "../src/lib/ledger.ts"
+import { fileUnder, moveCategory, restoreCategory, settle, withCategory, withoutCategory } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import type { CategorySetting, Data, Entry } from "../src/lib/model.ts"
 import { readLine } from "../src/lib/parse.ts"
@@ -125,6 +125,24 @@ test("removing one puts its entries back, on this phone and on the next one that
   assert.equal(merge(undone, there).entries[0].own, PETS.id)
 })
 
+test("undoing a removal brings back its limits, its bills and its parts, and keeps what changed since", () => {
+  const receipt = entry("2026-12-02", 2000, "puregold", { category: "groceries", parts: [{ category: "groceries", own: PETS.id, amount: 60000 }, { category: "health", amount: 100 }] }) // prettier-ignore
+  const plan = { id: "p", name: "Vet plan", amount: 50000, category: "groceries" as const, own: PETS.id, every: "month" as const, from: "2026-12-20", at: 1 }
+  const before = setBudget(book([entry("2026-12-01", 500, "kibble", pets), receipt], { planned: [plan] }), "2026-12", 2000000, { [PETS.id]: 350000, food: 100000 }, 1)
+  const removed = withoutCategory(before, PETS.id, 100)
+  const renamed = { ...removed, entries: removed.entries.map((e, i) => (i ? e : { ...e, note: "dog food", updatedAt: 150 })) }
+  const back = restoreCategory(renamed, before, PETS.id, 200)
+  assert.deepEqual(back.budgets!["2026-12"].limits, { [PETS.id]: 350000, food: 100000 })
+  assert.deepEqual([back.planned![0].own, back.entries[0].own, back.entries[0].note, back.entries[1].parts?.[0].own], [PETS.id, PETS.id, "dog food", PETS.id])
+  assert.equal(merge(removed, back).entries[1].parts?.[0].own, PETS.id, "newer than the removal")
+})
+
+test("making one a category for bills makes what's in it bills", () => {
+  const receipt = entry("2026-12-02", 2000, "puregold", { category: "food", parts: [{ category: "groceries", own: PETS.id, amount: 60000 }] })
+  const moved = moveCategory(book([entry("2026-12-01", 500, "vet plan", pets), receipt, entry("2026-12-01", 90, "taho")]), PETS.id, "bills", 100)
+  assert.deepEqual(moved.entries.map((e) => [e.category, e.parts?.[0].category, e.updatedAt]), [["bills", undefined, 100], ["food", "bills", 100], ["other", undefined, undefined]]) // prettier-ignore
+})
+
 test("a new one finds the past entries that name it", () => {
   const entries = [
     entry("2026-12-01", 120, "iced coffee", { category: "food" }),
@@ -133,9 +151,10 @@ test("a new one finds the past entries that name it", () => {
     entry("2026-12-04", 90, "+", { category: "income", income: true }),
     entry("2026-12-05", 90, "coffee table", { category: "shopping", own: "own:x" }),
   ]
-  assert.deepEqual(alikeIn(entries, "Coffee"), [entries[0].id, entries[2].id])
-  assert.deepEqual(alikeIn(entries, "Pets"), [entries[1].id])
+  assert.deepEqual(alikeIn(entries, "Coffee"), [entries[0], entries[2]])
+  assert.deepEqual(alikeIn(entries, "Pets"), [entries[1]])
   assert.deepEqual(alikeIn(entries, "My stuff"), [])
+  assert.deepEqual(alikeIn([entry(TODAY, 90, "milk tea"), entry(TODAY, 900, "nestogen baby milk")], "Baby milk").map((e) => e.note), ["nestogen baby milk"], "all of the name") // prettier-ignore
 })
 
 test("a backup carries them, and a damaged one is left out", () => {

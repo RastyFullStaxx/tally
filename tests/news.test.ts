@@ -94,6 +94,22 @@ test("a huge or broken feed is read quickly and gives nothing", () => {
   assert.ok(performance.now() - start < 1500, `${performance.now() - start} ms`)
 })
 
+test("nobody meets a death next to their budget, and a death benefit is still news", () => {
+  for (const title of ["Dead body found at MRT station", "Fatal crash at toll plaza", "Bangkay natagpuan sa MRT", "Murder suspect used GCash", "Suicide of teacher after online lending scam"])
+    assert.equal(topicOf(title), null, title)
+  assert.equal(topicOf("SSS raises death benefit for members"), "benefits")
+})
+
+test("a page that refuses isn't an empty feed, so the last good list stays", async () => {
+  const real = globalThis.fetch
+  try {
+    globalThis.fetch = async () => new Response("<title>Access denied</title>")
+    assert.equal((await GET(new Request("https://tally.example/api/news"))).status, 502)
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
 test("nobody can ask for anything, and nothing about them is kept", async () => {
   const answer = await GET(new Request("https://tally.example/api/news?url=https://evil.example"))
   assert.equal(answer.status, 404)

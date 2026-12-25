@@ -74,14 +74,14 @@ async function run<T>(mode: IDBTransactionMode, work: (tx: IDBTransaction) => Pr
 export const readMirror = (): Promise<unknown> => run("readonly", (tx) => settle(tx.objectStore("current").get("notebook")))
 
 /**
- * Keeps this version, and the notebook as it was before the day's first change as that day's snapshot. True once it's on
- * disk. While nobody has read what's here yet, `meet` gets it first and says what to write instead, all in one step.
+ * Writes the notebook, and as it was before the day's first change as that day's snapshot. True once it's on disk. `meet`
+ * gets what's here and says what to write, all in one step: another tab may have kept something only here.
  */
-export async function writeMirror(data: Data, before: { day: string; data: Data } | null, meet?: (there: unknown) => Data): Promise<boolean> {
+export async function writeMirror(before: { day: string; data: Data } | null, meet: (there: unknown) => Data): Promise<boolean> {
   try {
     await run("readwrite", async (tx) => {
       const current = tx.objectStore("current")
-      current.put(meet ? meet(await settle(current.get("notebook"))) : data, "notebook")
+      current.put(meet(await settle(current.get("notebook"))), "notebook")
       if (!before || isEmpty(before.data)) return
       const snapshots = tx.objectStore("snapshots")
       const days = (await settle(snapshots.getAllKeys())) as string[]

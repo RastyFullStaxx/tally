@@ -7,8 +7,9 @@ import { Switch } from "@/components/ui/Choice"
 import { Field } from "@/components/ui/Field"
 import { Pictures, pictureFor } from "@/components/Pictures"
 import { MOST_OWN, type Category, type Keepsake } from "@/lib/categories"
+import { shortDate } from "@/lib/dates"
 import { count } from "@/lib/format"
-import { fileUnder, withCategory, withoutCategory } from "@/lib/ledger"
+import { fileUnder, moveCategory, restoreCategory, withCategory, withoutCategory } from "@/lib/ledger"
 import { CATEGORIES, type CategorySetting, type Data, type ExpenseId } from "@/lib/model"
 import { alikeIn } from "@/lib/tidy"
 import { CategoryList } from "@/sheets/CategoryList"
@@ -58,19 +59,22 @@ export function CategoriesSheet({ data, add }: { data: Data; add?: boolean }) {
 
 function CategoryForm({ data, category, onDone }: { data: Data; category?: Category; onDone: () => void }) {
   const form = useId()
-  const { all } = useCategories()
+  const { all, get } = useCategories()
   const own = !category || category.own
   const [name, setName] = useState(category?.name ?? "")
   const [art, setArt] = useState<string>(category?.art ?? "")
   const [bills, setBills] = useState(category?.base === "bills")
   const [need, setNeed] = useState(!!category?.need)
   const [used, setUsed] = useState(!category?.hidden)
-  const [move, setMove] = useState(true)
+  const [move, setMove] = useState<boolean | null>(null)
   const typed = name.trim()
   // "Coffee" picks the cup by itself, until another picture is tapped.
   const picture = art || pictureFor(typed) || "umbrella"
   const twice = all.some((c) => c.key !== category?.key && c.name.toLowerCase() === typed.toLowerCase())
   const past = useMemo(() => (category || twice ? [] : alikeIn(data.entries, typed)), [category, twice, data.entries, typed])
+  const like = bills ? "bills" : category && category.base !== "bills" ? category.base : (LIKE[picture as Keepsake] ?? "other")
+  // Moved by itself only when nothing would leave a category it was put in: a "grab home" isn't about the home.
+  const moves = move ?? past.every((e) => e.category === like)
   const ready = own ? !!typed && !twice : !twice
 
   const save = (event: FormEvent) => {
@@ -82,11 +86,13 @@ function CategoryForm({ data, category, onDone }: { data: Data; category?: Categ
       change((d) => withCategory(d, { id, name: typed === CATEGORIES[id] ? "" : typed, need, hidden: !used, at: now }))
       return onDone()
     }
-    const like = bills ? "bills" : category && category.base !== "bills" ? category.base : (LIKE[picture as Keepsake] ?? "other")
     const setting: CategorySetting = { id: category?.key ?? `own:${crypto.randomUUID().slice(0, 8)}`, name: typed, like, art: picture, need: need || bills, at: now }
-    const moved = move ? past : []
+    const moved = moves ? past.map((e) => e.id) : []
     const before = currentData()
-    change((d) => fileUnder(withCategory(d, setting), moved, { category: like, own: setting.id }, now))
+    change((d) => {
+      const next = fileUnder(withCategory(d, setting), moved, { category: like, own: setting.id }, now)
+      return category && category.base !== like ? moveCategory(next, setting.id, like, now) : next
+    })
     if (moved.length)
       say(`${count(moved.length, "entry", "entries")} moved to ${typed}.`, {
         label: "Undo",
@@ -100,16 +106,9 @@ function CategoryForm({ data, category, onDone }: { data: Data; category?: Categ
   }
   const remove = () => {
     if (!category) return
-    const setting = data.categories!.find((c) => c.id === category.key)!
-    const held = data.entries.filter((e) => e.own === category.key).map((e) => e.id)
+    const before = currentData()
     change((d) => withoutCategory(d, category.key, Date.now()))
-    say(`${category.name} removed. Its entries are in ${CATEGORIES[category.base]}.`, {
-      label: "Undo",
-      run: () => {
-        change((d) => fileUnder(withCategory(d, { ...setting, at: Date.now() }), held, { category: category.base, own: category.key }, Date.now()))
-        hush()
-      },
-    })
+    say(`${category.name} removed. Its entries are in ${get(category.base).name}.`, { label: "Undo", run: () => (change((d) => restoreCategory(d, before, category.key, Date.now())), hush()) })
     onDone()
   }
 
@@ -130,7 +129,7 @@ function CategoryForm({ data, category, onDone }: { data: Data; category?: Categ
         {own && <Pictures value={picture} onPick={setArt} />}
         <div className="divide-y divide-rule rounded-card bg-press px-3">
           {past.length > 0 && (
-            <Switch checked={move} onChange={setMove} hint={`Their note says ${typed.toLowerCase()}`}>
+            <Switch checked={moves} onChange={setMove} hint={`Like ${past.at(-1)!.note}, ${shortDate(past.at(-1)!.date)}`}>
               Move {count(past.length, "past entry", "past entries")} here
             </Switch>
           )}

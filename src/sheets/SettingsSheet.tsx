@@ -267,7 +267,7 @@ const listed = (words: string[]) => new Intl.ListFormat("en-GB").format(words)
 
 /** What a backup would change, before it changes anything. */
 export function RestoreSheet({ restore, from }: { restore: Restore; from: string }) {
-  const { added, updated, also, skipped, deletedHere } = restore
+  const { added, updated, also, skipped, unreadable, deletedHere } = restore
   const [all, setAll] = useState(false)
   const { first, last } = summarize(restore.data)
   const nothing = !added && !updated && !also.length && !skipped && !deletedHere.length
@@ -282,7 +282,7 @@ export function RestoreSheet({ restore, from }: { restore: Restore; from: string
       ...(n ? [count(n, "entry", "entries")] : []),
       ...(updated ? [count(updated, "newer version")] : []),
       ...also,
-      ...(skipped ? [`${count(skipped, "line")} Tally can't read yet`] : []),
+      ...(unreadable > 0 ? [`${count(unreadable, "line")} Tally can't read yet`] : []),
     ]
     say(brought.length ? `Restored ${listed(brought)}.` : "Everything in it was already here.")
   }

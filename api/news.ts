@@ -83,7 +83,20 @@ const DROP = words(
   "arrested",
   "arestado",
   "huli",
-  "sugatan"
+  "sugatan",
+  "dead",
+  "death(?! benefit)",
+  "die[sd]?",
+  "fatal",
+  "suicide",
+  "rape",
+  "rapist",
+  "murder",
+  "stabbed",
+  "crash",
+  "bangkay",
+  "nahulog",
+  "nasawi"
 )
 /** Prices and rates of one province say nothing to most people, and Tally doesn't know where anyone lives. */
 const LOCAL = words(
@@ -179,7 +192,7 @@ export function choose(items: readonly Item[]): Item[] {
 }
 
 async function load(url: string): Promise<string> {
-  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(6000), headers: { "User-Agent": "Tally-news/1", Accept: "application/rss+xml, application/xml" } })
+  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(4000), headers: { "User-Agent": "Tally-news/1", Accept: "application/rss+xml, application/xml" } })
   if (!response.ok || !response.body) throw new Error(`${response.status}`)
   const decoder = new TextDecoder()
   let text = ""
@@ -187,6 +200,8 @@ async function load(url: string): Promise<string> {
     text += decoder.decode(chunk as Uint8Array, { stream: true })
     if (text.length > MOST_BYTES) throw new Error("too long")
   }
+  // A page that says no with a 200 isn't a feed with nothing in it.
+  if (!text.includes("<item")) throw new Error("not a feed")
   return text
 }
 

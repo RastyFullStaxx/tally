@@ -4,12 +4,14 @@ import type { Draft } from "./parse.ts"
 import {
   FIRST_GOAL,
   unknownInEntry,
+  unknownInItem,
   type BillDecision,
   type Carry,
   type CategorySetting,
   type Check,
   type Data,
   type Entry,
+  type ExpenseId,
   type Goal,
   type PlannedBill,
   type SavingGoal,
@@ -82,7 +84,7 @@ const known = <T extends { id: string; at: number }>(data: Data, list: readonly 
 /** Puts an item in its list, later than whatever was there, so a merge keeps this one. */
 const placed = <T extends { id: string; at: number }>(data: Data, list: readonly T[] | undefined, item: T): T[] => [
   ...(list ?? []).filter((x) => x.id !== item.id),
-  { ...item, at: stamp(item.at, known(data, list, item.id)) },
+  { ...unknownInItem(list?.find((x) => x.id === item.id) ?? {}), ...item, at: stamp(item.at, known(data, list, item.id)) },
 ]
 
 export const withPlanned = (data: Data, bill: PlannedBill): Data => ({ ...data, planned: placed(data, data.planned, bill) })
@@ -144,6 +146,17 @@ export function settle(data: Data, now: number): Data {
   }
 }
 
+/** Files everything in a category of your own under another built-in one: whole entries, parts of receipts, and bills. */
+export function moveCategory(data: Data, id: string, like: ExpenseId, now: number): Data {
+  const move = <T extends { own?: string; category: Entry["category"] }>(x: T): T => (x.own === id ? { ...x, category: like } : x)
+  const holds = (e: Entry) => e.own === id || !!e.parts?.some((p) => p.own === id)
+  return {
+    ...data,
+    entries: data.entries.map((e) => (holds(e) ? { ...move(e), ...(e.parts ? { parts: e.parts.map(move) } : {}), updatedAt: stamp(now, changedAt(e)) } : e)),
+    ...(data.planned ? { planned: data.planned.map((p) => (p.own === id ? { ...move(p), at: stamp(now, p.at) } : p)) } : {}),
+  }
+}
+
 /** Removes one of your own. What was in it goes back to the built-in category it was like, and its limits go with it. */
 export function withoutCategory(data: Data, id: string, now: number): Data {
   const budgets = Object.entries(data.budgets ?? {}).map(([month, row]) => {
@@ -159,6 +172,35 @@ export function withoutCategory(data: Data, id: string, now: number): Data {
     deleted: { ...data.deleted, [id]: stamp(now, known(data, data.categories, id)) },
   }
   return settle(without, now)
+}
+
+/** Puts back a category that was removed, with its limits, its bills and what was in it, as they were `before`. Later changes stay. */
+export function restoreCategory(data: Data, before: Data, id: string, now: number): Data {
+  const setting = before.categories?.find((c) => c.id === id)
+  if (!setting) return data
+  const were = new Map(before.entries.map((e) => [e.id, e]))
+  const bills = new Set(before.planned?.filter((p) => p.own === id).map((p) => p.id))
+  const back = <T extends { category: string; own?: string }>(x: T, was: { category: string; own?: string } | undefined): T =>
+    was?.own === id && !x.own ? { ...x, category: was.category, own: id } : x
+  const entries = data.entries.map((e) => {
+    const was = were.get(e.id)
+    if (!was || (was.own !== id && !was.parts?.some((p) => p.own === id))) return e
+    const parts = e.parts?.map((p, i) => back(p, was.parts?.[i]))
+    return { ...back(e, was), ...(parts ? { parts } : {}), updatedAt: stamp(now, changedAt(e)) }
+  })
+  const budgets = Object.entries(data.budgets ?? {}).map(([month, row]) => {
+    const limit = before.budgets?.[month]?.limits?.[id]
+    return [month, limit ? { ...row, limits: { ...row.limits, [id]: limit }, at: stamp(now, row.at) } : row] as const
+  })
+  return withCategory(
+    {
+      ...data,
+      entries,
+      ...(data.budgets ? { budgets: Object.fromEntries(budgets) } : {}),
+      ...(data.planned ? { planned: data.planned.map((p) => (bills.has(p.id) ? { ...back(p, { category: setting.like ?? p.category, own: id }), at: stamp(now, p.at) } : p)) } : {}),
+    },
+    { ...setting, at: now }
+  )
 }
 
 /**

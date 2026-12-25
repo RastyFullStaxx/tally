@@ -29,6 +29,7 @@ export type Restore = {
   updated: number // entries the file had a newer version of
   also: string[] // what else it brings, in words: "a budget", "2 bills"
   skipped: number // things in the file that can't be read. They're kept, out of every figure
+  unreadable: number // how many of those weren't here already
   deletedHere: Entry[] // entries in the file that were deleted here later; kept out unless asked for
 }
 
@@ -91,9 +92,12 @@ function alsoBrings(here: Data, data: Data): string[] {
   return words.length || !changed({ ...here, ...rest }, merge({ ...data, ...rest }, { ...data, ...rest })) ? words : ["a few settings"]
 }
 
+/** Nothing Tally writes goes this deep, and what does couldn't be written back. */
+const isDeep = (x: unknown, left = 100): boolean => !!x && typeof x === "object" && (!left || Object.values(x).some((v) => isDeep(v, left - 1)))
+
 /** Restores a backup into this notebook. The newest version of each entry wins, nothing doubles, nothing here is lost. */
 export function restoreBackup(current: Data, file: unknown): Restore {
-  const read = readData(file)
+  const read = isDeep(file) ? null : readData(file)
   if (!read) throw new Error("That file isn't a Tally backup.")
   const { data: incoming, skipped } = read
   const promised = (file as { contains?: { entries?: unknown } }).contains?.entries
@@ -109,6 +113,7 @@ export function restoreBackup(current: Data, file: unknown): Restore {
     updated: data.entries.filter((e) => here.has(e.id) && theirs.has(e.id) && changedAt(e) > changedAt(here.get(e.id)!)).length,
     also: alsoBrings(current, data),
     skipped: Math.max(skipped, incoming.unread?.length ?? 0),
+    unreadable: (data.unread?.length ?? 0) - (current.unread?.length ?? 0),
     deletedHere: incoming.entries.filter((e) => !now.has(e.id) && !here.has(e.id)),
   }
 }

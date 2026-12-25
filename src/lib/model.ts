@@ -199,6 +199,13 @@ export function unknownIn(x: object, known: ReadonlySet<string>): Record<string,
   return Object.fromEntries(names.map((name) => [name, (x as Record<string, unknown>)[name]]))
 }
 export const unknownInEntry = (e: Entry) => unknownIn(e, ENTRY)
+const KNOWN: ReadonlySet<string> = new Set([
+  ...fields<PlannedBill>({ id: 1, name: 1, amount: 1, category: 1, own: 1, every: 1, from: 1, times: 1, item: 1, at: 1 }),
+  ...fields<SavingGoal>({ id: 1, name: 1, amount: 1, by: 1, each: 1, from: 1, first: 1, again: 1, rest: 1, start: 1, art: 1, done: 1, at: 1 }),
+  ...fields<CategorySetting>({ id: 1, name: 1, like: 1, art: 1, need: 1, hidden: 1, at: 1 }),
+])
+/** The same for a bill, a goal or a category. */
+export const unknownInItem = (x: object) => unknownIn(x, KNOWN)
 
 /**
  * An entry from outside (a backup, another tab, a synced copy), rebuilt from the fields Tally knows with the others beside

@@ -26,7 +26,9 @@ export function WatchSheet({ data, today }: { data: Data; today: string }) {
           </Switch>
         ))}
       </div>
-      <p className="mt-2 text-small text-faint">Money that won't last until payday is always said. Mark a category as a need under Categories, and Tally won't suggest spending less on it.</p>
+      <p className="mt-2 text-small text-faint">
+        If you've typed what's in hand, Tally always says when it won't last until payday. Mark a category as a need under Categories, and Tally won't suggest spending less on it.
+      </p>
 
       <div className="mt-5 rounded-card bg-press px-3">
         <Switch checked={news} onChange={(on) => (setOn(on), setNews(on))} hint="Up to three headlines about prices, fares, power and pay, at the end of Insights">
@@ -40,7 +42,7 @@ export function WatchSheet({ data, today }: { data: Data; today: string }) {
 
       {groups.length > 0 && (
         <section className="mt-6">
-          <h3 className="text-row font-semibold">Rules worth knowing</h3>
+          <h3 className="text-row font-semibold">Official rules and figures</h3>
           <p className="text-small text-muted">For the Philippines. General information, not advice about your case.</p>
           {groups.map(({ title, facts }) => (
             <div key={title} className="mt-3">

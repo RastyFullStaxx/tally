@@ -326,6 +326,12 @@ test("a list this version doesn't know is put together item by item, and what wa
   assert.deepEqual(merge(pinned(["food"], 2), pinned(["food", "bills"], 1)), pinned(["food"], 2))
 })
 
+test("changing a bill here keeps what a newer version wrote on it", () => {
+  const plan = { id: "p", name: "Rent", amount: 100, category: "bills" as const, every: "month" as const, from: "2026-12-05", times: 3, at: 1, account: "gcash" }
+  const { account: _, times: __, ...mine } = plan
+  assert.deepEqual(withPlanned({ ...EMPTY, planned: [plan] }, { ...mine, amount: 200, at: 5 }).planned, [{ ...mine, account: "gcash", amount: 200, at: 5 }])
+})
+
 test("at the same instant, the copy with more in it wins", () => {
   // Version 2.0.0 leaves out what it doesn't know, and keeps the time.
   const whole = entry("a", 5, { own: "own:pets", parts: [{ category: "health", amount: 100 }] })

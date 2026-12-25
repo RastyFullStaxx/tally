@@ -91,6 +91,9 @@ const mergeUnknown = (a: readonly unknown[], b: readonly unknown[], deleted: Rec
     .sort((p, q) => (p.text < q.text ? -1 : 1))
     .map(({ x }) => x)
 
+/** Whether a list can be put together one by one: things with an id of their own. Any other list keeps its order and its doubles. */
+const areItems = (x: unknown) => x === undefined || (Array.isArray(x) && x.every((v) => isRecord(v) && typeof v.id === "string") && new Set(x.map((v) => (v as { id: string }).id)).size === x.length)
+
 export function merge(a: Data, b: Data): Data {
   const deleted = latest(a.deleted, b.deleted)
   const stamps = latest(a.stamps, b.stamps)
@@ -116,9 +119,10 @@ export function merge(a: Data, b: Data): Data {
   const [inA, inB] = [unknownIn(a, TOP), unknownIn(b, TOP)]
   const unknown = [...new Set([...Object.keys(inA), ...Object.keys(inB)])].sort().map((key): [string, unknown] => {
     const [x, y] = [own(inA, key), own(inB, key)]
-    // Only things with an id of their own can be put together one by one. Any other list keeps its order and its doubles.
-    const items = [x, y].every((v) => v === undefined || (Array.isArray(v) && v.every((item) => isRecord(item) && typeof item.id === "string")))
-    return [key, items && own(stamps, key) === undefined ? mergeUnknown(list(x), list(y), deleted) : pick(key, x, y)]
+    const [p, q] = [areItems(x), areItems(y)]
+    if (own(stamps, key) !== undefined || (!p && !q)) return [key, pick(key, x, y)]
+    // A list here and something else there: the something else, so the order of merging never matters.
+    return [key, p && q ? mergeUnknown(list(x), list(y), deleted) : p ? y : x]
   })
 
   const merged: Data = {
@@ -227,7 +231,7 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
     return good.map(([, known]) => known)
   }
   const keep = <T>(from: unknown, fits: (item: unknown) => item is T): T[] => {
-    const read = (item: unknown) => (fits(item) ? item : null)
+    const read = (item: unknown) => (fits(item) && (item as { id?: string }).id !== "__proto__" ? item : null)
     return [...sift(from, read), ...again(read)]
   }
   const read = sift(x.entries, readEntry)

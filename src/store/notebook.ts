@@ -30,7 +30,6 @@ export type Notebook = {
 let state: Notebook = { data: EMPTY, saved: true, full: false, fill: 0, aside: null, recovered: null, skipped: 0, ready: false }
 const listeners = new Set<() => void>()
 let written: string | null = null // what localStorage held when this tab last read or wrote it
-let met = false // what the second copy held has been put in here, so writing it loses nothing
 let before: { day: string; data: Data } | null = null // the notebook before this day's first change, for the day's snapshot
 let timer: ReturnType<typeof setTimeout> | null = null
 
@@ -118,7 +117,6 @@ async function checkMirror() {
     const there = await readMirror()
     same = (JSON.stringify(there) ?? null) === written
     if (!same) meet(there)
-    met = true
   } catch {
     // It didn't answer. The next save asks again before it replaces anything there.
   }
@@ -130,7 +128,6 @@ async function checkMirror() {
 
 /** Puts what the second copy holds together with the notebook here, and gives the result. */
 function meet(there: unknown): Data {
-  met = true
   const theirs = readData(there)
   if (!theirs) {
     if (there !== undefined) setAside(JSON.stringify(there))
@@ -151,11 +148,14 @@ function meet(there: unknown): Data {
 function takeIn(raw: string) {
   const theirs = parse(raw)
   written = raw
-  if (!theirs) return setAside(raw)
+  if (!theirs) {
+    setAside(raw)
+    return queue()
+  }
   const data = settle(merge(state.data, theirs.data), Date.now())
   set({ data })
-  // The other tab didn't have everything this one does.
-  if (changed(theirs.data, data)) queue()
+  // The other tab didn't have everything this one does. Compared in its own order, or the two would answer each other forever.
+  if (changed(theirs.data, merge(theirs.data, data))) queue()
 }
 
 function save() {
@@ -163,10 +163,9 @@ function save() {
   const raw = readRaw()
   if (raw !== null && raw !== written) takeIn(raw)
   const { data } = state
-  let json = ""
+  const json = JSON.stringify(data)
   let first = false
   try {
-    json = JSON.stringify(data)
     localStorage.setItem(KEY, json)
     written = json
     first = true
@@ -175,9 +174,7 @@ function save() {
   }
   set({ fill: bytes(json + (state.aside ?? "")) / CAPACITY, full: !first, saved: first || state.saved })
   if (!state.ready) return // checkMirror saves again, once it knows what's there
-  // Two tabs that both can't write the first copy still replace each other's second one. Telling those apart would take a
-  // version number in it.
-  void writeMirror(data, before, met ? undefined : meet).then((second) => {
+  void writeMirror(before, meet).then((second) => {
     const ok = first || second
     if (ok !== state.saved) set({ saved: ok })
   })

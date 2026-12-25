@@ -25,13 +25,15 @@ export function markLoans(data: Data, now: number): Data {
 const VAGUE = new Set("the and my our for stuff things other misc care fund money expenses".split(" "))
 const stem = (w: string) => w.replace(/(?<=..)s$/, "")
 
-/** Past spending whose note says the name of a new category: "coffee" and "iced coffee" for Coffee, "pet food" for Pets. */
-export function alikeIn(entries: readonly Entry[], name: string): string[] {
-  const wanted = new Set(
-    wordsOf(name)
-      .filter((w) => w.length > 2 && !VAGUE.has(w))
-      .map(stem)
-  )
-  if (!wanted.size) return []
-  return entries.filter((e) => isExpense(e) && !e.own && !e.parts && !isLoan(e) && wordsOf(e.note).some((w) => wanted.has(stem(w)))).map((e) => e.id)
+/** Past spending whose note says the name of a new category, all of it: "coffee" and "iced coffee" for Coffee, "pet food" for Pets. */
+export function alikeIn(entries: readonly Entry[], name: string): Entry[] {
+  const wanted = wordsOf(name)
+    .filter((w) => w.length > 2 && !VAGUE.has(w))
+    .map(stem)
+  if (!wanted.length) return []
+  return entries.filter((e) => {
+    if (!isExpense(e) || e.own || e.parts || isLoan(e)) return false
+    const said = new Set(wordsOf(e.note).map(stem))
+    return wanted.every((w) => said.has(w))
+  })
 }

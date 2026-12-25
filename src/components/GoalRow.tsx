@@ -27,8 +27,8 @@ export function GoalRow({ state, today, onOpen }: { state: GoalState; today: str
     <RowButton onClick={onOpen} className={cx("min-h-16 flex-nowrap py-2", goal.done && "opacity-60")}>
       <Art art={pictureOf(goal)} size={40} />
       <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className="min-w-0 truncate font-medium">{goal.name}</span>
+        <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <span className="max-w-full min-w-0 truncate font-medium">{goal.name}</span>
           <span className="shrink-0 font-medium money">{pesos(Math.max(0, saved))}</span>
         </span>
         {goal.amount > 0 && !goal.done && (
@@ -36,8 +36,8 @@ export function GoalRow({ state, today, onOpen }: { state: GoalState; today: str
             <Bar label={goal.name} text={`${pesos(Math.max(0, saved))} of ${pesos(goal.amount)}`} value={Math.max(0, Math.min(saved, goal.amount))} max={goal.amount} color="var(--lime)" />
           </span>
         )}
-        <span className="flex justify-between gap-2 text-small text-faint money">
-          <span className="min-w-0 truncate">{goalLine(state, today)}</span>
+        <span className="flex flex-wrap justify-between gap-x-2 text-small text-faint money">
+          <span className="min-w-0">{goalLine(state, today)}</span>
           {goal.amount > 0 && !goal.done && <span className="shrink-0">of {pesos(goal.amount)}</span>}
         </span>
       </span>
