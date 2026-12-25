@@ -1,7 +1,6 @@
 # ADR 0003: Accounts and sync, prepared and switched off
 
-Status: proposed (2026-10-30). Nothing here is live. The seam is in the code, the Account screen is behind
-a flag that is off, and choosing the provider is the owner's call (see Owner decisions).
+Status: superseded by ADR 0008 (2026-12-25). Kept for its reasoning; the code it describes is gone.
 
 ## Context
 

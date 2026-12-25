@@ -1,85 +1,222 @@
-// The category learner: Naive Bayes over your own saved entries, with exact repeats and keywords as backstops.
+// The category guesser: exact repeats, then your entries and the word list weighed together, then the letters.
+process.env.TZ = "Asia/Manila"
+
 import assert from "node:assert/strict"
 import test from "node:test"
-import { grams, predictCategory, similarity, trainCategoryModel } from "../src/lib/classifier.ts"
-import { type Entry } from "../src/lib/model.ts"
-import { parseLine } from "../src/lib/parse.ts"
+import { isSlip, predictCategory, trainCategoryModel } from "../src/lib/classifier.ts"
+import type { CategoryId, Entry } from "../src/lib/model.ts"
+import { readLine } from "../src/lib/parse.ts"
 
 const DAY = 86_400_000
 let seq = 0
-const entry = (note: string, category: Entry["category"], pesos: number, daysAgo = 0, extra: Partial<Entry> = {}): Entry => ({
+const entry = (note: string, category: CategoryId, daysAgo = 1, extra: Partial<Entry> = {}): Entry => ({
   id: `c${++seq}`,
   date: "2026-10-10",
-  amount: pesos * 100,
+  amount: 20_000,
   income: false,
   note,
   category,
-  createdAt: 1_000 * DAY - daysAgo * DAY,
+  createdAt: (1_000 - daysAgo) * DAY,
   ...extra,
 })
+const each = (notes: string[], category: CategoryId, daysAgo = 1) => notes.map((n) => entry(n, category, daysAgo))
 const guess = (entries: Entry[], note: string, pesos = 200) => predictCategory(trainCategoryModel(entries), note, pesos * 100)
+const category = (entries: Entry[], note: string, pesos?: number) => guess(entries, note, pesos).category
 
-test("with no history, the built-in keywords decide", () => {
-  assert.equal(guess([], "jollibee").category, "food")
-  assert.equal(guess([], "angkas to work").category, "transport")
+test("with no history, the word list decides", () => {
+  const { category: found, source, confidence } = guess([], "jolibee lunch")
+  assert.deepEqual([found, source], ["food", "known"])
+  assert.ok(confidence > 0.5 && confidence < 1)
   assert.deepEqual(guess([], "zzqx"), { category: "other", confidence: 0, source: "default" })
+  assert.equal(guess([], "").source, "default")
+  assert.equal(guess([], "!!! 150").source, "default")
+})
+
+test("a phrase beats the words inside it", () => {
+  // Water is a bill, food is Food, and neither says anything about these.
+  const es = each(["maynilad water", "water bill oct", "water bill nov"], "bills")
+  assert.equal(category(es, "bottled water"), "food")
+  assert.equal(category([], "dog food 2kg"), "groceries")
+  assert.equal(category([], "rice meal"), "food")
+  assert.equal(category([], "starbucks gift card"), "shopping")
+})
+
+test("the thing says more than the place, the last word more than the first, and details the least", () => {
+  const cases: [string, CategoryId][] = [
+    ["7-eleven load", "bills"],
+    ["load 7-eleven", "bills"],
+    ["shell coffee", "food"],
+    ["lunch sm", "food"],
+    ["watsons shampoo", "groceries"],
+    ["movie snacks", "food"],
+    ["gym shoes", "shopping"],
+    ["coffee subscription", "bills"],
+    ["grab to dentist", "transport"],
+    ["trike palengke", "transport"],
+    ["dinner at hotel", "food"],
+    ["regalo para sa birthday", "shopping"],
+    ["gamot ng pusa", "health"],
+    ["chicken rice", "food"],
+  ]
+  for (const [note, want] of cases) assert.equal(category([], note), want, note)
+})
+
+test("the amount only settles what the word leaves open", () => {
+  assert.equal(category([], "water", 20), "food")
+  assert.equal(category([], "water", 640), "bills")
+  for (const pesos of [1, 200, 90_000]) {
+    assert.equal(category([], "coffee", pesos), "food")
+    assert.equal(guess(each(["rent", "condo dues"], "bills"), "zzqx", pesos).source, "default", "an amount like the rent isn't rent")
+  }
 })
 
 test("an exact repeat takes the category you gave it last, counting edits as fresh", () => {
-  const es = [entry("starbucks venti", "leisure", 180, 5), entry("starbucks", "food", 180, 1)]
-  assert.deepEqual(guess(es, "Starbucks"), { category: "food", confidence: 1, source: "repeat" })
-  const edited = [entry("milk tea", "food", 120, 1), entry("milk tea", "leisure", 120, 9, { updatedAt: 1_000 * DAY })]
-  assert.equal(guess(edited, "milk tea").category, "leisure")
+  assert.deepEqual(guess([entry("starbucks", "leisure", 5), entry("Starbucks", "food", 1)], "starbucks!"), { category: "food", confidence: 1, source: "repeat" })
+  assert.equal(category([entry("milk tea", "food", 1), entry("milk tea", "leisure", 9, { updatedAt: 1_000 * DAY })], "milk tea"), "leisure")
+  // The order the entries are kept in only matters at the same instant, as when several lines are pasted.
+  assert.equal(category([entry("kape", "leisure", 1), entry("kape", "food", 30)], "kape"), "leisure")
+  assert.equal(category([entry("kape", "leisure", 1), entry("kape", "food", 1)], "kape"), "food")
 })
 
-test("new notes are learned from the words of your past entries", () => {
-  const es = [entry("grab to office", "transport", 186, 3), entry("grab to office", "transport", 186, 2), entry("grab to office", "transport", 186, 1)]
-  const p = guess(es, "grab to mall")
-  assert.equal(p.category, "transport")
-  assert.equal(p.source, "learned")
-  assert.ok(p.confidence > 0.9, String(p.confidence))
+test("income is remembered by its exact note and never spreads", () => {
+  const es = [entry("ana payment", "income", 1, { income: true })]
+  assert.equal(guess(es, "Ana payment").category, "income")
+  assert.equal(guess(es, "ana lunch").category, "food")
+  assert.equal(guess(es, "ana").source, "default")
+  const line = readLine("ana payment 300", { today: "2026-12-25", guess: (note, amount) => category(es, note, amount / 100) })
+  assert.ok(line.kind === "entry" && line.draft.income)
 })
 
-test("recent habits outweigh old ones", () => {
-  const es = [...Array.from({ length: 5 }, () => entry("jollibee lunch", "food", 200, 200)), entry("jollibee meal", "leisure", 250, 1), entry("jollibee meal", "leisure", 250, 0)]
-  const p = guess(es, "jollibee bucket", 250)
-  assert.equal(p.category, "leisure")
-  assert.equal(p.source, "learned")
+test("a few entries in one category don't pull in notes that have nothing to do with them", () => {
+  const early = each(["movie", "bowling", "climbing w/ ana"], "leisure")
+  assert.equal(category(early, "starbucks"), "food")
+  assert.equal(category(early, "netflix"), "bills")
+  assert.equal(guess(early, "zzqx").source, "default")
+  // Nor do many: what you spend on most says nothing about an unknown word.
+  const lots = Array.from({ length: 300 }, (_, i) => entry(`lunch ${i}x`, "food"))
+  assert.deepEqual(guess(lots, "zzqx vbnq"), { category: "other", confidence: 0, source: "default" })
 })
 
-test("a note logged as income is income next time, even without the plus; savings teach nothing", () => {
-  const paid = [entry("noemi payment", "income", 200, 1, { income: true })]
-  assert.deepEqual([guess(paid, "noemi payment").category, guess(paid, "noemi payment").source], ["income", "repeat"])
-  const model = trainCategoryModel(paid)
-  assert.deepEqual(
-    parseLine("noemi payment 300", (note, amount) => predictCategory(model, note, amount).category),
-    { amount: 30000, income: true, note: "noemi payment", category: "income" }
+test("two odd entries don't move a name on the list, and three do", () => {
+  const odd = each(["starbucks venti", "starbucks grande", "starbucks tall"], "leisure")
+  assert.equal(category(odd.slice(0, 1), "starbucks with ben"), "food")
+  assert.equal(category(odd.slice(0, 2), "starbucks with ben"), "food")
+  assert.equal(category(odd, "starbucks with ben"), "leisure")
+  assert.equal(guess(odd, "starbucks with ben").source, "learned")
+  assert.equal(category(odd, "jollibee with ben"), "food", "the rest of the list stays")
+})
+
+test("a habit isn't lost by not writing it for a while, and a new one replaces it quickly", () => {
+  const old = each(["watsons sale", "watsons promo", "watsons haul", "watsons ulit"], "shopping", 700)
+  assert.equal(category([...old, entry("jeep", "transport", 0)], "watsons muna"), "shopping")
+  const before = Array.from({ length: 20 }, (_, i) => entry(`kwarto ${i}x`, "bills", 200))
+  assert.equal(category([...before, ...each(["kwarto a", "kwarto b", "kwarto c", "kwarto d", "kwarto e", "kwarto f"], "leisure", 1)], "kwarto bago"), "leisure")
+})
+
+test("your own places are learned from the first entry", () => {
+  const es = [entry("manang tess", "food"), entry("kanto brew", "food"), entry("dado works", "transport")]
+  assert.deepEqual([guess(es, "manang tess kulang").category, guess(es, "manang tess kulang").source], ["food", "learned"])
+  assert.equal(category(es, "dado works goma"), "transport")
+})
+
+test("a word that only came along isn't credited", () => {
+  const es = Array.from({ length: 20 }, (_, i) => entry(i % 2 ? "grab to office" : "grab office", "transport"))
+  assert.equal(category(es, "office snacks"), "food")
+  assert.equal(category(es, "office"), "transport", "still the best there is on its own")
+  const mama = [...Array.from({ length: 10 }, () => entry("dinner mama", "food")), ...Array.from({ length: 3 }, () => entry("gamot mama", "health"))]
+  assert.equal(category(mama, "regalo mama"), "shopping")
+  assert.equal(
+    category(
+      Array.from({ length: 30 }, (_, i) => entry(`grab to ${i}x`, "transport")),
+      "gift to mama"
+    ),
+    "shopping",
+    "joining words are never evidence"
   )
-  assert.equal(guess(paid, "noemi").source, "default", "only the exact note, and income never trains the expense model")
-  assert.equal(guess([entry("gcash", "savings", 500, 0)], "gcash").source, "default")
 })
 
-test("a typo or short form of a note you've logged borrows its category", () => {
-  const es = [entry("aling nena ulam", "food", 80, 3), entry("tita mel store", "groceries", 150, 2), entry("kuya ben trike", "transport", 30, 1)]
-  assert.deepEqual([guess(es, "alng nena").category, guess(es, "alng nena").source], ["food", "similar"], "a dropped letter")
-  assert.equal(guess(es, "titamel").category, "groceries", "words run together")
-  assert.equal(guess(es, "kuyaben").category, "transport")
-  // Its own habit beats the letters: the latest category a note was saved under is the one it lends.
-  const moved = [...es, entry("tita mel store", "food", 150, 0, { updatedAt: 1_001 * DAY })]
-  assert.equal(guess(moved, "tita mell").category, "food")
+test("words you use for everything don't outvote the one that says what it was", () => {
+  const spread = (["food", "food", "food", "food", "health", "health", "transport", "bills"] as const).flatMap((c, i) => [entry(`q${i}x mama`, c), entry(`v${i}x kanina`, c)])
+  assert.equal(category(spread, "regalo mama kanina"), "shopping")
 })
 
-test("letters alone don't decide when a word, a keyword or nothing at all should", () => {
-  const es = [entry("aling nena ulam", "food", 80, 3), entry("kuya ben trike", "transport", 30, 1)]
-  assert.equal(guess(es, "zzqx").source, "default", "nothing alike: Other")
-  assert.equal(guess(es, "meralco").source, "keyword", "a keyword still comes first")
-  assert.equal(guess([], "jolibee").source, "default", "no history: nothing to borrow from")
+test("only spending with one category teaches", () => {
+  const lent = entry("zzqx", "other", 1, { people: [{ name: "Ana", amount: 20_000 }] })
+  const paidBack = entry("ana payment", "income", 1, { income: true, people: [{ name: "Ana", amount: 20_000 }] })
+  const saved = entry("laptop fund", "savings")
+  const receipt = entry("tindahan zz", "food", 1, { parts: [{ category: "health", amount: 5_000 }] })
+  const es = [lent, paidBack, saved, receipt]
+  for (const note of ["zzqx", "ana payment", "ana"]) assert.equal(guess(es, note).source, "default", note)
+  assert.equal(category(es, "laptop fund"), "shopping")
+  assert.equal(category(es, "tindahan zz"), "groceries")
+  // Your share of a split bill is spending like any other.
+  assert.equal(category([entry("kwarto", "leisure", 1, { people: [{ name: "Ben", amount: 10_000 }] })], "kwarto"), "leisure")
 })
 
-test("similarity is 1 for the same letters, 0 for none shared, and in between for a typo", () => {
-  assert.ok(Math.abs(similarity(grams("jollibee"), grams("Jollibee!")) - 1) < 1e-9)
-  assert.equal(similarity(grams("jollibee"), grams("meralco")), 0)
-  const typo = similarity(grams("jollibee"), grams("jolibee"))
-  assert.ok(typo > 0.6 && typo < 1, String(typo))
-  assert.equal(similarity(grams(""), grams("jollibee")), 0)
+test("a refund teaches what it was for", () => {
+  const es = [entry("refund zapatoz", "shopping", 1, { income: true })]
+  assert.deepEqual(guess(es, "zapatoz"), { category: "shopping", confidence: 1, source: "repeat" })
+  assert.equal(category(es, "zapatoz pang bahay"), "shopping")
+  assert.equal(guess(es, "refund").source, "default", "the word refund itself means nothing")
+})
+
+test("a typo, a short form or words run together find the note they mean", () => {
+  const es = [entry("kanto brew", "food"), entry("tita mel store", "groceries"), entry("dado works", "transport")]
+  for (const [note, want] of [
+    ["knato", "food"],
+    ["kantobrew", "food"],
+    ["kantobrw", "food"],
+    ["titamel", "groceries"],
+    ["dadoworks", "transport"],
+  ] as const)
+    assert.equal(category(es, note), want, note)
+  const typo = guess([], "strabucks")
+  assert.deepEqual([typo.category, typo.source], ["food", "similar"])
+  assert.ok(typo.confidence < guess([], "starbucks").confidence)
+  assert.equal(category([], "pureg"), "groceries")
+  assert.equal(category([], "lunch parsing"), "food", "nearly a word counts for less than a word")
+})
+
+test("words that only share an ending, or a beginning too short to mean anything, are strangers", () => {
+  const es = each(["parking", "vulcanizing", "manang tess"], "transport")
+  for (const note of ["walking", "barking", "darkening", "organizing", "zing", "man", "pa"]) assert.equal(guess(es, note).source, "default", note)
+  for (const note of ["mountain", "happy", "first"]) assert.equal(guess([], note).source, "default", `${note} isn't short for a phrase that starts with it`)
+})
+
+test("a slip is one letter added, dropped, changed or swapped, and never the first", () => {
+  for (const [a, b] of [
+    ["jollibee", "jolibee"],
+    ["puregold", "puregoold"],
+    ["meralco", "meralko"],
+    ["grab", "garb"],
+    ["same", "same"],
+  ])
+    assert.ok(isSlip(a, b) && isSlip(b, a), `${a} ${b}`)
+  for (const [a, b] of [
+    ["parking", "barking"],
+    ["meralco", "maynilad"],
+    ["jollibee", "jolibe"],
+    ["abcd", "adcb"],
+  ])
+    assert.ok(!isSlip(a, b) && !isSlip(b, a), `${a} ${b}`)
+})
+
+test("odd data doesn't break it: a clock far in the future, very long notes, letters from anywhere", () => {
+  const es = [entry("kanto brew", "food", 3), entry("jeep", "transport", -400_000), entry("名前 コーヒー", "food"), entry("constructor toString __proto__", "leisure")]
+  const p = guess(es, "kanto brew ulit")
+  assert.equal(p.category, "food")
+  assert.ok(p.confidence > 0 && p.confidence <= 1)
+  assert.equal(category(es, "名前"), "food")
+  assert.equal(category(es, "constructor"), "leisure")
+  assert.equal(guess([], "constructor").source, "default")
+  assert.ok(guess(es, "kanto ".repeat(5_000)).confidence <= 1)
+})
+
+test("a guess is always a spending category, and its confidence a share", () => {
+  const es = [...each(["kanto brew", "manang tess", "aling cora sabon"], "food"), entry("sweldo", "income", 1, { income: true }), entry("ipon", "savings")]
+  for (const note of ["kanto", "tess", "cora load", "grab", "sweldo ko", "ipon", "zz", "sabn"]) {
+    const { category: c, confidence } = guess(es, note)
+    assert.ok(c !== "savings" && c !== "income", note)
+    assert.ok(confidence >= 0 && confidence <= 1, note)
+  }
 })

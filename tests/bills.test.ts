@@ -1,0 +1,287 @@
+// Which spending is a bill, when it's due next, and what's still to pay this month.
+process.env.TZ = "Asia/Manila"
+
+import assert from "node:assert/strict"
+import test from "node:test"
+import { billsOf, dueThisMonth, dueTotal, maybeBills, type Bill } from "../src/lib/bills.ts"
+import { shiftDay } from "../src/lib/dates.ts"
+import type { Cadence, Data, Entry, ExpenseId, PlannedBill } from "../src/lib/model.ts"
+
+let seq = 0
+const entry = (date: string, pesos: number, note: string, category: ExpenseId = "bills", extra: Partial<Entry> = {}): Entry => ({
+  id: `e${++seq}`,
+  date,
+  amount: Math.round(pesos * 100),
+  income: false,
+  note,
+  category,
+  createdAt: seq,
+  ...extra,
+})
+const book = (entries: Entry[], extra: Partial<Data> = {}): Data => ({ entries, budget: 0, ...extra })
+const on = (dates: string[], pesos: number, note: string, category?: ExpenseId) => dates.map((d) => entry(d, pesos, note, category))
+const every = (from: string, days: number, count: number) => Array.from({ length: count }, (_, i) => shiftDay(from, i * days))
+const plan = (name: string, pesos: number, from: string, cadence: Cadence = "month", category: ExpenseId = "bills"): PlannedBill => ({
+  id: `p${++seq}`,
+  name,
+  amount: pesos * 100,
+  category,
+  every: cadence,
+  from,
+  at: 1,
+})
+const one = (data: Data, today: string): Bill => {
+  const bills = billsOf(data, today)
+  assert.equal(bills.length, 1, `one bill, not ${bills.map((b) => b.name).join(", ") || "none"}`)
+  return bills[0]
+}
+
+const TODAY = "2026-12-10"
+
+test("three payments a month apart make a bill, with its next date", () => {
+  const rent = one(book(on(["2026-10-05", "2026-11-05", "2026-12-05"], 8000, "rent")), TODAY)
+  assert.deepEqual(rent, {
+    key: "rent",
+    name: "Rent",
+    amount: 800000,
+    category: "bills",
+    every: "month",
+    last: "2026-12-05",
+    due: "2027-01-05",
+    late: false,
+    paid: true,
+    source: "found",
+    sure: true,
+    fixed: true,
+    change: null,
+  })
+})
+
+test("the 30th and the 2nd are neighbours", () => {
+  const bill = one(book(on(["2026-08-30", "2026-10-02", "2026-10-30", "2026-12-01"], 500, "condo dues")), TODAY)
+  assert.equal(bill.every, "month")
+  assert.ok(bill.due >= "2026-12-30" && bill.due <= "2027-01-02", bill.due)
+})
+
+test("a bill on the 31st takes the last day of shorter months, and goes back to the 31st", () => {
+  const paid = ["2025-10-31", "2025-11-30", "2025-12-31", "2026-01-31"]
+  assert.equal(one(book(on(paid, 900, "internet")), "2026-02-10").due, "2026-02-28")
+  assert.equal(one(book(on([...paid, "2026-02-28"], 900, "internet")), "2026-03-05").due, "2026-03-31")
+})
+
+test("each cadence finds its next date", () => {
+  const cases: [Cadence, string[], string][] = [
+    ["week", every("2026-11-07", 7, 5), "2026-12-12"],
+    ["fortnight", every("2026-10-23", 14, 4), "2026-12-18"],
+    ["halfmonth", ["2026-09-30", "2026-10-15", "2026-10-30", "2026-11-15", "2026-11-30"], "2026-12-15"],
+    ["quarter", ["2026-06-05", "2026-09-05", "2026-12-05"], "2027-03-05"],
+    ["year", ["2024-12-08", "2025-12-08"], "2026-12-08"],
+  ]
+  for (const [cadence, dates, due] of cases) {
+    const bill = one(book(on(dates, 500, "insurance")), TODAY)
+    assert.deepEqual([bill.every, bill.due], [cadence, due])
+  }
+})
+
+test("a habit is never a bill, however regular, and isn't asked about", () => {
+  const habits = [
+    ...on(every("2026-09-18", 7, 12), 150, "lunch", "food"),
+    ...on(every("2026-09-19", 7, 12), 3500, "puregold", "groceries"),
+    ...on(every("2026-10-01", 1, 70), 120, "coffee", "food"),
+    ...on(every("2026-10-01", 2, 35), 15, "jeep", "transport"),
+    ...on(["2026-09-15", "2026-09-30", "2026-10-15", "2026-10-30", "2026-11-15", "2026-11-30"], 900, "palengke", "groceries"),
+  ]
+  assert.deepEqual(billsOf(book(habits), TODAY), [])
+  assert.deepEqual(maybeBills(book(habits), TODAY), [])
+  const said = book(habits, { bills: { puregold: "bill" } })
+  assert.deepEqual([one(said, TODAY).every, one(said, TODAY).due], ["week", "2026-12-12"], "unless you say so")
+})
+
+test("a shop that sells everything is never a bill", () => {
+  const data = book(on(["2026-10-05", "2026-11-05", "2026-12-05"], 500, "shopee", "bills"), { bills: { shopee: "bill" } })
+  assert.deepEqual([billsOf(data, TODAY), maybeBills(data, TODAY)], [[], []])
+})
+
+test("electricity moves with use, anything else needs a steady price or one more payment", () => {
+  const amounts = [2300, 2700, 2100]
+  const monthly = (note: string, category: ExpenseId, days = ["2026-10-12", "2026-11-12", "2026-12-08"]) => book(days.map((d, i) => entry(d, amounts[i % 3], note, category)))
+  const power = one(monthly("meralco", "bills"), TODAY)
+  assert.deepEqual([power.amount, power.fixed], [230000, false])
+  assert.deepEqual(billsOf(monthly("laundry", "other"), TODAY), [])
+  assert.equal(one(monthly("laundry", "other", ["2026-09-12", "2026-10-12", "2026-11-12", "2026-12-08"]), TODAY).fixed, false)
+})
+
+test("a month nobody wrote down doesn't break a bill, but scattered payments don't make one", () => {
+  assert.equal(one(book(on(["2026-07-05", "2026-08-05", "2026-10-05", "2026-11-05", "2026-12-05"], 8000, "rent")), TODAY).due, "2027-01-05")
+  assert.deepEqual(billsOf(book(on(["2026-07-05", "2026-09-05", "2026-12-05"], 8000, "rent")), TODAY), [])
+})
+
+test("two matching payments, or one to a known biller, are asked about and never assumed", () => {
+  const data = book([
+    ...on(["2026-11-05", "2026-12-05"], 1500, "gym", "health"),
+    ...on(["2026-12-02"], 549, "netflix", "leisure"),
+    ...on(["2026-12-03"], 1200, "raincoat", "shopping"),
+    ...on(["2026-11-04", "2026-12-04"], 245, "jollibee", "food"),
+  ])
+  assert.deepEqual(billsOf(data, TODAY), [])
+  const asked = maybeBills(data, TODAY)
+  assert.deepEqual(
+    asked.map((b) => [b.key, b.every, b.due, b.sure]),
+    [
+      ["netflix", "month", "2027-01-02", false],
+      ["gym", "month", "2027-01-05", false],
+    ]
+  )
+  const answered = { ...data, bills: { netflix: "bill", gym: "not" } as const }
+  assert.deepEqual([billsOf(answered, TODAY).map((b) => b.key), maybeBills(answered, TODAY)], [["netflix"], []])
+})
+
+test("a weekly class or a price seen two Decembers running is a question, a rented van isn't", () => {
+  const data = book([...on(every("2026-11-07", 7, 5), 300, "yoga", "leisure"), ...on(["2025-12-03", "2026-12-05"], 1200, "raincoat", "shopping"), ...on(["2026-12-06"], 3500, "rent van", "transport")])
+  assert.deepEqual(billsOf(data, TODAY), [])
+  assert.deepEqual(
+    maybeBills(data, TODAY).map((b) => [b.key, b.every]),
+    [
+      ["yoga", "week"],
+      ["raincoat", "year"],
+    ]
+  )
+})
+
+test("twice a month from the last day means the 15th next", () => {
+  const data = book([entry("2026-10-31", 1000, "loan")], { planned: [plan("Loan", 1000, "2026-10-31", "halfmonth")] })
+  assert.equal(one(data, "2026-11-10").due, "2026-11-15")
+})
+
+test("at most three questions, the strongest first", () => {
+  const data = book([...["netflix", "spotify", "pldt", "rent"].flatMap((n) => on(["2026-12-01"], 500, n)), ...on(["2026-11-03", "2026-12-03"], 500, "maynilad")])
+  const asked = maybeBills(data, TODAY)
+  assert.equal(asked.length, 3)
+  assert.equal(asked[0].key, "maynilad")
+})
+
+test("a bill you turned down stays out, and an item can have any name", () => {
+  const paid = ["2026-10-05", "2026-11-05", "2026-12-05"]
+  assert.deepEqual(billsOf(book(on(paid, 8000, "rent"), { bills: { rent: "not" } }), TODAY), [])
+  assert.equal(one(book(on(paid, 300, "constructor"), { bills: { rent: "not" } }), TODAY).key, "constructor")
+})
+
+test("a bill you confirmed counts even when its payments keep no rhythm", () => {
+  const data = book(on(["2026-09-01", "2026-10-20", "2026-11-28"], 700, "tutor", "other"), { bills: { tutor: "bill" } })
+  const bill = one(data, TODAY)
+  assert.deepEqual([bill.every, bill.due, bill.sure], ["month", "2026-12-28", true])
+})
+
+test("late the day after it's due, gone half a period later", () => {
+  const data = book(on(["2026-08-05", "2026-09-05", "2026-10-05"], 8000, "rent"))
+  const at = (today: string) => billsOf(data, today).map((b) => [b.due, b.late, b.paid])
+  assert.deepEqual(at("2026-11-01"), [["2026-11-05", false, false]], "coming up isn't paid")
+  assert.deepEqual(at("2026-11-05"), [["2026-11-05", false, false]])
+  assert.deepEqual(at("2026-11-06"), [["2026-11-05", true, false]])
+  assert.deepEqual(at("2026-12-10"), [], "it stopped")
+})
+
+test("a price change shows once it's been paid twice, and not for electricity", () => {
+  const paid = (pesos: number[], note = "spotify") => book(pesos.map((p, i) => entry(`2026-${String(13 - pesos.length + i).padStart(2, "0")}-08`, p, note)))
+  assert.deepEqual(one(paid([149, 149, 149, 169, 169]), TODAY).change, { from: 14900, to: 16900 })
+  assert.equal(one(paid([149, 149, 149, 169]), TODAY).change, null, "once could be a slip")
+  assert.equal(one(paid([149, 149, 154, 154]), TODAY).change, null, "under ten pesos")
+  assert.equal(one(paid([8000, 8000, 8100, 8100], "rent"), TODAY).change, null, "under 2%")
+  assert.equal(one(paid([2300, 2900, 2500, 2100, 2100], "meralco"), TODAY).change, null)
+  assert.equal(one(paid([149, 149, 149, 169, 169]), TODAY).amount, 16900)
+})
+
+test("two halves on one day are one payment, a refund isn't one, and your share is what counts", () => {
+  const data = book([
+    ...on(["2026-10-05", "2026-10-05", "2026-11-05", "2026-11-05", "2026-12-05", "2026-12-05"], 4000, "rent"),
+    entry("2026-11-20", 4000, "rent", "bills", { income: true }),
+    ...["2026-10-08", "2026-11-08", "2026-12-08"].map((d) => entry(d, 550, "netflix", "bills", { people: [{ name: "Ana", amount: 27500 }] })),
+  ])
+  assert.deepEqual(
+    billsOf(data, TODAY).map((b) => [b.key, b.amount]),
+    [
+      ["rent", 800000],
+      ["netflix", 27500],
+    ]
+  )
+})
+
+test("an entry dated later this month counts as paid, one far ahead changes nothing", () => {
+  const rent = on(["2026-09-20", "2026-10-20", "2026-11-20"], 8000, "rent")
+  assert.equal(one(book(rent), TODAY).due, "2026-12-20")
+  assert.equal(one(book([...rent, entry("2026-12-20", 8000, "rent")]), TODAY).due, "2027-01-20")
+  assert.equal(one(book([...rent, entry("2062-12-20", 8000, "rent")]), TODAY).due, "2026-12-20")
+})
+
+test("a bill you added is paid by an entry near its date that starts with its name", () => {
+  const planned = [plan("Rent", 8000, "2026-11-05")]
+  const at = (entries: Entry[], today = TODAY) => {
+    const b = one(book(entries, { planned }), today)
+    return [b.due, b.late, b.paid, b.last]
+  }
+  assert.deepEqual(at([]), ["2026-12-05", true, false, null])
+  assert.deepEqual(at([entry("2026-12-03", 8000, "rent december")]), ["2027-01-05", false, true, "2026-12-03"])
+  assert.deepEqual(at([entry("2026-12-03", 300, "rental bike", "leisure")]), ["2026-12-05", true, false, null], "another word")
+  assert.deepEqual(at([entry("2026-11-05", 8000, "rent")]), ["2026-12-05", true, false, "2026-11-05"], "last month's")
+  assert.deepEqual(at([entry("2026-11-05", 8000, "rent"), entry("2026-12-05", 8000, "rent"), entry("2026-12-29", 8000, "rent")], "2026-12-30"), ["2027-02-05", false, true, "2026-12-29"], "paid early")
+})
+
+test("a bill you added starts on the date you gave, and is never late before it", () => {
+  const b = one(book([], { planned: [plan("Insurance", 2000, "2027-01-15", "quarter")] }), TODAY)
+  assert.deepEqual([b.due, b.late, b.paid, b.last], ["2027-01-15", false, false, null])
+})
+
+test("a bill you added replaces the same one found, and is never asked about", () => {
+  const paid = ["2026-10-08", "2026-11-08", "2026-12-08"]
+  const data = book([...on(paid, 549, "netflix"), ...on(["2026-12-02"], 25, "water", "food"), ...on(["2026-12-05"], 8000, "rent december")], {
+    planned: [plan("Netflix Premium", 549, "2026-10-08"), plan("Water bill", 600, "2026-12-03"), plan("Rent", 8000, "2026-12-05")],
+  })
+  assert.deepEqual(
+    billsOf(data, TODAY).map((b) => [b.name, b.source, b.paid, b.late]),
+    [
+      ["Water bill", "planned", false, true],
+      ["Rent", "planned", true, false],
+      ["Netflix Premium", "planned", true, false],
+    ]
+  )
+  assert.deepEqual(maybeBills(data, TODAY), [])
+})
+
+test("what's still due this month: every weekly date, a missed one once, nothing twice", () => {
+  const planned = [
+    plan("Helper", 500, "2026-11-07", "week"),
+    plan("Rent", 8000, "2026-12-05"),
+    plan("Loan", 1000, "2026-12-15", "halfmonth"),
+    plan("Gym", 1500, "2026-12-31"),
+    plan("Dues", 700, "2027-01-02"),
+  ]
+  const data = book([entry("2026-12-05", 500, "helper")], { planned })
+  const bills = billsOf(data, TODAY)
+  assert.deepEqual(
+    dueThisMonth(bills, TODAY).map((d) => [d.date, d.bill.name]),
+    [
+      ["2026-12-10", "Rent"],
+      ["2026-12-12", "Helper"],
+      ["2026-12-15", "Loan"],
+      ["2026-12-19", "Helper"],
+      ["2026-12-26", "Helper"],
+      ["2026-12-30", "Loan"],
+      ["2026-12-31", "Gym"],
+    ]
+  )
+  assert.equal(dueTotal(bills, TODAY), 100 * (8000 + 3 * 500 + 2 * 1000 + 1500))
+  const last = billsOf(data, "2026-12-31")
+  assert.deepEqual(
+    dueThisMonth(last, "2026-12-31").map((d) => [d.date, d.bill.name]),
+    [
+      ["2026-12-31", "Rent"],
+      ["2026-12-31", "Gym"],
+      ["2026-12-31", "Loan"],
+      ["2026-12-31", "Helper"],
+    ]
+  )
+})
+
+test("an empty notebook has no bills", () => {
+  assert.deepEqual([billsOf(book([]), TODAY), maybeBills(book([]), TODAY), dueTotal([], TODAY)], [[], [], 0])
+})

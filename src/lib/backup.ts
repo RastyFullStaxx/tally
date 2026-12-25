@@ -1,6 +1,56 @@
 // Getting data out and back in: the JSON backup (and restoring it) and the CSV for spreadsheets.
-import { CATEGORIES, isSaving, type BillDecision, type Data, type Entry, type Goal, type TipVote } from "./model.ts"
+import { CATEGORIES, isEmpty, isExpense, isIncome, isLoan, isSaving, spending, type Data, type Entry } from "./model.ts"
 import { pad } from "./dates.ts"
+import { changedAt, restoreEntries } from "./ledger.ts"
+import { merge, readData } from "./merge.ts"
+
+export type Summary = { entries: number; first: string | null; last: string | null }
+
+export function summarize(data: Data): Summary {
+  const dates = data.entries.map((e) => e.date).sort()
+  return { entries: data.entries.length, first: dates[0] ?? null, last: dates.at(-1) ?? null }
+}
+
+/**
+ * The backup file's text. It starts by saying what's inside, so a file can be checked by eye and a cut-off one is caught
+ * when it's restored. Null when there's nothing to back up: an empty file that looks like a good backup loses everything.
+ */
+export function toBackup(data: Data, now = new Date()): string | null {
+  if (isEmpty(data)) return null
+  const { entries, first, last } = summarize(data)
+  return JSON.stringify({ app: "tally", version: 2, exportedAt: now.toISOString(), contains: { entries, first, last }, ...data }, null, 2)
+}
+
+export type Restore = {
+  data: Data
+  added: number // entries that weren't here
+  updated: number // entries the file had a newer version of
+  skipped: number // lines in the file that couldn't be read
+  deletedHere: Entry[] // entries in the file that were deleted here later; kept out unless asked for
+}
+
+/** Restores a backup into this notebook. The newest version of each entry wins, nothing doubles, nothing here is lost. */
+export function restoreBackup(current: Data, file: unknown): Restore {
+  const read = readData(file)
+  if (!read) throw new Error("That file isn't a Tally backup.")
+  const { data: incoming, skipped } = read
+  const promised = (file as { contains?: { entries?: unknown } }).contains?.entries
+  if (typeof promised === "number" && promised !== (file as { entries: unknown[] }).entries.length) throw new Error("That backup is incomplete. Try the original file again.")
+  if (isEmpty(incoming)) throw new Error("That backup is empty: it has no entries.")
+  const here = new Map(current.entries.map((e) => [e.id, e]))
+  const theirs = new Map(incoming.entries.map((e) => [e.id, e]))
+  const data = merge(current, incoming)
+  const now = new Set(data.entries.map((e) => e.id))
+  return {
+    data,
+    added: data.entries.filter((e) => !here.has(e.id)).length,
+    updated: data.entries.filter((e) => here.has(e.id) && theirs.has(e.id) && changedAt(e) > changedAt(here.get(e.id)!)).length,
+    skipped,
+    deletedHere: incoming.entries.filter((e) => !now.has(e.id) && !here.has(e.id)),
+  }
+}
+
+export const bringBack = (data: Data, entries: Entry[], now: number) => restoreEntries(data, entries, now)
 
 // A note typed as "=1+1" or "-50 refund" must stay text: spreadsheets would run it as a formula.
 const FORMULA = /^[=+\-@\t\r]/
@@ -11,85 +61,29 @@ function csvField(value: string) {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 
-const typeOf = (e: Entry) => (isSaving(e) ? (e.income ? "From savings" : "To savings") : e.income ? "Income" : "Expense")
+const pesos = (centavos: number) => `${Math.floor(centavos / 100)}.${pad(centavos % 100)}`
+
+/** The rows of one entry: a split receipt gives one per category, and other people's shares get rows of their own. */
+function rowsOf(e: Entry): [type: string, category: string, note: string, amount: number][] {
+  const rows: [string, string, string, number][] = []
+  if (isSaving(e)) rows.push([e.income ? "From savings" : "To savings", "Savings", e.note, e.amount])
+  else {
+    if (isIncome(e)) {
+      const own = e.amount - (e.people ?? []).reduce((n, p) => n + p.amount, 0)
+      if (own) rows.push(["Income", "Income", e.note, own])
+    } else for (const s of spending(e)) rows.push([s.amount < 0 ? "Refund" : "Expense", CATEGORIES[s.category], s.note ?? e.note, Math.abs(s.amount)])
+    for (const p of e.people ?? []) rows.push([`${isExpense(e) ? "To" : "From"} ${p.name || "others"}`, isLoan(e) ? "Lent and borrowed" : "Shared", e.note, p.amount])
+  }
+  return rows
+}
 
 /**
- * Every entry as a spreadsheet: Date, Type, Category, Note and Amount in pesos, oldest first. Amounts are plain
- * numbers ("1250.50") so they add up; Type says which way the money went. Starts with a byte-order mark so Excel
- * reads ₱ and ñ as UTF-8, and uses CRLF line ends.
+ * Every entry as a spreadsheet, oldest first. Amounts are plain numbers ("1250.50") so they add up: all the Expense rows
+ * together are what Tally says you spent, before refunds. Starts with a byte-order mark so Excel reads ₱ and ñ as UTF-8.
  */
 export function toCsv(entries: Entry[]) {
   const rows = [...entries]
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
-    .map((e) => [e.date, typeOf(e), CATEGORIES[e.category], e.note, `${Math.floor(e.amount / 100)}.${pad(e.amount % 100)}`].map(csvField).join(","))
-  return "\uFEFF" + ["Date,Type,Category,Note,Amount", ...rows].join("\r\n") + "\r\n"
-}
-
-export const toBackup = (data: Data, now = new Date()) => JSON.stringify({ app: "tally", version: 1, exportedAt: now.toISOString(), ...data }, null, 2)
-
-function isEntry(x: unknown): x is Entry {
-  if (!x || typeof x !== "object") return false
-  const e = x as Record<string, unknown>
-  return (
-    typeof e.id === "string" &&
-    e.id.length > 0 &&
-    typeof e.date === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(e.date) &&
-    Number.isInteger(e.amount) &&
-    (e.amount as number) > 0 &&
-    typeof e.income === "boolean" &&
-    typeof e.note === "string" &&
-    typeof e.category === "string" &&
-    Object.hasOwn(CATEGORIES, e.category) &&
-    typeof e.createdAt === "number"
-  )
-}
-
-const isGoal = (x: unknown): x is Goal => !!x && typeof x === "object" && typeof (x as Goal).name === "string" && Number.isInteger((x as Goal).amount) && (x as Goal).amount > 0
-
-const isVote = (x: unknown): x is TipVote => {
-  if (!x || typeof x !== "object") return false
-  const v = x as Record<string, unknown>
-  return (
-    typeof v.id === "string" &&
-    typeof v.kind === "string" &&
-    (v.vote === 1 || v.vote === -1) &&
-    typeof v.at === "number" &&
-    !!v.features &&
-    typeof v.features === "object" &&
-    Object.values(v.features).every((n) => typeof n === "number")
-  )
-}
-
-/** Restores a backup into what's on the phone: entries merge by id (the phone's copy wins), nothing duplicates. */
-export function mergeBackup(current: Data, file: unknown): { data: Data; added: number; skipped: number } {
-  const incoming = file && typeof file === "object" ? (file as Record<string, unknown>) : null
-  if (!incoming || !Array.isArray(incoming.entries)) throw new Error("That file isn't a Tally backup.")
-  const ids = new Set(current.entries.map((e) => e.id))
-  const added: Entry[] = []
-  let skipped = 0
-  for (const x of incoming.entries) {
-    if (!isEntry(x)) {
-      skipped++
-      continue
-    }
-    if (ids.has(x.id)) continue
-    ids.add(x.id)
-    const { id, date, amount, income, note, category, createdAt, updatedAt } = x
-    added.push({ id, date, amount, income, note, category, createdAt, ...(typeof updatedAt === "number" ? { updatedAt } : {}) })
-  }
-  const b = incoming.budget
-  const budget = current.budget || (typeof b === "number" && Number.isInteger(b) && b > 0 ? b : 0)
-  const goal = current.goal ?? (isGoal(incoming.goal) ? { name: incoming.goal.name, amount: incoming.goal.amount } : undefined)
-  const votes = current.votes?.length ? current.votes : Array.isArray(incoming.votes) ? incoming.votes.filter(isVote) : []
-  // Bill answers merge by item, and the phone's answer wins, like entries.
-  const bills: Record<string, BillDecision> = {}
-  const theirs = incoming.bills && typeof incoming.bills === "object" ? (incoming.bills as Record<string, unknown>) : {}
-  for (const [item, d] of Object.entries(theirs)) if (d === "bill" || d === "not") bills[item] = d
-  Object.assign(bills, current.bills)
-  return {
-    data: { entries: [...current.entries, ...added], budget, ...(goal ? { goal } : {}), ...(votes.length ? { votes } : {}), ...(Object.keys(bills).length ? { bills } : {}) },
-    added: added.length,
-    skipped,
-  }
+    .flatMap((e) => rowsOf(e).map(([type, category, note, amount]) => [e.date, type, category, note, pesos(amount), pesos(e.amount), e.id].map(csvField).join(",")))
+  return "\uFEFF" + ["Date,Type,Category,Note,Amount,Full amount,Entry", ...rows].join("\r\n") + "\r\n"
 }

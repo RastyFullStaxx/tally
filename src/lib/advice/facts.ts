@@ -1,0 +1,189 @@
+// What the advisor knows, worked out once per look at Insights. Every figure here comes from the notebook, and the ones
+// that need more history than there is are null, so a rule can't speak from numbers it doesn't have.
+import { between, bookOf, monthBook, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
+import { billsOf, dueThisMonth, type Bill } from "../bills.ts"
+import { budgetPlan, type BudgetPlan } from "../budget.ts"
+import { cashNow, savingsNow, type Balance } from "../cash.ts"
+import { completeness, forecastMonth, type Completeness, type Forecast } from "../forecast.ts"
+import { dayOf, daysBetween, monthOf, shiftDay, shiftMonth } from "../dates.ts"
+import { EXPENSES, type Data, type ExpenseId } from "../model.ts"
+import { peopleOf, type Person } from "../people.ts"
+
+export const median = (xs: readonly number[]) => {
+  const s = [...xs].sort((a, b) => a - b)
+  const mid = s.length >> 1
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
+}
+
+/** Your usual month: middles over the last full months, never averages, so one wild month doesn't set the standard. */
+export type Usual = { months: number; spent: number; income: number; lean: number; essentials: number }
+
+export type Pay = {
+  last: Money
+  sinceDays: number
+  gap: number | null // usual days between payments, from 3 payments on
+  usual: number | null // the middle-sized payment of the last half year, from 3 payments on
+  expected: number // still to come this month from sources that come back
+  salary: { item: string; thisYear: number; months: number } | null // a source called salary, for 13th month pay
+}
+
+export type Window = { days: number; income: number; spent: number; saved: number }
+
+export type Facts = {
+  data: Data
+  today: string
+  month: string
+  book: Book
+  now: MonthBook
+  plan: BudgetPlan | null
+  bills: Bill[]
+  due: ReturnType<typeof dueThisMonth>
+  dueTotal: number
+  daysAfter: number // days left in the month after today
+  forecast: Forecast
+  complete: Completeness
+  cash: Balance
+  savings: Balance
+  people: Person[]
+  usual: Usual | null
+  basics: number | null // what a day of essentials costs, bills apart
+  window: Window | null // the last 90 days, once there are 28
+  pay: Pay | null
+}
+
+/** Full months before this one, newest first: tracking had begun by the 5th, and something was spent. */
+export function fullMonths(book: Book, month: string, most = 6): MonthBook[] {
+  const months: MonthBook[] = []
+  for (let i = 1; i <= most; i++) {
+    const key = shiftMonth(month, -i)
+    if (!book.first || book.first > `${key}-05`) break
+    const m = book.months.get(key)
+    if (m && m.spent > 0) months.push(m)
+  }
+  return months
+}
+
+const BASIC: readonly ExpenseId[] = ["groceries", "transport", "health"]
+
+/** Essentials without bills over a stretch of days: groceries, transport, health, and food up to a usual day's. */
+function basicsIn(spends: readonly Spend[], days: number): number {
+  const food = new Map<string, number>()
+  let other = 0
+  for (const s of spends) {
+    if (s.category === "food") food.set(s.date, (food.get(s.date) ?? 0) + s.amount)
+    else if (BASIC.includes(s.category)) other += s.amount
+  }
+  const meals = [...food.values()]
+  // A birthday dinner isn't a need, and neither is it a reason to call every lunch a treat.
+  const usual = meals.length ? median(meals) : 0
+  return (other + meals.reduce((n, x) => n + Math.min(x, usual), 0)) / days
+}
+
+function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
+  const incomes = between(book.incomes, "0000-01-01", today)
+  const last = incomes.at(-1)
+  if (!last) return null
+  const recent = between(incomes, shiftDay(today, -180), today)
+  const days = [...new Set(recent.map((m) => m.date))]
+  const gaps = days.slice(1).map((d, i) => daysBetween(days[i], d))
+  // A source comes back when it showed up in at least 2 of the last 3 full months.
+  const lately = full.slice(0, 3)
+  const month = monthBook(book, monthOf(today))
+  let expected = 0
+  for (const item of new Set(lately.flatMap((m) => m.incomes.map((i) => i.item)))) {
+    const each = lately.map((m) => total(m.incomes.filter((i) => i.item === item))).filter((n) => n > 0)
+    if (lately.length >= 2 && each.length >= 2) expected += Math.max(0, median(each) - total(month.incomes.filter((i) => i.item === item)))
+  }
+  const year = between(incomes, `${today.slice(0, 4)}-01-01`, today).filter((m) => /\b(salary|sweldo|payroll|sahod)\b/i.test(m.note) && !/13th/i.test(m.note))
+  const salary = year.length ? { item: year.at(-1)!.item, thisYear: total(year), months: new Set(year.map((m) => monthOf(m.date))).size } : null
+  return {
+    last,
+    sinceDays: daysBetween(last.date, today),
+    gap: gaps.length >= 2 ? median(gaps) : null,
+    usual: recent.length >= 3 ? median(recent.map((m) => m.amount)) : null,
+    expected: Math.round(expected),
+    salary,
+  }
+}
+
+export function factsOf(data: Data, today: string): Facts {
+  const book = bookOf(data.entries)
+  const month = monthOf(today)
+  const now = monthBook(book, month)
+  const bills = billsOf(data, today)
+  const due = dueThisMonth(bills, today)
+  const dueTotal = total(due)
+  const full = fullMonths(book, month)
+  const first = book.first ?? today
+
+  const from = [first, shiftDay(today, -89)].sort()[1]
+  const days = daysBetween(from, today) + 1
+  const window: Window | null =
+    book.first && days >= 28 ? { days, income: total(between(book.incomes, from, today)), spent: total(between(book.spends, from, today)), saved: total(between(book.savings, from, today)) } : null
+
+  const start = [first, shiftDay(today, -28)].sort()[1]
+  const lately = daysBetween(start, today)
+  const basics = lately >= 7 ? Math.round(basicsIn(between(book.spends, start, shiftDay(today, -1)), lately)) : null
+
+  const usual: Usual | null =
+    full.length >= 2
+      ? {
+          months: full.length,
+          spent: median(full.map((m) => m.spent)),
+          income: median(full.map((m) => m.income)),
+          lean: Math.min(...full.map((m) => m.income)),
+          essentials: median(full.map((m) => m.byCategory.bills + basicsIn(m.spends, 1))),
+        }
+      : null
+
+  return {
+    data,
+    today,
+    month,
+    book,
+    now,
+    plan: budgetPlan(data, month, today, dueTotal),
+    bills,
+    due,
+    dueTotal,
+    daysAfter: now.days - dayOf(today),
+    forecast: forecastMonth(data, today, bills),
+    complete: completeness(data, today),
+    cash: cashNow(data, today),
+    savings: savingsNow(data, today),
+    people: peopleOf(data.entries).filter((p) => p.balance !== 0),
+    usual,
+    basics,
+    window,
+    pay: payFacts(book, today, full),
+  }
+}
+
+export type Compared = { category: ExpenseId; spent: number; usual: number }
+
+/** Each category against its usual amount by this day of the month. Empty before there are 2 full months to compare with. */
+export function againstUsual({ book, month, now, today }: Facts): Compared[] {
+  const full = fullMonths(book, month, 3)
+  if (full.length < 2) return []
+  const day = dayOf(today)
+  const byThen = full.map((m) => between(m.spends, `${m.key}-01`, `${m.key}-${String(Math.min(day, m.days)).padStart(2, "0")}`))
+  return EXPENSES.map((category) => ({
+    category,
+    spent: now.byCategory[category],
+    usual: median(byThen.map((spends) => total(spends.filter((s) => s.category === category)))),
+  }))
+}
+
+export type ItemTotal = { item: string; count: number; total: number }
+
+/** What the spending was on, biggest total first. */
+export function topItems(spends: readonly Spend[], most = 3): ItemTotal[] {
+  const items = new Map<string, ItemTotal>()
+  for (const s of spends) {
+    const seen = items.get(s.item) ?? { item: s.item, count: 0, total: 0 }
+    seen.count++
+    seen.total += s.amount
+    items.set(s.item, seen)
+  }
+  return [...items.values()].sort((a, b) => b.total - a.total).slice(0, most)
+}

@@ -1,52 +1,65 @@
 # Architecture
 
-Tally is a static, offline web app: React on the phone, data in `localStorage`, no server (ADR 0001). The code
-is in layers, and each layer only imports from the ones below it.
+Tally is a static, offline web app: React on the phone, two copies of the data in the phone's own storage, no server. The
+code is in layers, and each one only imports from the ones below it.
 
 ```
 src/
-  App.tsx          composes the app: wires hooks to screens and sheets; no business rules
-  screens/         one per tab: Today, Insights (Insights loads on demand, see insights-chunk.ts)
-  sheets/          bottom sheets: edit entry, search, calendar, budget/goal/help, account
-  components/      shared pieces: menu, tab bar, notice bar, category chips, icons, ui/ (shadcn)
-  hooks/           React state with one job each: useLedger, useNotice, useImport, useToday
-  lib/             pure TypeScript, no React and no DOM (except store.ts), tested under plain Node
+  app/         puts it together: App, what buttons do (actions), updates, code loaded later (chunks)
+  screens/     one per tab: Today (with EntryLine), Budget, Insights
+  sheets/      everything that slides up, one at a time, in SheetHost
+  components/  shared parts; ui/ is the kit: Button, Card, Field, Choice, Bar
+  store/       the only code that touches storage: the notebook, its second copy, this phone's choices, files
+  sync/        signing in and syncing, built and switched off (ADR 0008)
+  lib/         plain TypeScript: no React, no DOM, no clock. Tested under Node
+```
+
+## How a line becomes a figure
+
+```
+"dinner 1200 split 3"
+   parse.ts      reads it: ₱1,200, Food, ₱800 of it other people's
+   ledger.ts     adds the entry, stamped with the time
+   notebook.ts   shows it at once, then writes both copies
+   book.ts       your ₱400, in Food, on that day        ← every total starts here
+   budget.ts, forecast.ts, bills.ts, advice/            ← what's left, what's likely, what to do
 ```
 
 ## `lib/`, the core
 
 | Module | Owns |
 | --- | --- |
-| `model.ts` | The stored shape (`Data`, `Entry`, `Goal`, `TipVote`, `BillDecision`), categories, `isExpense` / `isIncome` / `isSaving` |
-| `parse.ts` | Reading a typed line (`parseLine`, `parseAmount`, keywords) |
-| `dates.ts` | Local `YYYY-MM-DD` dates (`localDate`, `shiftDay`, `shiftMonth`, …). Never `toISOString()` |
-| `format.ts` | Pesos and words as shown (`formatPeso`, `capitalize`) |
-| `ledger.ts` | Working with entries: month totals, search, add/replace, delete and undo, bill answers |
-| `backup.ts` | JSON backup and restore (`mergeBackup`), CSV export |
-| `classifier.ts` | The on-phone category model (ADR 0002) |
-| `insights.ts` | Numbers about your money: patterns, bills, forecast, safe-to-spend, savings, income |
-| `advice.ts` | Tips written from those numbers; loads with Insights, not at launch |
-| `store.ts` | The only module that touches `localStorage` and the share sheet |
-| `sync.ts`, `flags.ts` | The switched-off accounts seam (ADR 0003) |
-
-Dependencies point down: `advice → insights → ledger → parse/dates/format → model`. Nothing in `lib/` imports
-React or a component.
+| `model.ts` | The stored shape, the categories, and what counts as spending, income or neither |
+| `parse.ts`, `people-line.ts`, `when.ts` | Reading a typed line: amounts, splits, people, dates, balances |
+| `words.ts`, `classifier.ts` | The words Tally knows, and learning yours (ADR 0002) |
+| `items.ts` | What an entry is about: "grab home" is Grab |
+| `book.ts` | One pass over the entries that every total reads |
+| `budget.ts`, `people.ts`, `cash.ts` | Budgets and carry-over; who owes whom; money in hand (ADR 0005) |
+| `bills.ts`, `forecast.ts` | Bills found by their dates; the month's likely total and its range (ADR 0006) |
+| `advice/` | Facts, the rules that read them, "Can I afford it?" |
+| `search.ts` | Words, amounts, dates and typos over an index |
+| `ledger.ts`, `merge.ts`, `backup.ts` | Changes, merging two copies, files in and out (ADR 0004) |
 
 ## Rules that keep it easy to change
 
-- **Business rules live in `lib/` as pure functions** that take data and return data. Components call them;
-  they never reimplement them. That's what lets `npm test` cover the app's behaviour without a browser.
-- **State changes go through `commit(next)`** (`useLedger`), which saves to the phone. New operations are pure
-  functions in `ledger.ts` (`upsertEntry`, `removeEntry`, `withBill`) that return the next `Data`.
-- **Notices carry data, not callbacks** (`useNotice`), so a button acts on the entries as they are when tapped.
-- **The stored format only grows by optional fields**, so older builds keep working. Any change to it is an
-  owner decision (see `docs/roadmap.md`).
-- **Heavy screens load on demand.** Insights, its charts and the tip text are a separate chunk, precached for
-  offline and fetched when the phone is idle.
+- **Money rules live in `lib/`** as functions from data to data. Screens call them and never work a sum out themselves.
+- **Totals come from the Book**, never from `entry.amount`: that's the money that moved, not what was yours.
+- **Changes go through `change(d => next)`**, with a function from `ledger.ts` or `budget.ts` that stamps them. An unstamped change can be
+  undone by a merge.
+- **The stored shape only grows by optional fields.** `readData` in `merge.ts` rebuilds whatever comes from outside, so a new field is added
+  there too, or it's dropped on the next launch.
+- **Dates are the phone's local day**, through `dates.ts`. Never `toISOString()`.
+- **A new rule for the advisor** goes in `advice/rules.ts` with the facts it needs, in its place in the order. The tests hold its length.
 
-## Adding a feature
+## Checks
 
-1. Put the logic in the right `lib/` module, with tests in `tests/`.
-2. If it changes data, add a pure `Data → Data` function to `ledger.ts` and call it through `commit`.
-3. Put the UI in the screen or sheet it belongs to; give it its own component when it grows past a screenful.
-4. Check: `npm test`, `npm run lint`, `npm run format:check`, `npm run build`, then `npm run e2e`.
+| Command | Checks |
+| --- | --- |
+| `npm test` | Everything in `lib/` and `sync/`, the design floors |
+| `npm run build && npm run sizes` | Types, and what a first visit downloads |
+| `npm run e2e` | The main flows in a browser, with real storage |
+| `npm run eval:classifier`, `eval:forecast`, `eval:bills` | How good the guesses are, on made-up people |
+| `npm run bench` | Search at 40,000 entries |
+
+`node scripts/sample-notebook.ts > sample.json` makes twelve weeks of a made-up life to try things on. Real notebooks never go in this
+repository.

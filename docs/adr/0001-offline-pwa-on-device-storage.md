@@ -1,6 +1,6 @@
 # ADR 0001: An offline Home Screen web app that keeps all data on the phone
 
-Status: accepted (2026-10-05)
+Status: accepted (2026-10-05). Storage changed by ADR 0004; the tips by ADR 0006.
 
 ## Context
 

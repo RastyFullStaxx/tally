@@ -2,24 +2,21 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="An offline budget notebook." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="description" content="A money notebook that works offline and stays on your phone." />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Tally" />
     <meta name="theme-color" content="#0b1426" />
     <script>
-      // The saved theme before the first paint, so a light phone never flashes navy (src/lib/theme.ts switches it
-      // later). iPhone reads the status-bar style once, at launch: on paper it needs dark text.
+      // The saved theme before the first paint, so a phone on Paper never flashes navy (src/lib/theme.ts switches it later).
       try {
         if (localStorage.getItem("tally:theme") === "light") {
           document.documentElement.classList.replace("dark", "light")
-          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f6f3ec")
-          document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').setAttribute("content", "default")
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f5f1e8")
         }
       } catch {}
     </script>
-    <meta name="apple-mobile-web-app-title" content="Tally" />
     <title>Tally</title>
   </head>
   <body>

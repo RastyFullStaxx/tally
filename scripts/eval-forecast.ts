@@ -1,13 +1,24 @@
-// How close is the month-end forecast? `npm run eval:forecast` replays seeded, synthetic months and asks
-// `forecastMonth` for the month's total on every day, using only what was logged up to that day, then compares
-// it with what the month really came to. Each persona spends more on weekends, a little more right after
-// payday (the 15th and the last day), makes the odd big purchase, pays monthly bills, and has some months
-// that run hotter or cooler than others. Synthetic on purpose: no real spending data is needed.
-import { forecastMonth } from "../src/lib/insights.ts"
-import { type CategoryId, type Entry } from "../src/lib/model.ts"
-import { daysIn, monthOf, shiftDay, shiftMonth, toDate } from "../src/lib/dates.ts"
+// How close is the month-end forecast, and how honest is its range? `npm run eval:forecast` makes up seeded months for
+// five kinds of people, asks for the forecast on every day using only what was logged by then, and compares it with what
+// the month really came to. Everyone spends more on weekends and right after payday (the 15th and the last day), makes
+// the odd big purchase, pays monthly bills, and has months that run hotter or cooler than others. Synthetic on purpose:
+// no real spending data is needed. Exits 1 when a range stops holding about 8 times in 10 for someone who logs most days.
+import { billsOf } from "../src/lib/bills.ts"
+import { bookOf, monthBook } from "../src/lib/book.ts"
+import { dayInMonth, dayOf, daysIn, monthOf, shiftDay, shiftMonth, weekday } from "../src/lib/dates.ts"
+import { forecastMonth } from "../src/lib/forecast.ts"
+import type { Entry, ExpenseId } from "../src/lib/model.ts"
 
-type Persona = { name: string; weekday: number; saturday: number; sunday: number; bills: [string, number, number][]; jump?: { from: number; by: number }; weekly?: [string, number]; gaps?: boolean }
+type Persona = {
+  name: string
+  weekday: number
+  saturday: number
+  sunday: number
+  bills: [note: string, day: number, pesos: number][]
+  jump?: { from: number; by: number }
+  weekly?: [note: string, pesos: number]
+  gaps?: boolean
+}
 
 const PERSONAS: Persona[] = [
   {
@@ -70,7 +81,7 @@ const PERSONAS: Persona[] = [
     gaps: true,
   },
 ]
-const EVERYDAY: [string, CategoryId][] = [
+const EVERYDAY: [string, ExpenseId][] = [
   ["lunch", "food"],
   ["grab", "transport"],
   ["puregold", "groceries"],
@@ -78,14 +89,15 @@ const EVERYDAY: [string, CategoryId][] = [
   ["jeep", "transport"],
   ["movie", "leisure"],
 ]
-const BIG: [string, CategoryId][] = [
+const BIG: [string, ExpenseId][] = [
   ["shopee haul", "shopping"],
   ["new shoes", "shopping"],
   ["birthday dinner", "leisure"],
   ["dentist", "health"],
 ]
-const START = "2026-03-01"
-const MONTHS = 8 // March to October; the first two only build history
+const START = "2026-03"
+const MONTHS = 10 // the first two only build history
+const SEEDS = [1, 2, 3, 4, 5, 6]
 
 function random(seed: number) {
   return () => {
@@ -96,34 +108,33 @@ function random(seed: number) {
   }
 }
 
-export function notebook(p: Persona, seed: number): Entry[] {
+function notebook(p: Persona, seed: number): Entry[] {
   const next = random(seed)
   const noise = () => Math.exp((next() + next() + next() - 1.5) * 0.6) // roughly log-normal, middle at 1
   const entries: Entry[] = []
-  const add = (date: string, pesos: number, note: string, category: CategoryId) =>
-    entries.push({ id: `${p.name}-${entries.length}`, date, amount: Math.max(1, Math.round(pesos)) * 100, income: false, note, category, createdAt: toDate(date).getTime() + entries.length })
-  const end = shiftMonth(monthOf(START), MONTHS)
+  const add = (date: string, pesos: number, note: string, category: ExpenseId) =>
+    entries.push({ id: `${p.name}-${entries.length}`, date, amount: Math.max(1, Math.round(pesos)) * 100, income: false, note, category, createdAt: entries.length })
+  const end = shiftMonth(START, MONTHS)
   let level = 1
   let month = -1
   let skipUntil = ""
-  for (let date = START; monthOf(date) < end; date = shiftDay(date, 1)) {
-    const d = Number(date.slice(8, 10))
+  for (let date = `${START}-01`; monthOf(date) < end; date = shiftDay(date, 1)) {
+    const d = dayOf(date)
     if (d === 1) {
       month++
-      level = (0.85 + next() * 0.3) * (p.jump && month >= p.jump.from ? p.jump.by : 1) // some months run hotter than others
+      level = (0.85 + next() * 0.3) * (p.jump && month >= p.jump.from ? p.jump.by : 1)
     }
-    const weekday = toDate(date).getDay()
     const last = daysIn(monthOf(date))
     if (p.gaps && date >= skipUntil && next() < 0.03) skipUntil = shiftDay(date, 7)
     if (p.gaps && (date < skipUntil || next() < 0.2)) continue
-    const afterPayday = [15, 16, 17].includes(d) || d === 1 || d === 2 || d === last
-    const base = (weekday === 6 ? p.saturday : weekday === 0 ? p.sunday : p.weekday) * level * (afterPayday ? 1.4 : 1) * noise()
+    const payday = [15, 16, 17, 1, 2, last].includes(d)
+    const base = [p.sunday, p.weekday, p.weekday, p.weekday, p.weekday, p.weekday, p.saturday][weekday(date)] * level * (payday ? 1.4 : 1) * noise()
     const parts = 2 + Math.floor(next() * 3)
     for (let k = 0; k < parts; k++) {
       const [note, category] = EVERYDAY[Math.floor(next() * EVERYDAY.length)]
       add(date, base / parts, note, category)
     }
-    if (p.weekly && weekday === 6) add(date, p.weekly[1] * level * (0.8 + next() * 0.4), p.weekly[0], "groceries")
+    if (p.weekly && weekday(date) === 6) add(date, p.weekly[1] * level * (0.8 + next() * 0.4), p.weekly[0], "groceries")
     if (next() < 0.03) {
       const [note, category] = BIG[Math.floor(next() * BIG.length)]
       add(date, 1500 + next() * 4500, note, category)
@@ -133,66 +144,66 @@ export function notebook(p: Persona, seed: number): Entry[] {
   return entries
 }
 
-export type Forecaster = (entries: Entry[], month: string, today: string) => number
+/** One forecast against the real total, as parts of that total. */
+type Score = { day: number; miss: number; held: boolean; width: number; pinball: number; shown: boolean }
 
-const BUCKETS = [
-  ["1st–6th", 1, 6],
-  ["7th–13th", 7, 13],
-  ["14th–20th", 14, 20],
-  ["21st on", 21, 31],
-] as const
+/** What a guess at one quantile costs: a low bound that is too high hurts nine times more than one that is too low. */
+const pinball = (actual: number, guess: number, q: number) => (actual < guess ? (1 - q) * (guess - actual) : q * (actual - guess))
 
-/**
- * The average miss (|forecast − actual| ÷ actual) for each stretch of the month and the overall bias, plus the
- * same for the month a habit changes, where a forecast that leans on history would lag.
- */
-export function backtest(forecast: Forecaster, seeds = [1, 2, 3, 4, 5]) {
-  const change: number[] = []
-  let changeBias = 0
-  const misses = BUCKETS.map(() => [] as number[])
-  let bias = 0
-  let n = 0
-  for (const p of PERSONAS) {
-    for (const seed of seeds) {
-      const all = notebook(p, seed * 104729 + p.name.length)
-      for (let m = 2; m < MONTHS; m++) {
-        const month = shiftMonth(monthOf(START), m)
-        const actual = all.filter((e) => e.date.startsWith(month)).reduce((s, e) => s + e.amount, 0)
-        for (let d = 1; d < daysIn(month); d++) {
-          const today = `${month}-${String(d).padStart(2, "0")}`
-          const known = all.filter((e) => e.date <= today)
-          const guess = forecast(known, month, today)
-          const miss = (guess - actual) / actual
-          misses[BUCKETS.findIndex(([, from, to]) => d >= from && d <= to)].push(Math.abs(miss))
-          if (d >= 7) {
-            bias += miss
-            n++
-          }
-          if (p.jump && m === p.jump.from && d >= 7) {
-            change.push(Math.abs(miss))
-            changeBias += miss
-          }
-        }
+function scores(p: Persona): Score[] {
+  const out: Score[] = []
+  for (const seed of SEEDS) {
+    const all = notebook(p, seed * 104729 + p.name.length)
+    const book = bookOf(all)
+    for (let m = 2; m < MONTHS; m++) {
+      const month = shiftMonth(START, m)
+      const actual = monthBook(book, month).spent
+      for (let day = 1; day < daysIn(month); day++) {
+        const today = dayInMonth(month, day)
+        const data = { entries: all.filter((e) => e.date <= today), budget: 0 }
+        const f = forecastMonth(data, today, billsOf(data, today))
+        const loss = (pinball(actual, f.low, 0.1) + pinball(actual, f.total, 0.5) + pinball(actual, f.high, 0.9)) / 3
+        out.push({ day, miss: (f.total - actual) / actual, held: actual >= f.low && actual <= f.high, width: (f.high - f.low) / actual, pinball: loss / actual, shown: f.trust === "range" })
       }
     }
   }
-  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
-  const fromSeventh = misses.slice(1).flat()
-  return { byStretch: BUCKETS.map(([label], i) => [label, mean(misses[i])] as const), fromSeventh: mean(fromSeventh), bias: bias / n, change: mean(change), changeBias: changeBias / change.length }
+  return out
 }
 
-export const current: Forecaster = (entries, month, today) => forecastMonth(entries, month, today).total
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+const pct = (x: number) => (Number.isFinite(x) ? `${(x * 100).toFixed(1)}%` : "-").padStart(8)
+const missed = (list: Score[]) => pct(mean(list.map((s) => Math.abs(s.miss))))
 
-const pct = (x: number) => `${(x * 100).toFixed(1)}%`
-
-export function report(forecasters: Record<string, Forecaster>) {
-  for (const [name, f] of Object.entries(forecasters)) {
-    const r = backtest(f)
-    const signed = (x: number) => `${x >= 0 ? "+" : ""}${pct(x)}`
-    console.log(
-      `${name.padEnd(15)} from the 7th: off by ${pct(r.fromSeventh)} (bias ${signed(r.bias)}) · ${r.byStretch.map(([l, v]) => `${l} ${pct(v)}`).join(", ")} · month a habit changes ${pct(r.change)} (bias ${signed(r.changeBias)})`
-    )
-  }
+function row(name: string, list: Score[]): string {
+  const later = list.filter((s) => s.day >= 7)
+  const stretch = (from: number, to: number) => missed(list.filter((s) => s.day >= from && s.day <= to))
+  const held = (of: Score[]) => pct(mean(of.map((s) => +s.held)))
+  return [
+    name.padEnd(12),
+    missed(later),
+    pct(mean(later.map((s) => s.miss))),
+    stretch(1, 6),
+    stretch(7, 13),
+    stretch(14, 20),
+    stretch(21, 31),
+    held(list),
+    held(list.filter((s) => s.shown)),
+    pct(mean(list.map((s) => +s.shown))),
+    pct(mean(list.map((s) => s.width))),
+    pct(mean(list.map((s) => s.pinball))),
+  ].join(" ")
 }
 
-if (process.argv[1]?.endsWith("eval-forecast.ts")) report({ current })
+const HEADS = ["7th on", "bias", "1-6", "7-13", "14-20", "21 on", "held", "of shown", "shown", "width", "pinball"]
+console.log(`${"".padEnd(12)} ${HEADS.map((h) => h.padStart(8)).join(" ")}`)
+const everyone: Score[] = []
+for (const p of PERSONAS) {
+  const list = scores(p)
+  everyone.push(...list)
+  const held = mean(list.map((s) => +s.held))
+  const honest = p.gaps || (held >= 0.75 && held <= 0.92)
+  if (!honest) process.exitCode = 1
+  console.log(row(p.name, list) + (honest ? "" : "   THE RANGE ISN'T HONEST"))
+}
+console.log(row("everyone", everyone))
+console.log("\nThe miss is |forecast - actual| / actual by day of the month. Held: how often the actual was inside the 80% range.")

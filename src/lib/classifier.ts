@@ -1,138 +1,165 @@
-// Tally's category guesser: a small Naive Bayes classifier, a probabilistic machine-learning model,
-// trained on your own saved entries. Each save or edit leaves the final category on the entry and the model
-// is rebuilt from them, so its guesses follow your habits the longer the app is used.
+// Tally's category guesser. Two things say what a word means: the word list (words.ts) and your own entries. Each word of
+// a note weighs both, the list as if it were a few entries of yours, and the words then vote. The model is rebuilt from the
+// entries whenever they change and never stored, so a correction counts from the next line on.
 // Pure: no DOM, no storage, no network.
-import { isExpense, isSaving, type CategoryId, type Entry } from "./model.ts"
-import { KEYWORDS, keywordCategory, wordsOf } from "./parse.ts"
+import { EXPENSES, isExpense, isLoan, isRefund, isSaving, type CategoryId, type Entry, type ExpenseId } from "./model.ts"
+import { KNOWN, MARKETS, MERCHANTS, SPELLINGS, canonical, squash, wordsOf } from "./words.ts"
 
 const DAY = 86_400_000
-const HALF_LIFE_DAYS = 90 // a correction made last week outweighs a habit from last year
-const SEED_WEIGHT = 0.3 // the built-in keywords count as a little prior knowledge; your entries soon outweigh them
-const MIN_CONFIDENCE = 0.4
-const MIN_SIMILARITY = 0.4 // how alike two notes' letters must be before one lends its category to the other
-const NEIGHBOURS = 3
-const EXPENSE_CATEGORIES = 8 // food … other: the categories an expense can be filed under
+const HALF_LIFE_DAYS = 90 // among your own entries, last week's habit outweighs last year's
+/** The list's word is worth this many entries: two odd ones don't move Starbucks out of Food, three do. */
+const LIST_WORTH = 2.5
+/** What every category starts with for any word, so a single entry is a hint and not a certainty. */
+const DOUBT = 0.5
+/** A place says less than a thing: "7-eleven load" is a load. Once you've moved the place yourself, it says more. */
+const PLACE = 0.7
+/** Words after "to", "for", "with" or "sa" are details, and so is where a ride went: "grab to dentist", "trike palengke". */
+const DETAIL = 0.5
+/** A word that is only spelled like one Tally knows counts half. */
+const SPELLED_LIKE = 0.5
+/** The last word names the thing: "movie snacks" are snacks, "gym shoes" are shoes. Only enough to settle a tie. */
+const LATER = 0.05
+/** "grab" already explains why "grab to office" is Transport, so "office" learns this much from it. */
+const EXPLAINED = 0.1
+/** Under ₱100, water is a bottle; above it, a bill. */
+const BOTTLE = 100_00
+
+const LEADS = new Set("to for from with w sa kay ni kina para pang papunta at in on via ng of".split(" "))
+// Words that say nothing about the category, forms of address among them: "aling" and "kuya" come before any name.
+const EMPTY = new Set("the a an my ko ang mga si na and pa lang po muna i aling mang ate kuya tita tito manang manong".split(" "))
+const REFUND = new Set("refund refunded cashback".split(" "))
+
+/** What your entries say about one word: how many had it, and how they split between categories, recent ones counting more. */
+type Evidence = { entries: number; split: number[] }
 
 export type CategoryModel = {
   exact: Map<string, { category: CategoryId; at: number }> // the category last given to each exact note
-  docs: Map<CategoryId, number> // weighted number of entries per category
-  tokens: Map<CategoryId, Map<string, number>> // weighted feature counts per category
-  totals: Map<CategoryId, number> // weighted feature total per category
-  vocabulary: Set<string>
-  notes: { grams: Grams; category: CategoryId }[] // each distinct expense note's letters, with its latest category
+  words: Map<string, Evidence> // also whole notes run together, so "titamel" finds "tita mel store"
 }
 
-export type Prediction = { category: CategoryId; confidence: number; source: "repeat" | "learned" | "similar" | "keyword" | "default" }
+export type Prediction = { category: CategoryId; confidence: number; source: "repeat" | "learned" | "known" | "similar" | "default" }
 
-type Grams = { counts: Map<string, number>; norm: number }
+type Word = { key: string; weight: number }
 
-/** A note's letters as three-letter pieces of each word ("^jo", "jol", … "ee$"), so a typo still shares most of them. */
-export function grams(note: string): Grams {
-  const counts = new Map<string, number>()
-  for (const w of wordsOf(note)) {
-    const padded = `^${w}$`
-    for (let i = 0; i + 3 <= padded.length; i++) counts.set(padded.slice(i, i + 3), (counts.get(padded.slice(i, i + 3)) ?? 0) + 1)
+/** The words of a note that can say what it was, known phrases kept whole: "bottled water" is one, and never "water". */
+function meaningful(words: string[]): Word[] {
+  const out: Word[] = []
+  let detail = false
+  for (let i = 0; i < words.length;) {
+    let n = Math.min(3, words.length - i)
+    let key = canonical(words.slice(i, i + n).join(" "))
+    while (n > 1 && !KNOWN.has(key)) key = canonical(words.slice(i, i + --n).join(" "))
+    i += n
+    const known = KNOWN.get(key)
+    if (!known && LEADS.has(key)) detail = out.length > 0
+    if (!known && (LEADS.has(key) || EMPTY.has(key) || /^\d+(x|pc|pcs|kg|g|ml|l)?$/.test(key))) continue
+    const destination = out.length > 0 && known !== "food" && KNOWN.get(out[0].key) === "transport"
+    out.push({ key, weight: detail || destination ? DETAIL : 1 })
   }
-  return { counts, norm: Math.sqrt([...counts.values()].reduce((n, c) => n + c * c, 0)) }
+  return out
 }
 
-/** How alike two notes' letters are, from 0 (nothing shared) to 1 (the same pieces). */
-export function similarity(a: Grams, b: Grams) {
-  if (!a.norm || !b.norm) return 0
-  let dot = 0
-  for (const [g, c] of a.counts) dot += c * (b.counts.get(g) ?? 0)
-  return dot / (a.norm * b.norm)
-}
-
-const band = (amount: number) => (amount < 10000 ? "lt100" : amount < 30000 ? "100-299" : amount < 100000 ? "300-999" : amount < 300000 ? "1k-3k" : "3k+")
-
-/** What the model reads: the note's words, its first word (usually the strongest signal) and an amount band. */
-export function features(note: string, amount?: number): string[] {
-  const words = wordsOf(note)
-  return [...words.map((w) => `w:${w}`), ...(words[0] ? [`first:${words[0]}`] : []), ...(amount === undefined ? [] : [`amt:${band(amount)}`])]
-}
-
-const normal = (note: string) => wordsOf(note).join(" ")
-
-export function trainCategoryModel(entries: Entry[]): CategoryModel {
-  const model: CategoryModel = { exact: new Map(), docs: new Map(), tokens: new Map(), totals: new Map(), vocabulary: new Set(), notes: [] }
-  const learn = (category: CategoryId, fs: string[], weight: number) => {
-    const counts = model.tokens.get(category) ?? new Map<string, number>()
-    for (const f of fs) {
-      counts.set(f, (counts.get(f) ?? 0) + weight)
-      model.totals.set(category, (model.totals.get(category) ?? 0) + weight)
-      model.vocabulary.add(f)
-    }
-    model.tokens.set(category, counts)
-  }
-  for (const { category, words } of KEYWORDS) for (const w of words) learn(category, [`w:${w}`, `first:${w}`], SEED_WEIGHT)
-
+export function trainCategoryModel(entries: readonly Entry[]): CategoryModel {
+  const model: CategoryModel = { exact: new Map(), words: new Map() }
   const touched = (e: Entry) => e.updatedAt ?? e.createdAt
-  // Exact notes remember what they were last time, income included: log "+200 noemi payment" once, and the
-  // next "noemi payment 300" is income without the plus. Savings are left out; their words already say so.
+  const newest = entries.reduce((n, e) => Math.max(n, touched(e)), 0)
+  const learn = (key: string, category: number, weight: number, share: number) => {
+    let seen = model.words.get(key)
+    if (!seen) model.words.set(key, (seen = { entries: 0, split: EXPENSES.map(() => 0) }))
+    seen.entries += share
+    seen.split[category] += weight * share
+  }
+  // Most notes repeat, so each different one is taken apart once.
+  const read = new Map<string, { note: string; words: Word[]; whole: string }>()
   for (const e of entries) {
-    const key = normal(e.note)
-    const seen = model.exact.get(key)
-    if (key && !isSaving(e) && (!seen || seen.at <= touched(e))) model.exact.set(key, { category: e.category, at: touched(e) })
-  }
-
-  const expenses = entries.filter(isExpense)
-  const newest = expenses.reduce((m, e) => Math.max(m, touched(e)), 0)
-  const latest = new Map<string, Entry>()
-  for (const e of expenses) {
+    // Savings say so in their own words, a loan isn't spending, and a receipt in parts has no single category.
+    if (isSaving(e) || isLoan(e) || e.parts?.length) continue
+    const refund = isRefund(e)
+    const typed = refund ? `${e.note} (refund)` : e.note
+    let seen = read.get(typed)
+    if (!seen) {
+      const words = refund ? wordsOf(e.note).filter((w) => !REFUND.has(w)) : wordsOf(e.note)
+      const note = words.join(" ")
+      read.set(typed, (seen = { note, words: meaningful(words), whole: squash(note) }))
+    }
+    const { note, words, whole } = seen
+    if (!note) continue
     const at = touched(e)
-    const weight = 0.5 ** ((newest - at) / (HALF_LIFE_DAYS * DAY))
-    model.docs.set(e.category, (model.docs.get(e.category) ?? 0) + weight)
-    learn(e.category, features(e.note, e.amount), weight)
-    const key = normal(e.note)
-    const seen = latest.get(key)
-    if (key && (!seen || touched(seen) <= at)) latest.set(key, e)
+    // Income is remembered by its exact note only: log "+200 ana payment" once, and the next one needs no plus.
+    const last = model.exact.get(note)
+    if (!last || last.at <= at) model.exact.set(note, { category: e.category, at })
+    if (!isExpense(e) && !refund) continue
+
+    const category = EXPENSES.indexOf(e.category as ExpenseId)
+    const weight = Math.max(1e-6, 0.5 ** ((newest - at) / (HALF_LIFE_DAYS * DAY)))
+    const explained = words.some((w) => KNOWN.get(w.key) === e.category)
+    for (const { key } of words) learn(key, category, weight, explained && KNOWN.get(key) !== e.category ? EXPLAINED : 1)
+    if (words.length > 1) learn(whole, category, weight, 1)
   }
-  model.notes = [...latest].map(([key, e]) => ({ grams: grams(key), category: e.category }))
   return model
 }
 
-/**
- * For a note with no word the model knows, often a typo or a short form ("jolibee", "pureg"): the past notes
- * whose letters are most alike vote, each by how alike it is. Null when none is alike enough.
- */
-function similarNotes(model: CategoryModel, note: string): Prediction | null {
-  const mine = grams(note)
-  const near = model.notes
-    .map((n) => ({ category: n.category, score: similarity(mine, n.grams) }))
-    .filter((n) => n.score >= MIN_SIMILARITY)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, NEIGHBOURS)
-  if (!near.length) return null
-  const votes = new Map<CategoryId, number>()
-  for (const n of near) votes.set(n.category, (votes.get(n.category) ?? 0) + n.score)
-  const [category, top] = [...votes].reduce((a, b) => (b[1] > a[1] ? b : a))
-  return { category, confidence: top / [...votes.values()].reduce((a, b) => a + b, 0), source: "similar" }
+const listed = (key: string, amount: number) => ((key === "water" || key === "tubig") && amount < BOTTLE ? "food" : KNOWN.get(key))
+
+/** The words' vote. Each one's evidence is the list's entries plus yours; the surer it is of one category, the louder. */
+function vote(model: CategoryModel, words: Word[], amount: number): Omit<Prediction, "source"> | null {
+  const score = EXPENSES.map(() => 0)
+  words.forEach(({ key, weight }, i) => {
+    const yours = model.words.get(key)
+    const known = listed(key, amount)
+    if (!yours && !known) return
+    const n = yours?.entries ?? 0
+    // Time weighs your entries against each other, not against the list: a habit doesn't fade because you stopped a while.
+    const all = yours?.split.reduce((a, b) => a + b, 0) ?? 1
+    const odds = EXPENSES.map((c, k) => (((yours?.split[k] ?? 0) / all) * n + (known === c ? LIST_WORTH : 0) + DOUBT / EXPENSES.length) / (n + (known ? LIST_WORTH : 0) + DOUBT))
+    const top = Math.max(...odds)
+    let say = weight * (top - 1 / EXPENSES.length) * (1 + LATER * i)
+    // Rice comes with a meal as often as in a sack.
+    if (MERCHANTS.has(key) || MARKETS.has(key) || key === "rice") say *= known === EXPENSES[odds.indexOf(top)] ? PLACE : 1 / PLACE
+    odds.forEach((p, k) => (score[k] += p * say))
+  })
+  const best = Math.max(...score)
+  return best > 0 ? { category: EXPENSES[score.indexOf(best)], confidence: best / score.reduce((a, b) => a + b, 0) } : null
 }
 
-/** The repeat of an exact note first, then the learned model, then the keyword list, then the most alike past notes, then Other. */
+/** One letter added, dropped, changed or swapped with its neighbour, the first letter apart. */
+export function isSlip(a: string, b: string) {
+  if (a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false
+  let start = 0
+  while (start < a.length && a[start] === b[start]) start++
+  let end = 0
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++
+  const [x, y] = [a.slice(start, a.length - end), b.slice(start, b.length - end)]
+  return Math.max(x.length, y.length) <= 1 || (x.length === 2 && y.length === 2 && x[0] === y[1] && x[1] === y[0])
+}
+
+/**
+ * The words a typo or a short form stands for: yours first ("knto" for "kanto", "pureg" for "puregold"), then the list's.
+ * They must begin alike, so words that only share an ending ("walking", "parking") never meet.
+ */
+function alike(model: CategoryModel, typed: string): string[] {
+  if (typed.length < 4) return []
+  const yours = [...model.words.keys()].filter((w) => w.startsWith(typed) || (w.length > 4 && isSlip(typed, w)))
+  if (yours.length || typed.length < 5) return yours
+  // A phrase's own first word isn't short for it: "mountain" is not "mountain dew".
+  return [...SPELLINGS].filter(([w, name]) => (w.startsWith(typed) && !name.startsWith(`${typed} `)) || (typed.length > 5 && isSlip(typed, w))).map(([, name]) => name)
+}
+
+/** The repeat of an exact note first, then its words by your entries and the list, then words spelled nearly alike, then Other. */
 export function predictCategory(model: CategoryModel, note: string, amount: number): Prediction {
-  const repeat = model.exact.get(normal(note))
+  const typed = wordsOf(note)
+  const repeat = model.exact.get(typed.join(" "))
   if (repeat) return { category: repeat.category, confidence: 1, source: "repeat" }
 
-  const fs = features(note, amount)
-  if (fs.some((f) => !f.startsWith("amt:") && model.vocabulary.has(f))) {
-    const totalDocs = [...model.docs.values()].reduce((a, b) => a + b, 0)
-    const size = model.vocabulary.size
-    const scores = [...model.tokens].map(([category, counts]) => {
-      const total = model.totals.get(category) ?? 0
-      let score = Math.log(((model.docs.get(category) ?? 0) + 1) / (totalDocs + EXPENSE_CATEGORIES))
-      for (const f of fs) score += Math.log(((counts.get(f) ?? 0) + 1) / (total + size))
-      return { category, score }
-    })
-    const top = Math.max(...scores.map((s) => s.score))
-    const odds = scores.map((s) => ({ category: s.category, p: Math.exp(s.score - top) }))
-    const best = odds.reduce((a, b) => (b.p > a.p ? b : a))
-    const confidence = best.p / odds.reduce((n, s) => n + s.p, 0)
-    if (confidence >= MIN_CONFIDENCE) return { category: best.category, confidence, source: "learned" }
-  }
-
-  const keyword = keywordCategory(note)
-  if (keyword !== "other") return { category: keyword, confidence: 0.5, source: "keyword" }
-  return similarNotes(model, note) ?? { category: "other", confidence: 0, source: "default" }
+  const words = meaningful(typed)
+  const learned = words.some((w) => model.words.has(w.key))
+  const known = words.some((w) => KNOWN.has(w.key))
+  const near = (w: Word) => alike(model, w.key).map((key) => ({ key, weight: w.weight * SPELLED_LIKE }))
+  const voters = words.flatMap((w) => (model.words.has(w.key) || KNOWN.has(w.key) ? w : near(w)))
+  if (!voters.length && words.length > 1) voters.push(...near({ key: squash(typed.join(" ")), weight: 1 }))
+  const found = vote(model, voters, amount)
+  if (!found) return { category: "other", confidence: 0, source: "default" }
+  if (learned || known) return { ...found, source: learned ? "learned" : "known" }
+  // Half as sure: the letters are a guess about the word, before the guess about the category.
+  return { category: found.category, confidence: found.confidence / 2, source: "similar" }
 }

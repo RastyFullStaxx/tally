@@ -1,0 +1,63 @@
+import { useState } from "react"
+
+import { saveReading } from "@/app/actions"
+import { Heatmap } from "@/components/Heatmap"
+import { LeftIcon, RightIcon } from "@/components/icons"
+import { IconButton } from "@/components/ui/Button"
+import { bookOf, monthBook } from "@/lib/book"
+import { monthName, monthOf, shiftMonth } from "@/lib/dates"
+import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
+import { CATEGORIES, isExpenseId, type Data } from "@/lib/model"
+import type { Draft } from "@/lib/parse"
+import { CategoryList } from "@/sheets/CategoryList"
+import { Frame } from "@/sheets/Frame"
+import { closeSheet, showDay, useUi, writeLine } from "@/store/ui"
+
+/** Opened from the guess on the entry line: tapping a category saves the line with it, and Tally learns it. */
+export function CategorySheet({ draft, date }: { draft: Draft; date: string }) {
+  return (
+    <Frame title={draft.note ? `What is “${draft.note}”?` : "Which category?"}>
+      <p className="mb-2 text-center text-small text-muted">
+        Tally guessed {CATEGORIES[draft.category]}. Tap the right one to save {formatPeso(draft.amount)}.
+      </p>
+      <CategoryList
+        value={isExpenseId(draft.category) ? draft.category : undefined}
+        onPick={(category) => {
+          writeLine("")
+          closeSheet()
+          saveReading({ kind: "entry", date, draft: { ...draft, category, parts: undefined } }, date)
+        }}
+      />
+    </Frame>
+  )
+}
+
+/** A month at a glance, opened from the date on Today: what each day cost, and a tap to go there. */
+export function CalendarSheet({ data, today }: { data: Data; today: string }) {
+  const day = useUi((ui) => ui.day) ?? today
+  const [month, setMonth] = useState(monthOf(day))
+  const m = monthBook(bookOf(data.entries), month)
+  const pick = (date: string) => {
+    showDay(date >= today ? null : date)
+    closeSheet()
+  }
+  return (
+    <Frame title="Pick a day" action={{ label: "Today", run: () => pick(today) }}>
+      <div className="mb-1 flex items-center justify-between">
+        <IconButton label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>
+          <LeftIcon />
+        </IconButton>
+        <p className="text-center">
+          <span className="block text-row font-semibold">
+            {monthName(month)} {month.slice(0, 4)}
+          </span>
+          <span className="block text-small text-muted money">{pesos(m.spent)} spent</span>
+        </p>
+        <IconButton label="Next month" disabled={month >= monthOf(today)} onClick={() => setMonth(shiftMonth(month, 1))}>
+          <RightIcon />
+        </IconButton>
+      </div>
+      <Heatmap month={m} today={today} selected={day} quiet={data.quiet} onPick={pick} />
+    </Frame>
+  )
+}

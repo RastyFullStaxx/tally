@@ -1,199 +1,227 @@
-import { Mascot } from "@/components/Mascot"
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 
-import { useDeferredValue, useMemo, useRef, type FormEvent } from "react"
-import { cn } from "cn"
+import { Cat } from "@/components/Cat"
+import { EntryRow } from "@/components/EntryRow"
+import { CloseIcon, HistoryIcon, SearchIcon } from "@/components/icons"
+import { Button } from "@/components/ui/Button"
+import { dayLabel, monthName, monthOf } from "@/lib/dates"
+import { count, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
+import { CATEGORIES, type Data } from "@/lib/model"
+import { search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
+import { Frame } from "@/sheets/Frame"
+import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
+import { openSheet } from "@/store/ui"
 
-import { CATEGORY_ORDER, CategoryChip, categoryColor, labelOf } from "@/components/category"
-import { CloseIcon, SearchIcon } from "@/components/icons"
-import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
-import { Input } from "@/components/ui/input"
-import { CATEGORIES, isIncome, isSaving, type Entry } from "@/lib/model"
-import { monthName, monthOf, toDate } from "@/lib/dates"
-import { formatPeso } from "@/lib/format"
-import { searchEntries, totalsOf, type Filter } from "@/lib/ledger"
+// Kept while the app runs, so opening a result and coming back finds the same list.
+let left: { text: string; tokens: Token[] } = { text: "", tokens: [] }
+const PAGE = 60
 
-type Props = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  entries: Entry[]
-  // Kept by the caller, so closing the sheet to edit a result and opening it again returns to the same list.
-  query: string
-  onQuery: (query: string) => void
-  filter: Filter
-  onFilter: (filter: Filter) => void
-  onPick: (entry: Entry) => void
-}
+const nameOf = (t: Token) =>
+  t.kind === "category" ? CATEGORIES[t.category] : t.kind === "person" ? t.name : t.kind === "type" ? { refund: "Money back", shared: "Shared", split: "Split" }[t.type] : t.label
 
-const FILTERS: Filter[] = ["all", ...CATEGORY_ORDER, "income", "savings"]
-
-// Rows drawn at once. The totals still count every match; typing more narrows it to older ones.
-const LIMIT = 150
-
-/** Every entry ever logged, found by what you wrote, the category or the amount. Opened from the top of both screens. */
-export function SearchSheet({ open, onOpenChange, ...search }: Props) {
-  return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      {/* Full height from the start, so the sheet doesn't jump as results come and go. */}
-      <DrawerContent className="data-[vaul-drawer-direction=bottom]:h-[calc(100svh_-_env(safe-area-inset-top)_-_0.5rem)] data-[vaul-drawer-direction=bottom]:max-h-[calc(100svh_-_env(safe-area-inset-top)_-_0.5rem)]">
-        <Search {...search} />
-      </DrawerContent>
-    </Drawer>
-  )
-}
-
-function Search({ entries, query, onQuery, filter, onFilter, onPick }: Omit<Props, "open" | "onOpenChange">) {
+/** Every entry ever logged. Type what you remember of it, or tap a filter; all of them have to fit. */
+export function SearchSheet({ data, today, start }: { data: Data; today: string; start?: string }) {
+  const [text, setText] = useState(start ?? left.text)
+  const [tokens, setTokens] = useState<Token[]>(start === undefined ? left.tokens : [])
+  const [shown, setShown] = useState(PAGE)
+  const [recent, setRecent] = useState(recentSearches)
   const input = useRef<HTMLInputElement>(null)
   // Typing stays instant on a long history: the list catches up a beat later.
-  const typed = useDeferredValue(query)
-  const found = useMemo(() => searchEntries(entries, typed, filter), [entries, typed, filter])
-  const totals = totalsOf(found)
+  const typed = useDeferredValue(text)
+  const active = typed.trim() !== "" || tokens.length > 0
+  const found = useMemo(() => (active ? search(data.entries, typed, tokens, today) : null), [data.entries, typed, tokens, today, active])
+  const ideas = useMemo(() => suggest(data.entries, typed, today), [data.entries, typed, today])
 
-  // Grouped by month, newest first, each with what its matches spent.
-  const months = useMemo(() => {
-    const groups: { month: string; spent: number; rows: Entry[] }[] = []
-    found.forEach((e, i) => {
-      const month = monthOf(e.date)
-      let group = groups.at(-1)
-      if (group?.month !== month) groups.push((group = { month, spent: 0, rows: [] }))
-      if (!isIncome(e) && !isSaving(e)) group.spent += e.amount
-      if (i < LIMIT) group.rows.push(e)
-    })
-    return groups.filter((g) => g.rows.length > 0)
-  }, [found])
+  useEffect(() => {
+    left = { text, tokens }
+  }, [text, tokens])
+  // Straight to typing, unless it was opened with something to find.
+  useEffect(() => {
+    if (start === undefined) input.current?.focus()
+  }, [start])
 
-  // Return closes the keyboard; the results are already showing.
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    input.current?.blur()
+  const update = (next: string, chips = tokens) => {
+    setText(next)
+    setTokens(chips)
+    setShown(PAGE)
+  }
+  const take = (s: Suggestion) => update(s.text ?? "", s.token ? [...tokens.filter((t) => t.kind !== s.token!.kind || t.kind === "person"), s.token] : tokens)
+  const open = (hit: Hit) => {
+    rememberSearch(text)
+    openSheet({ kind: "entry", entry: hit.entry })
   }
 
-  const summary = [
-    `${found.length} ${found.length === 1 ? "entry" : "entries"}`,
-    totals.spent > 0 && `${formatPeso(totals.spent)} spent`,
-    totals.income > 0 && `+${formatPeso(totals.income)} income`,
-    totals.saved !== 0 && `${formatPeso(totals.saved)} saved`,
-  ].filter(Boolean)
+  const months = useMemo(() => {
+    // The best matches come first, so the same month can turn up again further down: one heading holds them all.
+    const groups = new Map<string, Hit[]>()
+    for (const hit of found?.hits.slice(0, shown) ?? []) {
+      const month = monthOf(hit.entry.date)
+      groups.set(month, [...(groups.get(month) ?? []), hit])
+    }
+    return [...groups].map(([month, hits]) => ({ month, hits })).sort((a, b) => (a.month < b.month ? 1 : -1))
+  }, [found, shown])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 px-1">
-      <DrawerHeader className="p-2 pb-0">
-        <DrawerTitle>Search</DrawerTitle>
-        <DrawerDescription className="sr-only">Find entries from any month by what you wrote, the category or the amount.</DrawerDescription>
-      </DrawerHeader>
-
-      <form role="search" onSubmit={submit} className="relative">
-        <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-faint" />
-        <Input
-          ref={input}
-          type="search"
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          aria-label="Search entries"
-          placeholder="grab, jollibee, 245"
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          enterKeyHint="search"
-          className="h-9 pr-10 pl-8 [&::-webkit-search-cancel-button]:hidden"
-        />
-        {query && (
-          <button
-            type="button"
-            aria-label="Clear search"
-            onClick={() => {
-              onQuery("")
-              input.current?.focus()
-            }}
-            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-md text-muted-foreground active:bg-foreground/[0.06]"
-          >
-            <CloseIcon className="size-4" />
-          </button>
+    <Frame title="Search" tall>
+      <form
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault()
+          rememberSearch(text)
+          setRecent(recentSearches())
+          input.current?.blur() // the results are already there; this puts the keyboard away
+        }}
+        className="sticky top-0 z-10 -mx-1 bg-card px-1 pt-1 pb-2"
+      >
+        <div className="flex h-12 items-center gap-2 rounded-control bg-press pl-3 focus-within:outline-2 focus-within:outline-gold">
+          <SearchIcon aria-hidden className="size-5 shrink-0 text-faint" />
+          <input
+            ref={input}
+            type="search"
+            value={text}
+            onChange={(e) => update(e.target.value)}
+            aria-label="Search entries"
+            placeholder="grab last month, over 500, lunch"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            enterKeyHint="search"
+            className="h-full min-w-0 flex-1 bg-transparent outline-none [&::-webkit-search-cancel-button]:hidden"
+          />
+          {(text || tokens.length > 0) && (
+            <button type="button" aria-label="Clear the search" onClick={() => (update("", []), input.current?.focus())} className="flex size-12 shrink-0 items-center justify-center text-muted">
+              <CloseIcon className="size-5" />
+            </button>
+          )}
+        </div>
+        {(tokens.length > 0 || (active && ideas.length > 0)) && (
+          <div className="-mx-3 mt-2 no-bar flex gap-1.5 overflow-x-auto px-3" role="group" aria-label="Filters">
+            {tokens.map((t, i) => (
+              <button
+                key={i}
+                type="button"
+                aria-label={`Remove the filter ${nameOf(t)}`}
+                onClick={() =>
+                  update(
+                    text,
+                    tokens.filter((x) => x !== t)
+                  )
+                }
+                className="relative flex h-9 shrink-0 pressable items-center gap-1 rounded-full bg-gold pr-2 pl-3 text-small font-semibold text-on-gold after:absolute after:inset-x-0 after:-inset-y-1"
+              >
+                {nameOf(t)}
+                <CloseIcon className="size-4" />
+              </button>
+            ))}
+            {active &&
+              ideas.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => take(s)}
+                  className="relative h-9 shrink-0 pressable rounded-full bg-press px-3 text-small after:absolute after:inset-x-0 after:-inset-y-1"
+                >
+                  {s.label}
+                </button>
+              ))}
+          </div>
         )}
       </form>
 
-      {/* Every filter in one swipeable row. The tap area reaches past each small chip, to 44px tall. */}
-      <div role="group" aria-label="Category" className="-mx-1 flex shrink-0 [scrollbar-width:none] gap-1 overflow-x-auto px-1 py-1.5 [&::-webkit-scrollbar]:hidden">
-        {FILTERS.map((f) => {
-          const on = filter === f
-          const tint = f === "all" ? undefined : categoryColor(f)
-          return (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onFilter(f)}
-              className={cn(
-                "relative h-7 shrink-0 rounded-sm border px-2.5 text-xs font-medium transition-colors after:absolute after:inset-x-0 after:-inset-y-2",
-                on ? "border-transparent" : "border-border text-muted-foreground active:bg-foreground/[0.04]",
-                on && !tint && "bg-accent text-foreground"
-              )}
-              style={on && tint ? { color: `color-mix(in oklab, ${tint} 70%, var(--ink))`, backgroundColor: `color-mix(in oklab, ${tint} 18%, transparent)` } : undefined}
-            >
-              {f === "all" ? "All" : CATEGORIES[f]}
-            </button>
-          )
-        })}
-      </div>
-
-      <p aria-live="polite" className="px-1 text-xs text-muted-foreground tabular-nums">
-        {summary.join(" · ")}
-      </p>
-
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
-        {months.map(({ month, spent, rows }) => (
-          <section key={month} aria-label={`${monthName(month)} ${toDate(month).getFullYear()}`}>
-            <h3 className="sticky top-0 z-10 flex h-7 items-end justify-between border-b border-rule bg-popover px-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-              <span>
-                {monthName(month)} {toDate(month).getFullYear()}
-              </span>
-              {spent > 0 && <span className="font-medium tracking-normal normal-case tabular-nums">{formatPeso(spent)} spent</span>}
-            </h3>
-            <ul>
-              {rows.map((e) => (
-                <li key={e.id} className="border-b border-rule">
-                  <button type="button" onClick={() => onPick(e)} className="flex h-9 w-full items-center gap-2 px-2 text-left text-sm transition-colors active:bg-foreground/[0.04]">
-                    <span className="w-12 shrink-0 text-xs text-faint tabular-nums">{toDate(e.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric" })}</span>
-                    <span className="min-w-0 truncate">{e.note || labelOf(e)}</span>
-                    {e.note && <CategoryChip category={e.category} label={labelOf(e)} />}
-                    <span className={cn("ml-auto shrink-0 font-medium tabular-nums", isIncome(e) && "text-income", isSaving(e) && "text-savings")}>
-                      {isIncome(e) && "+"}
-                      {formatPeso(e.amount)}
-                    </span>
-                  </button>
-                </li>
+      {!active && (
+        <>
+          {recent.length > 0 && (
+            <section className="mb-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-small text-faint">Recent</h3>
+                <Button kind="plain" size="small" className="-mr-3" onClick={() => (clearSearches(), setRecent([]))}>
+                  Clear
+                </Button>
+              </div>
+              {recent.map((q) => (
+                <button key={q} type="button" onClick={() => update(q)} className="flex min-h-11 w-full items-center gap-3 rounded-control text-left text-row active:bg-press">
+                  <HistoryIcon className="size-5 text-faint" />
+                  <span className="truncate">{q}</span>
+                </button>
               ))}
-            </ul>
-          </section>
-        ))}
-
-        {found.length > LIMIT && (
-          <p className="px-2 py-3 text-xs text-faint">
-            Showing the newest {LIMIT} of {found.length}. Type more to find older ones.
-          </p>
-        )}
-
-        {found.length === 0 && (
-          <div className="flex items-center gap-3 px-2 py-4">
-            <Mascot pose="peeking" size={64} />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              <span className="mb-1 block text-sm font-medium text-foreground">{entries.length === 0 ? "Nothing logged yet." : "No entries match."}</span>
-              {entries.length === 0 ? (
-                "Entries you type on Today show up here."
-              ) : filter !== "all" ? (
-                <>
-                  Only {CATEGORIES[filter]} is showing.{" "}
-                  <button type="button" onClick={() => onFilter("all")} className="text-primary">
-                    Search every category
+            </section>
+          )}
+          {ideas.length > 0 && (
+            <section>
+              <h3 className="mb-2 text-small text-faint">You log these a lot</h3>
+              <div className="flex flex-wrap gap-2">
+                {ideas.map((s) => (
+                  <button key={s.id} type="button" onClick={() => take(s)} className="h-11 pressable rounded-full bg-press px-4 text-row">
+                    {s.label} {s.detail && <span className="text-small text-faint">{s.detail}</span>}
                   </button>
-                </>
-              ) : (
-                "Try part of a word, a category, or an amount like 245."
-              )}
-            </p>
+                ))}
+              </div>
+            </section>
+          )}
+          {!data.entries.length && <Nothing title="Nothing logged yet" text="Entries you type on Today show up here." />}
+        </>
+      )}
+
+      {found && (
+        <>
+          <div aria-live="polite" className="pt-1 pb-2 text-small text-muted money">
+            {found.corrected && found.hits.length > 0 && (
+              <p>
+                Showing <span className="font-medium text-ink">{found.corrected}</span>
+              </p>
+            )}
+            {found.hits.length > 0 && (
+              <p>
+                {[
+                  count(found.hits.length, "entry", "entries"),
+                  found.spent && `${formatPeso(found.spent)} spent`,
+                  found.hits.length > 1 && found.average > 0 && `about ${pesos(found.average)} each`,
+                  found.income && `${formatPeso(found.income)} in`,
+                  found.saved && `${formatPeso(found.saved)} saved`,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </p>
+            )}
           </div>
-        )}
-      </div>
+          {months.map(({ month, hits }) => (
+            <section key={month} aria-label={`${monthName(month)} ${month.slice(0, 4)}`}>
+              <h3 className="border-b border-rule pt-2 pb-1 text-small font-medium text-muted">
+                {monthName(month)} {month.slice(0, 4)}
+              </h3>
+              <ul>
+                {hits.map((hit) => (
+                  <li key={hit.entry.id} className="border-b border-rule">
+                    <EntryRow
+                      entry={hit.entry}
+                      onOpen={() => open(hit)}
+                      lead={<span className="w-12 shrink-0 text-small text-faint money">{dayLabel(hit.entry.date)}</span>}
+                      {...(hit.part ? { amount: formatPeso(hit.amount), note: `${CATEGORIES[hit.part]} part of ${formatPeso(hit.entry.amount)}` } : {})}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {found.hits.length > shown && (
+            <Button kind="quiet" full className="mt-3" onClick={() => setShown(shown + PAGE * 3)}>
+              Show older ones
+            </Button>
+          )}
+          {!found.hits.length && <Nothing title="Nothing matches" text={tokens.length ? "Try removing a filter." : "Try part of a word, an amount like 245, or a month."} />}
+        </>
+      )}
+    </Frame>
+  )
+}
+
+function Nothing({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="flex flex-col items-center py-6 text-center">
+      <Cat pose="peeking" size={144} />
+      <p className="mt-2 text-body font-semibold">{title}</p>
+      <p className="text-row text-muted">{text}</p>
     </div>
   )
 }

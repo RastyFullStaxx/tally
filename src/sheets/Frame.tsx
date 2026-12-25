@@ -1,0 +1,39 @@
+import type { ReactNode } from "react"
+import { Drawer } from "@base-ui/react/drawer"
+
+import { CloseIcon } from "@/components/icons"
+import { Button, IconButton } from "@/components/ui/Button"
+import { cx } from "@/lib/cx"
+import { closeSheet } from "@/store/ui"
+
+type Props = {
+  title: string
+  /** Saves the form with this id, or runs. It sits in the header, where the keyboard can never cover it. */
+  action?: { label: string; form?: string; run?: () => void; off?: boolean }
+  /** As tall as the screen from the start, so the sheet doesn't jump as its contents change. */
+  tall?: boolean
+  children: ReactNode
+}
+
+/** The inside of every sheet: a grip, a title between Close and the one main action, and a body that scrolls. */
+export function Frame({ title, action, tall, children }: Props) {
+  return (
+    <div className={cx("flex min-h-0 flex-col", tall && "h-dvh")}>
+      <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-track" />
+      <header className="grid shrink-0 grid-cols-[minmax(5rem,auto)_1fr_minmax(5rem,auto)] items-center px-3 pt-1 pb-1.5">
+        <IconButton label="Close" onClick={closeSheet}>
+          <CloseIcon />
+        </IconButton>
+        <Drawer.Title className="truncate text-center text-body font-semibold">{title}</Drawer.Title>
+        <span className="flex justify-end">
+          {action && (
+            <Button size="small" type={action.form ? "submit" : "button"} form={action.form} onClick={action.run} disabled={action.off}>
+              {action.label}
+            </Button>
+          )}
+        </span>
+      </header>
+      <Drawer.Content className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.5rem))]">{children}</Drawer.Content>
+    </div>
+  )
+}

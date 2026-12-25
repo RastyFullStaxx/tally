@@ -1,0 +1,112 @@
+// The Book: everything that adds up money reads this instead of the raw entries. It's built in one pass, sorted once,
+// and remembered for as long as the entries don't change, so a screen full of figures costs one walk of the notebook.
+// In the Book every spend is already your own share, in its own category (see `spending` in model.ts).
+import { EXPENSES, isIncome, isSaving, mine, spending, type Entry, type ExpenseId } from "./model.ts"
+import { daysIn, monthOf } from "./dates.ts"
+import { itemKeys } from "./items.ts"
+
+/** One piece of spending. `amount` is negative for a refund. `item` is what it was, without the details ("grab"). */
+export type Spend = { id: string; date: string; amount: number; category: ExpenseId; note: string; item: string; at: number; whole: boolean }
+export type Money = { id: string; date: string; amount: number; note: string; item: string; at: number }
+
+export type MonthBook = {
+  key: string
+  days: number
+  spends: Spend[]
+  incomes: Money[]
+  spent: number
+  income: number
+  saved: number // put into savings minus taken out
+  daily: number[] // spending by day, index 0 = the 1st
+  byCategory: Record<ExpenseId, number>
+}
+
+export type Book = {
+  size: number
+  first: string | null // the first day with an entry
+  spends: Spend[] // oldest first
+  incomes: Money[]
+  savings: Money[] // negative when taken out
+  months: Map<string, MonthBook>
+  logged: Set<string> // days with at least one entry
+}
+
+const zeroes = () => Object.fromEntries(EXPENSES.map((c) => [c, 0])) as Record<ExpenseId, number>
+
+export const emptyMonth = (key: string): MonthBook => ({
+  key,
+  days: daysIn(key),
+  spends: [],
+  incomes: [],
+  spent: 0,
+  income: 0,
+  saved: 0,
+  daily: new Array<number>(daysIn(key)).fill(0),
+  byCategory: zeroes(),
+})
+
+function build(entries: readonly Entry[]): Book {
+  const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt))
+  const items = itemKeys(sorted)
+  const book: Book = { size: entries.length, first: sorted[0]?.date ?? null, spends: [], incomes: [], savings: [], months: new Map(), logged: new Set() }
+  let month: MonthBook | undefined
+  sorted.forEach((e, i) => {
+    const key = monthOf(e.date)
+    if (month?.key !== key) book.months.set(key, (month = emptyMonth(key)))
+    book.logged.add(e.date)
+    const base = { id: e.id, date: e.date, note: e.note, item: items[i], at: e.createdAt }
+    if (isSaving(e)) {
+      const amount = e.income ? -e.amount : e.amount
+      book.savings.push({ ...base, amount })
+      month.saved += amount
+      return
+    }
+    if (isIncome(e)) {
+      const amount = mine(e)
+      if (!amount) return
+      const money = { ...base, amount }
+      book.incomes.push(money)
+      month.incomes.push(money)
+      month.income += amount
+      return
+    }
+    const pieces = spending(e)
+    for (const p of pieces) {
+      const spend: Spend = { ...base, note: p.note ?? e.note, amount: p.amount, category: p.category, whole: pieces.length === 1 }
+      book.spends.push(spend)
+      month.spends.push(spend)
+      month.spent += p.amount
+      month.daily[Number(e.date.slice(8, 10)) - 1] += p.amount
+      month.byCategory[p.category] += p.amount
+    }
+  })
+  return book
+}
+
+const built = new WeakMap<readonly Entry[], Book>()
+
+/** The Book for these entries. The same array gives the same Book back, so call it wherever it's needed. */
+export function bookOf(entries: readonly Entry[]): Book {
+  let book = built.get(entries)
+  if (!book) built.set(entries, (book = build(entries)))
+  return book
+}
+
+export const monthBook = (book: Book, key: string): MonthBook => book.months.get(key) ?? emptyMonth(key)
+
+/** The part of a date-sorted list from `from` to `to`, both included, found by binary search. */
+export function between<T extends { date: string }>(list: readonly T[], from: string, to: string): T[] {
+  const at = (day: string, after: boolean) => {
+    let lo = 0
+    let hi = list.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (list[mid].date < day || (after && list[mid].date === day)) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+  return from > to ? [] : list.slice(at(from, false), at(to, true))
+}
+
+export const total = (list: readonly { amount: number }[]) => list.reduce((n, x) => n + x.amount, 0)

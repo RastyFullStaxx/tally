@@ -1,0 +1,48 @@
+# ADR 0004: Two copies on the phone, and a file that says what's in it
+
+Status: accepted (2026-12-25). Changes ADR 0001's storage section.
+
+## Context
+
+A phone lost its notebook, and the backup made that day was an empty file that looked like a good one. Tally kept a single
+copy in `localStorage`, treated a missing copy as a new phone, and exported whatever was in memory without a word.
+
+How that can happen on an iPhone:
+
+- A Safari tab and the Home Screen app keep separate storage by design [1], so an export from the wrong one is empty.
+- Safari deletes what a site stored after seven days without a visit. An installed app is exempt [2].
+- WebKit deletes a damaged `localStorage` file without telling the page [3].
+- `localStorage` holds 5 MB counted in bytes, two per character once a note has a ₱ or an emoji [4]. The old check assumed
+  twice the room there really is.
+
+## Decision
+
+- **`tally:v1` in `localStorage` stays the first copy.** It's read before the first paint, so the app opens on the entries.
+- **IndexedDB holds a second copy**, and the first version of each of the last 14 days. The two fail in different ways.
+- **An empty first copy with a full second one is restored at launch**, and the app says so. Unreadable data is set aside under
+  its own key, never overwritten.
+- **Writing merges.** If the stored text isn't what this tab last wrote, it's merged in first, so two tabs can't erase each
+  other. The merge (`src/lib/merge.ts`) is the one sync will use: per entry, the latest change wins, and a delete is a change.
+- **Changes are functions of the latest data** (`change(d => next)`), so two in a row can't undo each other, and what's waiting is
+  written as soon as the app leaves the screen.
+- **An empty notebook makes no backup file.** A real one starts with how many entries it holds and their dates, and a file that
+  doesn't match its own count is refused.
+- **The app asks for a backup** when there's none, after 60 new entries, or after two weeks with new ones, and warns inside a Safari tab.
+
+## Consequences
+
+- Neither copy survives deleting the icon or losing the phone. Only the file does, or sign-in later (ADR 0008).
+- The stored shape grew by optional fields. An older build opens it and ignores what it doesn't know.
+- A copy with one budget for every month gets it written under its first month when it's read.
+
+## Not verified
+
+Nothing here was tried on a real iPhone. The recovery, the merge between tabs and the refused empty backup are checked in Chromium by
+`npm run e2e`. What iOS does to an app's storage when its icon is deleted isn't documented by Apple.
+
+## Sources
+
+1. https://bugs.webkit.org/show_bug.cgi?id=181849
+2. https://webkit.org/tracking-prevention/
+3. https://github.com/WebKit/WebKit/commit/6edc69af3dab
+4. https://github.com/WebKit/WebKit/blob/main/Source/WebKit/NetworkProcess/storage/LocalStorageManager.cpp
