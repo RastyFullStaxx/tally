@@ -13,7 +13,7 @@ What's next, and what was left out on purpose. What shipped is in the git histor
 
 ## Later, if wanted
 
-- One payment spread over several months ("insurance 12000 over 12 months").
+- One payment counted over several months ("insurance 12000 over 12 months"). Installments, paid month by month, are bills with an end.
 - Reading a bank or GCash statement.
 - Limits that carry over one by one.
 - Reminders. An iPhone web app can't schedule its own; they need a server, so they wait for signing in.

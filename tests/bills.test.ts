@@ -54,6 +54,8 @@ test("three payments a month apart make a bill, with its next date", () => {
     sure: true,
     fixed: true,
     change: null,
+    times: null,
+    left: null,
   })
 })
 
@@ -240,6 +242,24 @@ test("a yearly bill added with the day it last fell on isn't due every month unt
   assert.deepEqual([one(data, "2026-04-02").due, one(data, "2026-04-02").late], ["2026-03-15", true], "a month to pay it late")
   const tuition = book([], { planned: [plan("Tuition", 9000, "2026-09-10", "quarter")] })
   assert.equal(dueTotal(billsOf(tuition, "2026-12-05"), "2026-12-05"), 900000, "the one coming, not the last one again")
+})
+
+test("an installment counts its payments down, and stops after the last one", () => {
+  const phone = { ...plan("Phone", 1000, "2026-10-15"), times: 3 }
+  const paid = (...dates: string[]) => book(on(dates, 1000, "phone", "shopping"), { planned: [phone] })
+  const at = (data: Data, today: string) => {
+    const b = one(data, today)
+    return [b.due, b.left, b.late, dueTotal([b], today) / 100]
+  }
+  assert.deepEqual(at(paid(), "2026-10-01"), ["2026-10-15", 3, false, 1000])
+  assert.deepEqual(at(paid("2026-10-15"), "2026-11-01"), ["2026-11-15", 2, false, 1000])
+  assert.deepEqual(at(paid("2026-10-15", "2026-11-14"), "2026-12-17"), ["2026-12-15", 1, true, 1000], "the last one, late")
+  const done = paid("2026-10-15", "2026-11-14", "2026-12-16")
+  assert.deepEqual(at(done, "2026-12-20"), ["2026-12-15", 0, false, 0])
+  assert.deepEqual([billsOf(done, "2027-01-05"), maybeBills(done, "2027-01-05")], [[], []], "gone, and not found again as a habit")
+  assert.deepEqual(billsOf(paid("2026-10-15"), "2027-01-20"), [], "a last payment nobody logged doesn't stay due for ever")
+  const weekly = { ...plan("Paluwagan", 500, "2026-12-07", "week"), times: 2 }
+  assert.equal(dueTotal(billsOf(book([], { planned: [weekly] }), "2026-12-01"), "2026-12-01"), 100000, "two weeks of the four left in the month")
 })
 
 test("a bill named with only an emoji can be paid", () => {

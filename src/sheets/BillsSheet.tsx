@@ -24,7 +24,7 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
   const [editing, setEditing] = useState<string | null>(add ? "new" : null)
   const bills = billsOf(data, today)
   const ignored = notBills(data)
-  const monthly = bills.reduce((n, b) => n + b.amount * PER_MONTH[b.every], 0)
+  const monthly = bills.reduce((n, b) => n + (b.left === 0 ? 0 : b.amount * PER_MONTH[b.every]), 0)
 
   const drop = (bill: Bill) => {
     const planned = data.planned?.find((p) => p.name.toLowerCase() === bill.name.toLowerCase())
@@ -60,12 +60,15 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
                     <span className="min-w-0 flex-[1_1_6rem]">
                       <span className="block truncate text-row font-medium">{capitalize(b.name)}</span>
                       <span className={cx("block text-small", b.late ? "text-coral" : "text-faint")}>
-                        Every {CADENCES[b.every]}, {b.late ? `expected ${shortDate(b.due)}` : `next ${shortDate(b.due)}`}
+                        {b.left === 0
+                          ? `All ${b.times} payments done`
+                          : `${b.times ? `Payment ${b.times - b.left! + 1} of ${b.times}` : `Every ${CADENCES[b.every]}`}, ${b.late ? "expected" : "next"} ${shortDate(b.due)}`}
                       </span>
                     </span>
                     <span className="text-right money">
                       <span className="block text-row font-medium">{formatPeso(b.amount)}</span>
                       {!b.fixed && <span className="block text-small text-faint">about</span>}
+                      {!!b.left && <span className="block text-small text-faint">{pesos(b.amount * b.left)} to go</span>}
                     </span>
                     <span className="sr-only">Change it</span>
                   </button>
@@ -116,16 +119,19 @@ function BillForm({ data, today, bill, onDone }: { data: Data; today: string; bi
   const [every, setEvery] = useState<Cadence>(bill?.every ?? "month")
   const [from, setFrom] = useState(plan?.from ?? bill?.due ?? today)
   const [picked, setPicked] = useState<ExpenseId | null>(bill?.category ?? null)
+  const [many, setMany] = useState(plan?.times ? String(plan.times) : "")
   const guess = keywordCategory(name)
   const category = picked ?? (guess === "other" ? "bills" : guess)
   const amount = parseAmount(text)
   const twice = data.planned?.some((p) => p.id !== plan?.id && p.name.trim().toLowerCase() === name.trim().toLowerCase())
-  const ready = !!name.trim() && !!amount && isDay(from) && !twice
+  const times = many.trim() ? Number(many) : undefined
+  const counted = times === undefined || (Number.isInteger(times) && times >= 1 && times <= 600)
+  const ready = !!name.trim() && !!amount && isDay(from) && !twice && counted
   const save = (event: FormEvent) => {
     event.preventDefault()
     event.stopPropagation()
     if (!ready || !amount) return
-    change((d) => withPlanned(d, { id: plan?.id ?? crypto.randomUUID(), name: name.trim(), amount, category, every, from, at: Date.now() }))
+    change((d) => withPlanned(d, { id: plan?.id ?? crypto.randomUUID(), name: name.trim(), amount, category, every, from, ...(times ? { times } : {}), at: Date.now() }))
     onDone()
   }
   return (
@@ -150,12 +156,22 @@ function BillForm({ data, today, bill, onDone }: { data: Data; today: string; bi
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Field label="A day it falls on" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="flex-[1_1_7rem]" />
+        <Field label={times ? "First payment on" : "A day it falls on"} type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="flex-[1_1_7rem]" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="mb-1 block text-small text-muted">Category</span>
           <CategorySelect label="Category" value={category} onChange={setPicked} />
         </div>
       </div>
+      <Field
+        label="How many payments, if it ends"
+        inputMode="numeric"
+        value={many}
+        onChange={(e) => setMany(e.target.value)}
+        placeholder="Goes on"
+        autoComplete="off"
+        error={counted ? null : "A whole number, like 12"}
+        hint={times && counted && amount ? `${pesos(amount * times)} in all` : null}
+      />
       <div className="flex justify-end gap-2">
         <Button kind="quiet" size="small" onClick={onDone}>
           Cancel

@@ -222,3 +222,11 @@ test("a forecast is said as one, and turns red only when even its low end is ove
   assert.equal(said(12000).tone, "good")
   assert.equal(said(5000).tone, "over")
 })
+
+test("an installment that ended says what it frees", () => {
+  const bought = ["2026-10-05", "2026-11-05", "2026-12-05"].map((d) => entry(d, 1500, "phone", { category: "shopping" }))
+  const planned = [{ id: "p", name: "Phone", amount: 150000, category: "shopping" as const, every: "month" as const, from: "2026-10-05", times: 3, at: 1 }]
+  const data = book([...daily("2026-10-01", "2026-12-20", 200), ...bought], { planned })
+  assert.match(kind(data, "2026-12-20", "paid-off")!.reason, /₱1,500 every month/)
+  assert.equal(kind(data, "2026-11-20", "paid-off"), undefined)
+})

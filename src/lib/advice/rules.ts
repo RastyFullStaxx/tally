@@ -6,7 +6,7 @@ import { between, total } from "../book.ts"
 import { fromTomorrow } from "../budget.ts"
 import { dayOf, daysBetween, longDate, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
 import { capitalize, formatPeso, formatPesoWhole as pesos, roundDown } from "../format.ts"
-import { CATEGORIES, type BudgetRow, type ExpenseId, type TipVote } from "../model.ts"
+import { CADENCES, CATEGORIES, type BudgetRow, type ExpenseId, type TipVote } from "../model.ts"
 import { oldLoans } from "../tidy.ts"
 import { againstUsual, median, topItems, type Facts } from "./facts.ts"
 
@@ -476,6 +476,23 @@ const goalPace: Rule = (f) => {
   }
 }
 
+/** An installment that just ended: the one moment its money is easy to keep. */
+const paidOff: Rule = (f) => {
+  const bill = f.bills.find((b) => b.times && b.left === 0 && b.last)
+  if (!bill) return null
+  return {
+    id: `paid-off:${bill.key}`,
+    group: "good",
+    headline: `${short(bill.name)} is paid off`,
+    reason: `That frees ${pesos(bill.amount)} every ${CADENCES[bill.every]}.${f.data.goal ? ` Some of it could go to ${short(f.data.goal.name)}.` : ""}`,
+    action: { label: f.data.goal ? "Edit your goal" : "Set a savings goal", do: { type: "goal" } },
+    why: [
+      ["Payments", String(bill.times)],
+      ["In all", pesos(bill.amount * bill.times!)],
+    ],
+  }
+}
+
 const calmer: Rule = (f) => {
   if (f.complete.share < 0.8 || dayOf(f.today) < 10) return null
   const c = againstUsual(f)
@@ -515,6 +532,7 @@ const RULES: [kind: string, rule: Rule][] = [
   ["cushion", cushion],
   ["subscriptions", subscriptions],
   ["habit", habit],
+  ["paid-off", paidOff],
   ["goal", goalPace],
   ["calmer", calmer],
 ]

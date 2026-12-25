@@ -22,6 +22,8 @@ export type Bill = {
   sure: boolean
   fixed: boolean // the same price every time, unlike electricity
   change: { from: number; to: number } | null // a new price, once it's been paid twice
+  times: number | null // how many payments there are, for one that ends
+  left: number | null // how many of those are still to come, `due` included. 0 once it's over
 }
 
 /** Days from one payment to the next, how far a payment may sit from its due date, and how many make a pattern. */
@@ -171,7 +173,10 @@ const isPaid = (every: Cadence, last: string | null, due: string, today: string)
 /** How long a planned bill waits for a payment that never came. A yearly one isn't due again every month until next year. */
 const LATE_DAYS = 31
 
-/** A bill you added. Its date stays late until it's paid, the next one comes, or a month has gone by. */
+/**
+ * A bill you added. Its date stays late until it's paid, the next one comes, or a month has gone by. An installment stops
+ * after its last payment.
+ */
 function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bill {
   const { days } = TIMING[plan.every]
   const key = nameKey(plan.name)
@@ -180,15 +185,18 @@ function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bi
   let now = Math.floor(daysBetween(plan.from, today) / days)
   while (at(now + 1) <= today) now++
   while (at(now) > today) now--
+  const times = plan.times ?? Infinity
+  now = Math.min(now, times - 1)
 
   const near = Math.floor(days / 3)
   const payments = between(spends, shiftDay(at(now - 1), -near), monthEnd(today)).filter((s) => s.amount > 0 && pays(s))
   const paidOn = (date: string) => payments.findLast((s) => Math.abs(daysBetween(date, s.date)) <= near)?.date
   let last = paidOn(at(now)) ?? paidOn(at(now - 1)) ?? null
   let next = Math.max(now, 0) // never before the date you gave
-  for (let paid = paidOn(at(next)); paid; paid = paidOn(at(++next))) last = paid
-  if (daysBetween(at(next), today) > LATE_DAYS) next++
-  const due = at(next)
+  for (let paid = paidOn(at(next)); paid && next < times; paid = paidOn(at(++next))) last = paid
+  if (next < times && daysBetween(at(next), today) > LATE_DAYS) next++
+  const over = next >= times
+  const due = at(over ? times - 1 : next)
   return {
     key,
     name: plan.name,
@@ -197,12 +205,14 @@ function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bi
     every: plan.every,
     last,
     due,
-    late: due < today,
-    paid: isPaid(plan.every, last, due, today),
+    late: !over && due < today,
+    paid: over || isPaid(plan.every, last, due, today),
     source: "planned",
     sure: true,
     fixed: true,
     change: null,
+    times: plan.times ?? null,
+    left: plan.times ? times - Math.min(next, times) : null,
   }
 }
 
@@ -282,6 +292,8 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
     sure,
     fixed,
     change: changeIn(amounts),
+    times: null,
+    left: null,
   }
   return { bill, strength: (named ? 10 : 0) + count + (fixed ? 0.5 : 0) }
 }
@@ -311,10 +323,11 @@ function look(data: Data, plans: readonly Bill[], today: string): Bill[] {
 
 const plansOf = (data: Data, today: string) => (data.planned ?? []).map((p) => planned(p, bookOf(data.entries).spends, today))
 
-/** Your bills, soonest due first: the ones you added, and the ones the entries are sure about. */
+/** Your bills, soonest due first: the ones you added, and the ones the entries are sure about. A finished one stays for its last month. */
 export function billsOf(data: Data, today: string): Bill[] {
   const plans = plansOf(data, today)
-  return [...plans, ...look(data, plans, today).filter((b) => b.sure)].sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : b.amount - a.amount))
+  const here = plans.filter((b) => b.left !== 0 || monthOf(b.last && b.last > b.due ? b.last : b.due) >= monthOf(today))
+  return [...here, ...look(data, plans, today).filter((b) => b.sure)].sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : b.amount - a.amount))
 }
 
 /** Up to three items worth asking about, strongest first. Your answer goes in `data.bills`, and it's never asked again. */
@@ -328,8 +341,10 @@ export function dueThisMonth(bills: readonly Bill[], today: string): { bill: Bil
   const end = monthEnd(today)
   const list: { bill: Bill; date: string; amount: number }[] = []
   for (const bill of bills) {
-    if (bill.due <= today) list.push({ bill, date: today, amount: bill.amount })
-    for (let k = 0, date = bill.due; date <= end; date = dateAt(bill.every, bill.due, ++k)) if (date > today) list.push({ bill, date, amount: bill.amount })
+    let left = bill.left ?? Infinity
+    const owe = (date: string) => left-- > 0 && list.push({ bill, date, amount: bill.amount })
+    if (bill.due <= today) owe(today)
+    for (let k = 0, date = bill.due; date <= end; date = dateAt(bill.every, bill.due, ++k)) if (date > today) owe(date)
   }
   return list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount))
 }

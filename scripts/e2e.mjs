@@ -303,6 +303,24 @@ await flow("a bill can be added and then changed, and it stays one bill", null, 
   )
 })
 
+await flow("an installment counts down as its payments are logged", null, async (page) => {
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "Add a bill" }).click()
+  await sheet(page).getByLabel("What it is").fill("Phone")
+  await sheet(page).getByLabel("How much").fill("1000")
+  await sheet(page).getByLabel("How many payments, if it ends").fill("12")
+  await sheet(page).getByText("₱12,000 in all").waitFor()
+  await sheet(page).getByRole("button", { name: "Add", exact: true }).click()
+  await sheet(page).getByText("Payment 1 of 12").waitFor()
+  await page.keyboard.press("Escape")
+  await page.getByRole("button", { name: /Phone.*Log it/ }).click()
+  await line(page).press("Enter")
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "All bills" }).click()
+  await sheet(page).getByText("Payment 2 of 12").waitFor()
+  await sheet(page).getByText("₱11,000 to go").waitFor()
+})
+
 await flow("a tap on the empty page starts a line, and a half-typed one is kept", null, async (page) => {
   await line(page).fill("lunch")
   await line(page).blur()

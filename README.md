@@ -30,6 +30,7 @@ on its chip, and the next guess is better for it.
   forward and at most half is taken back.
 - Limits for the categories you'd like to watch. The rest share "everything else".
 - Bills are found from your payments or added by hand, and the daily amount leaves room for them. Tap one to change it.
+- An installment is a bill with a number of payments. It counts them down, says what's left to pay, and stops by itself.
 - A savings goal, what people owe you, and what's in hand.
 
 ## Insights

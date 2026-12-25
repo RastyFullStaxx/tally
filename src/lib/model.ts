@@ -65,8 +65,11 @@ export type BillDecision = "bill" | "not"
 export const CADENCES = { week: "week", fortnight: "2 weeks", halfmonth: "half month", month: "month", quarter: "3 months", year: "year" } as const
 export type Cadence = keyof typeof CADENCES
 
-/** A bill you added yourself: what, how much, how often, and one date it falls on. */
-export type PlannedBill = { id: string; name: string; amount: number; category: ExpenseId; every: Cadence; from: string; at: number }
+/**
+ * A bill you added yourself: what, how much, how often, and one date it falls on. An installment also has how many payments
+ * there are, counted from that date; without it the bill goes on.
+ */
+export type PlannedBill = { id: string; name: string; amount: number; category: ExpenseId; every: Cadence; from: string; times?: number; at: number }
 
 /** A month's budget, and optional limits for some categories inside it. It holds until a later month sets another. */
 export type BudgetRow = { amount: number; limits?: Partial<Record<ExpenseId, number>>; at: number }
