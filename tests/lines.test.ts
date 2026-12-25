@@ -98,6 +98,26 @@ table("pay and earnings come in, under any of their names", {
   "salary with loan deduction 8500": "in 8500 (salary with loan deduction)",
   "sahod 15000 tax 1500 net 13500": "in 15000 (sahod tax 1500 net 13500)",
   "freelance floor plan 15000": "in 15000 (freelance floor plan)",
+  "nagsahod na 9250": "in 9250 (nagsahod na)",
+  "got paid 18500": "in 18500 (got paid)",
+  "will get paid 18500": "in 18500 (will get paid)",
+  "performance incentive 3000": "in 3000 (performance incentive)",
+  "honorarium 2000": "in 2000 (honorarium)",
+  "night differential 1500": "in 1500 (night differential)",
+  "talent fee 5000": "in 5000 (talent fee)",
+  "backpay 12000": "in 12000 (backpay)",
+  "sss sickness benefit 3000": "in 3000 (sss sickness benefit)",
+  "maternity benefit sss 35000": "in 35000 (maternity benefit sss)",
+  "gsis retirement benefits 20000": "in 20000 (gsis retirement benefits)",
+  "kinita sa grab 1350": "in 1350 (kinita sa grab)",
+  "kita kanina 650": "in 650 (kita kanina)",
+  "kita sa tricycle 650": "in 650 (kita sa tricycle)",
+  "panalo sa bingo 300": "in 300 (panalo sa bingo)",
+  "sahod dec 1 to 15 9250": "in 9250 (sahod dec 1 to dec 15)",
+  "sahod for nov 16 to 30 9250": "in 9250 (sahod for nov 16 to nov 30)",
+  "sweldo para sa nov 16 to 30 9250": "in 9250 (sweldo para sa nov 16 to nov 30)",
+  "kita ngayong araw 1200": "in 1200 (kita ngayong araw)",
+  "kita minus gastos 900": "in 900 (kita minus gastos)",
 })
 
 table("what pay is taken for, and what earning it costs, is spending", {
@@ -120,6 +140,8 @@ table("what pay is taken for, and what earning it costs, is spending", {
   "interest home credit 300": "Bills 300 (interest home credit)",
   "bawas sa sahod loan 1200": "Bills 1200 (bawas sa sahod loan)",
   "loan bawas sa sahod 1200": "Bills 1200 (loan bawas sa sahod)",
+  "sss benefit contribution 500": "Bills 500 (sss benefit contribution)",
+  "sahod 9250 bawas utang 500": "in 9250 (sahod bawas utang 500)",
 })
 
 table("the same words around something bought are still spending", {
@@ -145,6 +167,22 @@ table("the same words around something bought are still spending", {
   "kita kami ni ana lunch 300": "Food 300 (kita kami ni ana lunch)",
   "won ton noodles 150": "Groceries 150 (won ton noodles)",
   "nagbenta si ana ng phone 5000": "Shopping 5000 (nagbenta si ana ng phone)",
+  "allowance ng kapatid ko 1000": "Other 1000 (allowance ng kapatid ko)",
+  "kita tayo sa mall 300": "Shopping 300 (kita tayo sa mall)",
+  "bumili ng alkansya 150": "Other 150 (bumili ng alkansya)",
+  "shopee alkansya 150": "Shopping 150 (shopee alkansya)",
+  "alkansya divisoria 80": "Shopping 80 (alkansya divisoria)",
+  "alkansya sa sm 120": "Shopping 120 (alkansya sa sm)",
+  "alkansya national bookstore 90": "Shopping 90 (alkansya national bookstore)",
+  "gift alkansya 150": "Shopping 150 (gift alkansya)",
+  "kita ana 300": "Other 300 (kita ana)",
+  "kita ana starbucks 300": "Food 300 (kita ana starbucks)",
+  "kita sa jollibee 300": "Food 300 (kita sa jollibee)",
+  "kita sa sine 350": "Leisure 350 (kita sa sine)",
+  "kita sa mall 300": "Shopping 300 (kita sa mall)",
+  "kita ko sa office with friends 500": "Other 500 (kita ko sa office with friends)",
+  "kita ko sa office kapatid ko 500": "Other 500 (kita ko sa office kapatid ko)",
+  "kinita ko si ana 300": "Other 300 (kinita ko si ana)",
 })
 
 const settled: People = [{ name: "Ana", balance: 0 }]
@@ -184,6 +222,13 @@ table("money from someone is never spending, met or not", {
   "tulong galing sa tropa 500": "in 500 (tulong galing sa tropa)",
   "client paid for website 15000": "in 15000 (client paid for website)",
   "customer payment for cake 1500": "in 1500 (customer payment for cake)",
+  "tip from customer 100": "in 100 (tip from customer)",
+  "christmas gift from boss 1000": "in 1000 (christmas gift from boss)",
+  "bayad ng customer sa cake 1200": "in 1200 (bayad ng customer sa cake)",
+  "downpayment ng client 5000": "in 5000 (downpayment ng client)",
+  "client downpayment 5000": "in 5000 (client downpayment)",
+  "nagdeposit si boss 5000": "in 5000 (nagdeposit si boss)",
+  "nagtransfer si ana 500": "in 500 (nagtransfer si ana)",
 })
 
 table("the same verbs the other way round are money out", {
@@ -209,6 +254,9 @@ table("the same verbs the other way round are money out", {
   "laptop back cover payment 500": "Shopping 500 (laptop back cover payment)",
   "nagpadala ng pera kay mama 2000": "Other 2000 (nagpadala ng pera kay mama)",
   "payment from bdo 500": "Other 500 (payment from bdo)",
+  "laptop downpayment 5000": "Shopping 5000 (laptop downpayment)",
+  "motor downpayment 900": "Other 900 (motor downpayment)",
+  "nagtransfer ako kay ana 500": "Other 500 (nagtransfer ako kay ana)",
 })
 
 table("words that could go either way ask", {
@@ -227,6 +275,10 @@ table("words that could go either way ask", {
   "customer returned 500": "Other 500 (customer returned) or in",
   "tulong galing sa dswd 3000": "Other 3000 (tulong galing sa dswd) or in",
   "raket grab 150": "Transport 150 (raket grab) or in",
+  "interest sa bangko 12": "Other 12 (interest sa bangko) or in",
+  "gcash interest 3.50": "Other 3.5 (gcash interest) or in",
+  "christmas gift from landmark 500": "Shopping 500 (christmas gift from landmark) or in",
+  "my birthday gift from kultura 650": "Shopping 650 (my birthday gift from kultura) or in",
 })
 
 table(
@@ -304,6 +356,21 @@ table("who lent whom is in the small words", {
   "lent to me by ana 500": "from Ana 500",
   "loan from ana 500": "from Ana 500",
   "loan galing kay carlo 5000": "from Carlo 5000",
+  "loan to ana 500": "to Ana 500",
+  "loan to kuya jun 2000": "to Kuya Jun 2000",
+  "loan to a friend 500": "to Friend 500",
+  "loan to ana for rent 5000": "to Ana 5000",
+  "nakahiram ako kay ate 1000": "from Ate 1000",
+  "nakautang si ana 150": "to Ana 150",
+  "utang ng kapitbahay 200": "to Kapitbahay 200",
+  "lent 500 to a friend": "to Friend 500",
+  "pahiram kay ate 1000 pang tuition": "to Ate 1000", // she isn't Ate Pang
+  "nagbayad si ben ng utang 500": "from Ben 500",
+  "bayad utang ni ben 500": "from Ben 500",
+  "binayaran na ni ana utang nya 300": "from Ana 300",
+  "partial bayad utang ni ben 500": "from Ben 500",
+  "natanggap ko bayad utang ni ben 500": "from Ben 500",
+  "partial bayad utang kay ben 500": "to Ben 500",
 })
 
 table("a thing, a shop or your own pay is nobody, and a name can be a word", {
@@ -331,6 +398,14 @@ table("a thing, a shop or your own pay is nobody, and a name can be a word", {
   "tita charity borrowed 500": "to Tita Charity 500",
   "gcash borrowed 500": "Other 500 (gcash borrowed)",
   "bayad utang yaya 500": "to Yaya 500",
+  "loan to pay rent 5000": "Bills 5000 (loan to pay rent)",
+  "loan to buy phone 5000": "Bills 5000 (loan to buy phone)",
+  "loan to home credit 1500": "Bills 1500 (loan to home credit)",
+  "loan to coop 1200": "Bills 1200 (loan to coop)",
+  "loan to tala 1200": "Bills 1200 (loan to tala)",
+  "sss loan to pay 1200": "Bills 1200 (sss loan to pay)",
+  "lent tala 500": "to Tala 500",
+  "bayad loan to sss 900": "Bills 900 (bayad loan to sss)",
 })
 
 table("your own money in another pocket isn't logged", {
@@ -361,6 +436,9 @@ table("your own money in another pocket isn't logged", {
   "atm 1000 fee 18": "Other 18 (atm fee)",
   "bdo to gcash 1000 fee 10": "Other 10 (bdo to gcash fee)",
   "gcash to mama 1500 fee 15": "Other 1500 (gcash to mama) + Other 15 (fee)",
+  "nagcash in 500": "? Still your money...",
+  "withdraw 3000 sa atm fee 18": "Other 18 (withdraw sa atm fee)",
+  "atm withdraw 5000 fee 18 lunch 150": "Other 18 (atm withdraw fee) + Food 150 (lunch)",
 })
 
 table("money taken out of savings is said with these words, and only these", {
@@ -379,6 +457,20 @@ table("money taken out of savings is said with these words, and only these", {
   "ipon 1000 galing sa sahod": "to savings 1000 (sahod)",
   "transfer to savings 500": "to savings 500",
   "nag-ipon 500": "to savings 500",
+  "galing sa alkansya 500": "from savings 500",
+  "kinuha sa alkansya 300": "from savings 300",
+  "binuksan ang alkansya 2500": "from savings 2500",
+  "hulog alkansya 50": "to savings 50",
+  "hulog alkansya sukli sa sm 20": "to savings 20 (sukli sm)",
+  "alkansya 50": "to savings 50",
+  "tinabi ko 500": "to savings 500",
+  "nagtabi ako 200 para sa bahay": "to savings 200 (bahay)",
+  "save 3500 from alkansya": "to savings 3500",
+  "savings 3500 galing sa alkansya": "to savings 3500",
+  "binasag alkansya 3500 to savings": "to savings 3500 (binasag)",
+  "transfer 500 from alkansya to savings": "to savings 500",
+  "kinuha 500 sa ipon sa alkansya": "from savings 500",
+  "binasag ang alkansya 3500 para sa laptop": "from savings 3500 (laptop)",
 })
 
 table("a paluwagan is put aside until your turn comes", {
@@ -397,6 +489,8 @@ table("a paluwagan is put aside until your turn comes", {
   "payout paluwagan ni aling nena 10000": "from savings 10000 (paluwagan ni aling nena)",
   "sahod sa paluwagan ni ate 10000": "from savings 10000 (paluwagan ni ate)",
   "paluwagan turn na natin 10000": "from savings 10000 (paluwagan natin)",
+  "ako na sumahod sa paluwagan 10000": "from savings 10000 (paluwagan)",
+  "paluwagan 500 lunch 100": "to savings 500 (paluwagan) + Food 100 (lunch)",
 })
 
 table("some lines have nothing to log, or say it better another way", {
@@ -433,6 +527,20 @@ table("a day still to come isn't spent yet", {
   "bukas 200": "? Say what it's for...",
   "ulam for tomorrow 150": "Food 150 (ulam for tomorrow)",
   "gift for dec 25 500": "Shopping 500 (gift for dec 25)",
+  "dec 20 to 22 hotel 6000": "later Leisure 6000 (hotel for dec 20 to dec 22) 2026-12-20",
+  "hotel 6000 dec 20-22": "later Leisure 6000 (hotel for dec 20 - dec 22) 2026-12-20",
+  "hotel dec 20 to dec 22 6000": "later Leisure 6000 (hotel for dec 20 to dec 22) 2026-12-20",
+  "hotel 12/20-12/22 6000": "later Leisure 6000 (hotel for 12/20 - 12/22) 2026-12-20",
+  "bakasyon from dec 26 to jan 1 20000": "later Leisure 20000 (bakasyon for dec 26 to jan 1) 2026-12-26",
+  "seminar dec 14 to 16 3000": "later Other 3000 (seminar for dec 14 to dec 16) 2026-12-14",
+  "concert dec 20 to 22 ticket 1500": "later Leisure 1500 (concert ticket for dec 20 to dec 22) 2026-12-20",
+  "bukas: grab 200": "later Transport 200 (grab) 2026-12-11",
+  "gift for dec 20 to 22 500": "Shopping 500 (gift for dec 20 to dec 22)",
+  "hotel dec 20th to 22nd, 6000": "later Leisure 6000 (hotel for dec 20 to dec 22) 2026-12-20",
+  "dec 20 to 22: hotel 6000": "later Leisure 6000 (hotel for dec 20 to dec 22) 2026-12-20",
+  "gas 500, hotel dec 20 to 22 6000": "? Write each thing for 20 December...",
+  "dec 20 to 22 hotel 6000, load 100": "? Write each thing for 20 December...",
+  "500 gift dec 20 to 22, gamot 120": "? Write each thing for 20 December...",
 })
 
 table("what's already paid isn't kept for the day it covers", {
@@ -448,7 +556,7 @@ table("what's already paid isn't kept for the day it covers", {
   "never paid rent dec 15 6500": "later Bills 6500 (never paid rent) 2026-12-15",
   "di pa ako nagbayad rent dec 15 6500": "later Bills 6500 (di pa ako nagbayad rent) 2026-12-15",
   "hindi ko binayaran rent dec 15 6500": "later Bills 6500 (hindi ko binayaran rent) 2026-12-15",
-  "will get paid dec 15 18500": "later Other 18500 (will get paid) 2026-12-15",
+  "will get paid dec 15 18500": "? 15 December hasn't come yet...", // it's pay, so it isn't kept as a bill
   "nabayaran rent dec 15 6500": "Bills 6500 (nabayaran rent dec 15)",
   "nakabayad na rent dec 15 6500": "Bills 6500 (nakabayad na rent dec 15)",
   "bayad ko na rent dec 15 6500": "Bills 6500 (bayad ko na rent dec 15)",
@@ -458,6 +566,55 @@ table("what's already paid isn't kept for the day it covers", {
   "globe 11/20 to 12/20 1699": "Bills 1699 (globe 11/20 to 12/20)",
   "rent 6500 dec 1 hanggang dec 31": "Bills 6500 (rent dec 1 hanggang dec 31)",
   "grab kahapon to office 150": "Transport 150 (grab to office) 2026-12-09",
+  "paid hotel dec 20 to 22 6000": "Leisure 6000 (paid hotel dec 20 to dec 22)",
+  "wifi dec 1-31 1500": "Bills 1500 (wifi dec 1 - dec 31)",
+  "gas 500, globe 1699 nov 20 to dec 20": "Transport 500 (gas) + Bills 1699 (globe nov 20 to dec 20)",
+  "hotel dec 20 to dec 22": "? Add an amount...",
+  "rent jan 5 to feb 4 6500": "Bills 6500 (rent jan 5 to feb 4)",
+  "sahod nov 16 to 30 9250": "in 9250 (sahod nov 16 to nov 30)",
+  "lent carlo 15 nov 20 to dec 20": "to Carlo 15",
+})
+
+table("money that moved today for days ahead, or for a week, counts today", {
+  "allowance dec 14-18 1000": "in 1000 (allowance dec 14 - dec 18)",
+  "airbnb dec 20 to 22 6000 split 3": "Leisure 6000 (airbnb dec 20 to dec 22), others 4000",
+  "hotel dec 20 to 22 6000: room 5000, food 1000": "Other 6000 (hotel dec 20 to dec 22)",
+  "hulog paluwagan dec 14-20 500": "to savings 500 (paluwagan dec 14 - dec 20)",
+  "lent ana 500 dec 14 to 18": "to Ana 500",
+  "load dec 14 to 20 99": "Bills 99 (load dec 14 to dec 20)",
+  "sahod dec 7-12 3500": "in 3500 (sahod dec 7 - dec 12)",
+  "sahod nov 30 to dec 5 3500": "in 3500 (sahod nov 30 to dec 5)",
+  "sweldo ni yaya dec 1-7 1500": "Bills 1500 (sweldo ni yaya dec 1 - dec 7)",
+  "sweldo ng driver dec 1-7 3500": "Transport 3500 (sweldo ng driver dec 1 - dec 7)",
+  "school dec 1-5 pamasahe 130": "Transport 130 (school pamasahe dec 1 - dec 5)",
+  "dec 7 to 12: sahod 3500, lunch 85": "in 3500 (sahod dec 7 to dec 12) + Food 85 (lunch)",
+  "lunch 150, sahod 3500 dec 7-12": "Food 150 (lunch) + in 3500 (sahod dec 7 - dec 12)",
+  "jeep 13 grab 180 dec 7-9": "Transport 13 (jeep) + Transport 180 (grab dec 7 - dec 9)",
+  "gas 500 globe 1699 nov 20 to dec 20": "Transport 500 (gas) + Bills 1699 (globe nov 20 to dec 20)",
+  "dec 14-18 allowance 1000, baon 500": "in 1000 (allowance dec 14 - dec 18) + Food 500 (baon)",
+  "dec 20 to 22 airbnb 6000 split 3, gas 500": "Leisure 6000 (airbnb dec 20 to dec 22), others 4000 + Transport 500 (gas)",
+})
+
+table("a price of 2,000 after a day isn't a year", {
+  "hotel dec 20-22 2000": "later Leisure 2000 (hotel for dec 20 - dec 22) 2026-12-20",
+  "hotel dec 20 to 22 2026": "later Leisure 2026 (hotel for dec 20 to dec 22) 2026-12-20",
+  "2 pax hotel dec 20 to 22 2026": "later Leisure 2026 (2 pax hotel for dec 20 to dec 22) 2026-12-20",
+  "rent nov 20 to dec 20 2000": "Bills 2000 (rent nov 20 to dec 20)",
+  "meralco nov 10 - dec 9 2030": "Bills 2030 (meralco nov 10 - dec 9)",
+  "sahod dec 1-15 2000, lunch 150": "in 2000 (sahod dec 1 - dec 15) + Food 150 (lunch)",
+  "gas 500, hotel dec 20 to 22 2030": "? Write each thing for 20 December...",
+  "gas 500, hotel dec 3 2000": "Transport 500 (gas) + Leisure 2000 (hotel) 2026-12-03",
+  "hotel dec 20 to 22 2026 6000": "later Leisure 6000 (hotel for dec 20 to dec 22 2026) 2026-12-20",
+  "bakasyon 20000 dec 28 to jan 2 2027": "later Leisure 20000 (bakasyon for dec 28 to jan 2 2027) 2026-12-28",
+  "laptop 45000 dec 3 2025": "Shopping 45000 (laptop) 2025-12-03",
+})
+
+test("a stay that was kept is paid by its own line, before it or on the day", () => {
+  const kept = readLine("dec 20 to 22 hotel 6000", context())
+  assert.ok(kept.kind === "later")
+  const line = `${kept.draft.note} ${kept.draft.amount / 100}`
+  assert.equal(read(line), `Leisure 6000 (${kept.draft.note})`)
+  assert.equal(read(`${line} dec 20`, [], "2026-12-21"), `Leisure 6000 (${kept.draft.note}) 2026-12-20`)
 })
 
 test("a loan keeps the day it comes back in its note", () => {
@@ -528,6 +685,16 @@ table("a day gone by is found in the middle of a line too", {
   "black friday shoes 900": "Shopping 900 (black friday shoes)",
   "saturday grocery 900": "Groceries 900 (saturday grocery)",
   "gas pipe 3/8 120": "Transport 120 (gas pipe 3/8)",
+  "resort dec 3 to 6 15000": "Leisure 15000 (resort dec 3 to dec 6) 2026-12-03",
+  "hotel nov 28 to 30 4500": "Leisure 4500 (hotel nov 28 to nov 30) 2026-11-28",
+  "dec 9: lunch 120": "Food 120 (lunch) 2026-12-09",
+  "dec 9: lunch 120, coffee 90": "Food 120 (lunch) 2026-12-09 + Food 90 (coffee) 2026-12-09",
+  "parking dec 5 - 50": "Transport 50 (parking) 2026-12-05",
+  "dec 5 - 13 jeep": "Transport 13 (jeep) 2026-12-05",
+  "lunch dec 9 - 2 pax 300": "Food 300 (lunch - 2 pax) 2026-12-09",
+  "dec 5 - 20 pandesal 60": "Food 60 (20 pandesal) 2026-12-05", // the dash comes after the day, and 20 is how many
+  "dec 3 to 5 hotel 6000, food 2000": "Leisure 6000 (hotel dec 3 to dec 5) 2026-12-03 + Food 2000 (food dec 3 to dec 5) 2026-12-03",
+  "hotel dec 3 to 5 6000, gas 500": "Leisure 6000 (hotel dec 3 to dec 5) 2026-12-03 + Transport 500 (gas)",
 })
 
 table("every price on the line is counted", {
@@ -575,6 +742,39 @@ table("every price on the line is counted", {
   "lunch 150 kahapon, coffee 90": "Food 150 (lunch) 2026-12-09 + Food 90 (coffee)",
   "lunch 150 dec 8, coffee 90 dec 9": "Food 150 (lunch) 2026-12-08 + Food 90 (coffee) 2026-12-09",
   "suweldo 18500, paid rent dec 15 6500": "in 18500 (suweldo) + Bills 6500 (paid rent dec 15)",
+  "2 siomai 30 each coke 25": "Food 60 (2 siomai) + Food 25 (coke)",
+  "siomai 30 each coke 25": "Food 30 (siomai each) + Food 25 (coke)", // not 25 of them
+  "coke 25 2 siomai 30 each": "Food 25 (coke) + Food 60 (2 siomai)",
+  "12 eggs 9 each coke 25": "Groceries 108 (12 eggs) + Food 25 (coke)",
+  "10 pandesal 30 kape 25": "Food 30 (10 pandesal) + Food 25 (kape)",
+  "12 itlog 110 tinapay 60": "Groceries 110 (12 itlog) + Food 60 (tinapay)",
+  "mercury 25 haircut 150": "Health 25 (mercury) + Health 150 (haircut)",
+  "watsons 25 salon 350": "Health 25 (watsons) + Health 350 (salon)",
+  "southstar 20 checkup 500": "Health 20 (southstar) + Health 500 (checkup)",
+  "ulam 80 kanin 15 zzqx 20": "Food 80 (ulam) + Food 15 (kanin) + Other 20 (zzqx)",
+  "taho 25 pandesal 30 mineral 20": "Food 25 (taho) + Food 30 (pandesal) + Food 20 (mineral)",
+  "rent 5k, 2k kuryente": "Bills 5000 (rent) + Bills 2000 (kuryente)",
+  "grocery 1500, 200 load, jeep 13": "Groceries 1500 (grocery) + Bills 200 (load) + Transport 13 (jeep)",
+  "lunch 150, 90 coffee": "Food 150 (lunch) + Food 90 (coffee)", // nobody has 90 coffees
+  "lunch 150 withdrawal fee 18": "Food 150 (lunch) + Other 18 (withdrawal fee)",
+  "grab 180 h and m 500": "Transport 180 (grab) + Shopping 500 (h and m)",
+  "grab 180 going home, dinner 250": "Transport 180 (grab going home) + Food 250 (dinner)",
+  "lunch 150 + 2 coffee 180": "Food 150 (lunch) + Food 180 (2 coffee)",
+  "lunch 150 + 2 kape @45": "Food 150 (lunch) + Food 90 (2 kape)",
+  "lunch 150, downpayment sa motor 5000": "Food 150 (lunch) + Other 5000 (downpayment sa motor)",
+  "kape 35 & pandesal 20": "Food 35 (kape) + Food 20 (pandesal)",
+  "benta 1200 bili ng paninda 800": "in 1200 (benta) + Other 800 (bili ng paninda)",
+  "sent mama 5000 load 100": "Other 5000 (sent mama) + Bills 100 (load)",
+  "rent dec 6000 kuryente 900": "Bills 6000 (rent dec) + Bills 900 (kuryente)",
+  "jeep 13 + 13 lunch 85": "Transport 26 (jeep) + Food 85 (lunch)",
+  "jeep 13 + 13 pandesal 30": "Transport 26 (jeep) + Food 30 (pandesal)", // the same fare again, not 13 pandesal
+  "grab 180 + 20 tip lunch 150": "Transport 200 (grab) + Food 150 (tip lunch)",
+  "lunch 150 + 12 eggs 110": "Food 150 (lunch) + Groceries 110 (12 eggs)",
+  "load 50 + 5 dec 8": "Bills 55 (load) 2026-12-08",
+  "kuha sa ipon 2500, shoes 1200": "from savings 2500 + Shopping 1200 (shoes)",
+  "binuksan ko alkansya 500, shoes 1200": "from savings 500 + Shopping 1200 (shoes)",
+  "coke 25, galing sa alkansya 2000": "Food 25 (coke) + from savings 2000",
+  "laptop 45000, 30000 from savings": "Shopping 45000 (laptop)",
 })
 
 table("a total isn't something else bought", {
@@ -583,6 +783,8 @@ table("a total isn't something else bought", {
   "lunch 150, coffee 90, grand total 240": "Food 150 (lunch) + Food 90 (coffee)",
   "lunch 150, coffee 90, total 230": "Food 230 (lunch 150, coffee 90, total)", // one that doesn't add up shows, with what's left
   "total gas 500, snacks 100": "Transport 500 (total gas) + Food 100 (snacks)",
+  "milk 95, eggs 90, bread 60 = 245": "Groceries 95 (milk) + Groceries 90 (eggs) + Food 60 (bread)",
+  "milk 95 + bread 60 = 155": "Groceries 95 (milk) + Food 60 (bread)",
 })
 
 table("a loan on a line with other things stays apart from them", {
@@ -595,6 +797,15 @@ table("a loan on a line with other things stays apart from them", {
   "rent 5000 utang 1500": "Bills 5000 (rent utang 1500)",
   "dinner 1200, ana owes me 400": "Food 1200 (dinner), Ana 400",
   "dinner 1200, ana owes 1400": "? Their share is more...",
+  "loan to kuya jun 300 manok 180": "to Kuya Jun 300 + Groceries 180 (manok)",
+  "lent ana 500 and ben 300": "to Ana 500",
+  "sahod 15000, bayad utang kay ana 500": "in 15000 (sahod) + to Ana 500",
+  "lunch 150, sundo 60, bayad utang ni ben 500": "Food 150 (lunch) + Other 60 (sundo) + from Ben 500",
+  "bayad utang ni ben 500, sundo 60": "from Ben 500 + Other 60 (sundo)",
+  "sundo 60, lent ana 500": "Other 60 (sundo) + to Ana 500",
+  "hiram kay ana 500, ben 300": "from Ana 500",
+  "utang ni ana 500, ben 300": "to Ana 500",
+  "dinner 1200 ana owes 400, grab 180": "Food 1200 (dinner), Ana 400 + Transport 180 (grab)",
 })
 
 table("a number about the same purchase isn't another one", {
@@ -636,6 +847,17 @@ table("a number about the same purchase isn't another one", {
   "netflix 549 my share 137": "Bills 549 (netflix my share 137)",
   "photo frame 8x10 print 100": "Shopping 100 (photo frame 8x10 print)",
   "bedsheet 36x75 pillow 300": "Shopping 300 (bedsheet 36x75 pillow)",
+  "grocery 900, 12 eggs": "Groceries 900 (grocery 12 eggs)",
+  "netflix 549, my share 137": "Bills 549 (netflix my share 137)",
+  "shopee 599 voucher 50 grab 180": "Shopping 599 (shopee voucher 50) + Transport 180 (grab)",
+  "laptop 25000, downpayment 5000": "Shopping 25000 (laptop downpayment 5000)",
+  "shopee 599 voucher 50 lazada 300 voucher 20": "Shopping 599 (shopee voucher 50) + Shopping 300 (lazada voucher 20)",
+  "shopee 599, less voucher 50, grab 180": "Shopping 599 (shopee less voucher 50) + Transport 180 (grab)",
+  "shopee 599, voucher 50, less coins 10, grab 180": "Shopping 599 (shopee voucher 50 less coins 10) + Transport 180 (grab)",
+  "lunch 350, less senior discount 70, grab 180": "Food 350 (lunch less senior discount 70) + Transport 180 (grab)",
+  "laptop 25000 monthly 2100": "Shopping 25000 (laptop monthly 2100)",
+  "lunch 150 coffee 90 cash 300": "Food 300 (lunch 150 coffee 90 cash)",
+  "350 pen 20": "Shopping 350 (pen 20)",
 })
 
 table("beside a total, the price of one is only a detail", {
@@ -652,6 +874,9 @@ table("beside a total, the price of one is only a detail", {
   "itlog 12 @ 9": "Groceries 108 (itlog 12)",
   "100 pcs sticker @ 5": "Shopping 500 (100 pcs sticker)",
   "100 pandesal 5 each": "Food 500 (100 pandesal)",
+  "isaw 5 each 10 pcs": "Food 50 (isaw 10 pcs)",
+  "kape 40 each 3": "Food 120 (kape 3)",
+  "siomai 30 each with coke 25 kanina": "Food 30 (siomai each with coke 25 kanina)",
 })
 
 table("a number that isn't a price doesn't become one", {
@@ -689,6 +914,10 @@ table("a split keeps its names, wherever it stands", {
   "lunch 300 with ana": "Food 300 (lunch with ana)",
   "dinner 1200 kasama si ana": "Food 1200 (dinner kasama si ana)",
   "split type aircon 25000": "Shopping 25000 (split type aircon)",
+  "dinner 900 split 3, grab 240": "Food 900 (dinner), others 600 + Transport 240 (grab)",
+  "dinner 900 split 3 grab 240": "Food 900 (dinner), others 600 + Transport 240 (grab)",
+  "dinner 900 split with ana, grab 240": "Food 900 (dinner), Ana 450 + Transport 240 (grab)",
+  "dinner 900 split with ana grab 240": "Food 900 (dinner grab 240), Ana 450",
 })
 
 table("Tagalog makes a verb of anything, and the thing still says what it was", {
@@ -702,6 +931,12 @@ table("Tagalog makes a verb of anything, and the thing still says what it was", 
   "hulog motor 2500": "Bills 2500 (hulog motor)",
   "bumili ng bigas 1250": "Groceries 1250 (bumili ng bigas)",
   "cellphone 5000": "Shopping 5000 (cellphone)",
+  "pagkain 200": "Food 200 (pagkain)",
+  "pa-xerox 15": "Shopping 15 (pa-xerox)",
+  "pang-load 100": "Bills 100 (pang-load)",
+  "namalengke 850": "Groceries 850 (namalengke)",
+  "palaundry 150": "Bills 150 (palaundry)",
+  "home credit cellphone 1100": "Bills 1100 (home credit cellphone)",
 })
 
 test("what a line leaves out or changes is said before it's saved", () => {
@@ -732,6 +967,7 @@ test("a large amount for something unknown offers that it came in, and saying so
   for (const line of ["zumbayanihan 500", "jollibee 5000", "suweldo 18500", "donation 5000", "5000", "padala kay mama 500"]) assert.ok(!entry(line).asks, line)
   for (const line of ["bigay kay nanay 2000", "binigyan ko ng 1000 si mama", "sent to mama 1000", "gave mama 1000", "gcash kay mama 1000", "pinadala ko kay nanay 3000"])
     assert.ok(!entry(line).asks, `${line}: it went out`)
+  assert.ok(entry("zumbayanihan nov 16 to 30 5000").asks, "those are days, not somebody it went to")
   assert.ok(entry("nakuha kay ana 5000").asks)
   for (const line of ["kinuha ko kay ana 5000", "nakolekta kay ana 3000", "naningil ako kay ana 5000", "nabawi kay ana 2000"]) assert.ok(entry(line).asks, `${line}: it came from her`)
   const { draft: d } = entry("zumbayanihan 5000").r
@@ -763,7 +999,25 @@ const verbs =
     " "
   )
 const small = "ako ko ni nina si sina kay sa ng na at and the to for by me i my para mga , + & @ x each ways".split(" ")
-const dates = ["bukas", "kahapon", "yesterday", "next friday", "last friday", "nung lunes", "dec 18", "jan 5", "12/18", "dec 3 2026", "sa sabado", "3 days ago", "tomorrow"]
+const dates = [
+  "dec 20 to 22",
+  "dec 3 to 5",
+  "nov 20 to dec 20",
+  "12/1-12/15",
+  "bukas",
+  "kahapon",
+  "yesterday",
+  "next friday",
+  "last friday",
+  "nung lunes",
+  "dec 18",
+  "jan 5",
+  "12/18",
+  "dec 3 2026",
+  "sa sabado",
+  "3 days ago",
+  "tomorrow",
+]
 const names = ["ana", "ben", "carlo", "mama", "tita baby", "ate"]
 
 test("no line at all breaks it, or gives an amount that wasn't typed", () => {
