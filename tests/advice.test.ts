@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { canAfford } from "../src/lib/advice/afford.ts"
 import { questions } from "../src/lib/advice/ask.ts"
-import { factsOf } from "../src/lib/advice/facts.ts"
+import { factsOf, paydays } from "../src/lib/advice/facts.ts"
 import { advise, LIMITS, runsOut, shortlist, verdict, type Card } from "../src/lib/advice/rules.ts"
 import { setBudget } from "../src/lib/budget.ts"
 import { pad, shiftDay } from "../src/lib/dates.ts"
@@ -163,6 +163,25 @@ test("payday names the goal, by your own rule when you have one", () => {
   assert.equal(kind({ ...data, aside: 15 }, "2026-12-15", "payday")!.headline, "Payday: ₱3,000 for Laptop")
   const dated = { ...data, goals: [{ ...goals[0], by: "2028-06-15" }] }
   assert.equal(kind(dated, "2026-12-15", "payday")!.headline, "Payday: ₱2,350 for Laptop", "₱45,000 over 19 months")
+})
+
+test("a payday is a rhythm, not money that comes every few days", () => {
+  const on = (...dates: string[]) => dates.map((date, i) => ({ id: `${i}`, date, amount: 1500000, note: "salary", item: "salary", at: i }))
+  assert.deepEqual(paydays(on("2026-10-15", "2026-10-30", "2026-11-13", "2026-11-30", "2026-12-15"), "2026-12-16"), { gap: 15, next: "2026-12-30" })
+  assert.deepEqual(paydays(on("2026-10-31", "2026-11-30"), "2026-12-02"), { gap: 30, next: "2026-12-31" }, "two a month apart are enough")
+  assert.equal(paydays(on("2026-10-31", "2026-11-30"), "2027-01-02")?.next, "2027-01-03", "two days late is any day now")
+  assert.equal(paydays(on("2026-12-04", "2026-12-11", "2026-12-18"), "2026-12-20")?.next, "2026-12-25", "weekly")
+  for (const none of [on("2026-12-01"), on("2026-12-01", "2026-12-04", "2026-12-07", "2026-12-10"), on("2026-08-03", "2026-08-29", "2026-10-10", "2026-10-14", "2026-12-01")])
+    assert.equal(paydays(none, "2026-12-20"), null)
+  const small = [...on("2026-10-15", "2026-10-30", "2026-11-15", "2026-11-30"), { ...on("2026-12-02")[0], amount: 20000 }]
+  assert.equal(paydays(small, "2026-12-03")?.next, "2026-12-15", "a small gift in between isn't pay")
+})
+
+test("a month that was given up after a few days doesn't make a usual one cheaper", () => {
+  const data = book([...daily("2026-10-01", "2026-10-31", 500), ...daily("2026-11-01", "2026-11-03", 60), ...daily("2026-12-01", "2026-12-20", 500)], { budget: 500000 })
+  assert.match(kind(data, "2026-12-20", "budget-over")!.reason, /^They usually come to about ₱15,500/)
+  const asked = questions(factsOf(data, "2026-12-20")).map((q) => q.id)
+  assert.ok(!asked.includes("changed") && !asked.includes("record"), String(asked))
 })
 
 test("a big bill ahead is spread over the paydays before it, less what's saved for it already", () => {
@@ -333,6 +352,8 @@ test("can I afford it: the budget, the cash and the goal all get a say", () => {
     ["tight", "It works if the next 16 days stay near ₱297."].map((x, i) => (i ? canAfford(15000, factsOf(near, "2026-12-15")).detail : x))
   )
   // The last day of a month, and a price past any budget: still an answer, never NaN.
+  const spent = canAfford(15000, factsOf(setBudget(book(entries), "2026-10", 400000, undefined, 1), "2026-12-15"))
+  assert.deepEqual([spent.headline, spent.detail], ["December's budget is used up already", "With this it would be ₱650 past it."])
   for (const day of ["2026-12-31", "2026-12-01"]) assert.doesNotMatch(JSON.stringify(canAfford(99_999_999_900, factsOf(data, day))), /NaN|Infinity|null/)
 })
 

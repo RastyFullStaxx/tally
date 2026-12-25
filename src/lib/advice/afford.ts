@@ -49,6 +49,15 @@ export function canAfford(price: number, f: Facts): Answer {
   if (room >= 0 && !(tighter === "pocket" && room < needs * left))
     return { verdict: "tight", headline: "Yes, but the rest gets tight", detail: `It works if the next ${left === 1 ? "day stays" : `${left} days stay`} near ${pesos(each)}.`, sums }
 
+  // Already past it before this: saying it doesn't fit would only be half of it.
+  if (plan && tighter === "budget" && room + price < 0)
+    return {
+      verdict: "no",
+      headline: `${monthName(f.month)}'s budget is used up already`,
+      detail: `With this it would be ${pesos(-room)} past it${f.dueTotal ? ", bills to come included" : ""}.`,
+      sums,
+    }
+
   const wait = tighter === "pocket" ? until : null
   const next = monthName(shiftMonth(f.month, 1))
   const weekly = goal?.pace ? (goal.pace / 30) * 7 : 0

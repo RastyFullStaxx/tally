@@ -1,9 +1,9 @@
 // Questions a person would ask someone who knows their money, answered from the notebook with the sums shown. Only the ones
 // it can answer today are offered, so an answer is never "not enough data".
 import { billsOf, dueBetween } from "../bills.ts"
-import { between, monthBook, total } from "../book.ts"
+import { between, total } from "../book.ts"
 import { dayOf, daysBetween, longDate, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
-import { forecastMonth } from "../forecast.ts"
+import { completeness, forecastMonth, MOST_DAYS } from "../forecast.ts"
 import { formatPesoWhole as pesos, roundDown } from "../format.ts"
 import type { Cadence } from "../model.ts"
 import { days, isChoice, list, nameOf, row, short, up, type Line } from "./card.ts"
@@ -71,8 +71,8 @@ function balance(f: Facts): Reply | null {
 /** This month against the same days of the last one, by what moved most. */
 function changed(f: Facts): Reply | null {
   const before = shiftMonth(f.month, -1)
-  if (!f.book.first || f.book.first > `${before}-05` || dayOf(f.today) < 3) return null
-  const last = monthBook(f.book, before)
+  const last = fullMonths(f.book, f.month, 1)[0]
+  if (last?.key !== before || dayOf(f.today) < 3 || !f.now.spends.length || f.complete.share < 0.4) return null
   const upTo = between(last.spends, `${before}-01`, `${before}-${String(Math.min(dayOf(f.today), last.days)).padStart(2, "0")}`)
   const now = total(f.now.spends.filter((s) => s.date <= f.today))
   const then = total(upTo)
@@ -80,7 +80,6 @@ function changed(f: Facts): Reply | null {
     .map((c) => ({ name: c.name, by: total(f.now.spends.filter((s) => s.category === c.key && s.date <= f.today)) - total(upTo.filter((s) => s.category === c.key)) }))
     .filter((c) => Math.abs(c.by) >= 10000)
     .sort((a, b) => Math.abs(b.by) - Math.abs(a.by))
-  if (!now && !then) return null
   const gap = now - then
   const name = monthName(before)
   return {
@@ -222,7 +221,8 @@ function trackRecord(f: Facts): Reply | null {
   const month = shiftMonth(f.month, -1)
   const m = f.book.months.get(month)
   const then = `${month}-15`
-  if (!m || !f.book.first || f.book.first > `${month}-01`) return null
+  // A month that wasn't written down to its end can't say how good the forecast was.
+  if (!m || !f.book.first || f.book.first > `${month}-01` || completeness(f.data, `${month}-${m.days}`).share < MOST_DAYS) return null
   const data = { ...f.data, entries: f.data.entries.filter((e) => e.date <= then) }
   const said = forecastMonth(data, then, billsOf(data, then))
   if (said.trust === "none") return null

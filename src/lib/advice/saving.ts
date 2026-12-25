@@ -22,7 +22,7 @@ export function spare(f: Facts): number | null {
   const need = f.ahead.need + f.ahead.likely
   if (f.cash.known) return f.cash.amount - need
   const { pay, window } = f
-  if (!pay || !window || window.income <= window.spent) return null
+  if (!pay || !window || window.income <= window.spent || pay.sinceDays > (pay.gap ?? 30)) return null
   return total(between(f.book.incomes, pay.last.date, f.today)) - total(between(f.book.spends, pay.last.date, f.today)) - need
 }
 

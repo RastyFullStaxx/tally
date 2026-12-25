@@ -10,6 +10,7 @@ import { dayInMonth, dayOf, daysBetween, daysIn, monthOf, shiftDay, shiftMonth }
 import { savingsOf, type Savings } from "../goals.ts"
 import type { Data } from "../model.ts"
 import { peopleOf, type Person } from "../people.ts"
+import { oldLoans } from "../tidy.ts"
 
 export const median = (xs: readonly number[]) => {
   const s = [...xs].sort((a, b) => a - b)
@@ -82,14 +83,21 @@ function limitsBefore(data: Data, book: Book, month: string, today: string): Fac
   })
 }
 
-/** Full months before this one, newest first: tracking had begun by the 5th, and something was spent. */
+/** The part of a month's days that has to have an entry before it says anything about a usual month. */
+const KEPT_UP = 0.4
+const loggedIn = (book: Book, m: MonthBook) => m.daily.filter((_, i) => book.logged.has(dayInMonth(m.key, i + 1))).length
+
+/**
+ * Full months before this one, newest first: tracking had begun by the 5th, and it went on. A month that was given up after
+ * three days isn't a cheap one.
+ */
 export function fullMonths(book: Book, month: string, most = 6): MonthBook[] {
   const months: MonthBook[] = []
   for (let i = 1; i <= most; i++) {
     const key = shiftMonth(month, -i)
     if (!book.first || book.first > `${key}-05`) break
     const m = book.months.get(key)
-    if (m && m.spent > 0) months.push(m)
+    if (m && m.spent > 0 && loggedIn(book, m) >= m.days * KEPT_UP) months.push(m)
   }
   return months
 }
@@ -127,6 +135,8 @@ export function paydays(incomes: readonly Money[], today: string): { gap: number
   const gaps = days.slice(1).map((d, i) => daysBetween(days[i], d)).slice(-6) // prettier-ignore
   if (!gaps.length) return null
   const gap = Math.round(median(gaps))
+  // Money that comes every few days is sales or favours, not pay.
+  if (gap < 6) return null
   const monthly = gap >= 28 && gap <= 31
   const twice = gap >= 13 && gap <= 17
   if (gaps.length === 1 ? !(monthly || (twice && gap <= 16)) : median(gaps.map((g) => Math.abs(g - gap))) > Math.max(2, gap * 0.25)) return null
@@ -196,7 +206,9 @@ export function factsOf(data: Data, today: string): Facts {
 
   const start = [first, shiftDay(today, -28)].sort()[1]
   const lately = daysBetween(start, today)
-  const odd = unusual(data, today, bills)
+  // An old line that was really a loan isn't a big buy. The card about those comes first.
+  const lent = new Set(oldLoans(data.entries).map((e) => e.id))
+  const odd = unusual(data, today, bills).filter((s) => !lent.has(s.id))
   const strange = new Set(odd)
   const basics = lately >= 7 ? Math.round(basicsIn(between(book.spends, start, shiftDay(today, -1)), lately, categories, strange)) : null
 
