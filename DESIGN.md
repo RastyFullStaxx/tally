@@ -46,7 +46,7 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
 - **Buttons.** `primary` for the one main action, `soft` (gold text) for another action, `quiet` for a choice, `plain` in
   a title or header, `danger` to remove. Pick a kind; a colour passed in a class loses to the kind's own.
 - **Large text.** Rows, titles and buttons wrap, and `Hero` figures shrink to one line. Everything fits at 320 px, and at
-  390 px with text at 200%.
+  390 px with text at 200%: there an entry's category goes under its name (a container measured in `em`).
 - **Fields.** A picker has an arrow, so it isn't taken for a text field. A tap on an amount selects it, so typing replaces it.
   An empty amount shows a 0 with a gold line under it and says what to do.
 - **Lists of dates.** A bill starts with its date as a small calendar leaf (`DateTile`): eight bills are eight days, not eight
@@ -94,9 +94,16 @@ surface. Change a hue or the order and check again: neighbours need to stay apar
 
 ## Advice cards
 
-One headline, one reason, one button that does something in the app. At most three show: one warning if there is one, one
-good thing if it's true. How a card was worked out waits behind "Why?". The limits (48, 120 and 24 characters, two peso
-amounts at most) are held by `tests/advice.test.ts` over several hundred made-up days.
+One headline, one reason, one button that does something in the app. At most three show: two warnings at the most, one good
+thing if it's true, and one way to save or spend less. Their word says how soon: "Do now", "Coming up", "Worth a look",
+"Going well". What stays true for weeks takes turns, so the screen is never the same nagging for a month. How a card was
+worked out waits behind "Why?", with the official rule it rests on, its source and the day it was checked. The limits (48, 120
+and 24 characters, two peso amounts at most) are held by `tests/advice.test.ts` over several hundred made-up days.
+
+The first card comes right after the sentence it's about. Questions sit in one row that runs off the edge, only the ones this
+notebook can answer today, and one answer shows at a time. An answer is a sentence and the sums under it, which add up.
+
+News is never beside advice. It's the last card, off until it's switched on, and it says whose headlines they are.
 
 ## The cat and the objects
 

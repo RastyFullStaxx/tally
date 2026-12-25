@@ -8,7 +8,7 @@ Advice sometimes rests on a rule from outside: when 13th month pay is due, what 
 were in the code with no source, no date and no way to notice they'd changed. In 2026 alone, fares, wages and the cap on card
 installments changed in the middle of the year.
 
-News was asked for too. It's the first thing in Tally that comes from somewhere else while the app is in use.
+News would be the first thing in Tally that comes from somewhere else while the app is in use.
 
 ## Decision
 
