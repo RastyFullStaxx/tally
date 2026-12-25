@@ -1,62 +1,19 @@
-import { useId, useState, type FormEvent } from "react"
+import { useState } from "react"
 
 import { saveReading } from "@/app/actions"
 import { Cat } from "@/components/Cat"
 import { EntryRow } from "@/components/EntryRow"
 import { ShareIcon } from "@/components/icons"
 import { Button } from "@/components/ui/Button"
-import { BigPeso, Field, PesoField } from "@/components/ui/Field"
+import { PesoField } from "@/components/ui/Field"
 import { Hero } from "@/components/ui/Hero"
 import { localDate, shortDate } from "@/lib/dates"
 import { formatPeso } from "@/lib/format"
-import { withGoal } from "@/lib/ledger"
 import { MAX_AMOUNT, parseAmount } from "@/lib/parse"
 import type { Data } from "@/lib/model"
 import { peopleOf } from "@/lib/people"
 import { Frame } from "@/sheets/Frame"
-import { change } from "@/store/notebook"
 import { closeSheet, openSheet } from "@/store/ui"
-
-export function GoalSheet({ data }: { data: Data }) {
-  const form = useId()
-  const [name, setName] = useState(data.goal?.name ?? "")
-  const [text, setText] = useState(data.goal ? String(data.goal.amount / 100) : "")
-  const amount = parseAmount(text)
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    if (!amount || !name.trim()) return
-    change((d) => withGoal(d, { name: name.trim(), amount }, Date.now()))
-    closeSheet()
-  }
-  return (
-    <Frame title="Savings goal" action={{ label: "Save", form, off: !amount || !name.trim() }}>
-      <form id={form} onSubmit={save} className="space-y-3">
-        <Cat pose="saving" size={120} className="mx-auto" />
-        <BigPeso label="Goal amount in pesos" value={text} placeholder="50,000" onText={setText} />
-        <Field
-          label="What it's for"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Emergency fund"
-          autoComplete="off"
-          hint="Naming it helps: people save more toward a thing than toward a number."
-        />
-        {data.goal && (
-          <Button
-            kind="danger"
-            className="-ml-4"
-            onClick={() => {
-              change((d) => withGoal(d, undefined, Date.now()))
-              closeSheet()
-            }}
-          >
-            Remove the goal
-          </Button>
-        )}
-      </form>
-    </Frame>
-  )
-}
 
 /** What's open between you and one person, and settling it. */
 export function PersonSheet({ data, personKey }: { data: Data; personKey: string }) {

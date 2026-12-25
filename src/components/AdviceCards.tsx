@@ -1,28 +1,32 @@
 import { useState } from "react"
 
 import { act } from "@/app/actions"
-import { AlertIcon, CheckCircleIcon, DownIcon, SearchIcon, ThumbDownIcon, ThumbUpIcon } from "@/components/icons"
+import { AlertIcon, BulbIcon, CalendarIcon, CheckCircleIcon, DownIcon, LinkIcon, ThumbDownIcon, ThumbUpIcon } from "@/components/icons"
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
-import type { Card as Advice } from "@/lib/advice/rules"
+import { isSafety, type Card as Advice } from "@/lib/advice/rules"
+import { fact } from "@/lib/advice/sources"
 import { cx } from "@/lib/cx"
+import { shortDate } from "@/lib/dates"
 import type { TipVote } from "@/lib/model"
 
 const LOOK = {
   now: { icon: AlertIcon, color: "text-coral", word: "Do now" },
-  look: { icon: SearchIcon, color: "text-faint", word: "Worth a look" },
+  soon: { icon: CalendarIcon, color: "text-faint", word: "Coming up" },
+  look: { icon: BulbIcon, color: "text-faint", word: "Worth a look" },
   good: { icon: CheckCircleIcon, color: "text-mint", word: "Going well" },
 }
 
-type Props = { card: Advice; vote?: 1 | -1; onVote: (card: Advice, vote: 1 | -1) => void }
+type Props = { card: Advice; today: string; vote?: 1 | -1; onVote: (card: Advice, vote: 1 | -1) => void }
 
 /** One piece of advice: one figure, one reason, one thing to do. How it was worked out waits behind "Why?". */
-function AdviceCard({ card, vote, onVote }: Props) {
+function AdviceCard({ card, today, vote, onVote }: Props) {
   const [open, setOpen] = useState(false)
   const { icon: Icon, color, word } = LOOK[card.group]
+  const source = card.fact && fact(card.fact, today)
   return (
     <Card>
-      <p className={cx("flex items-center gap-1.5 text-small", card.group === "look" ? "text-faint" : color)}>
+      <p className={cx("flex items-center gap-1.5 text-small", color)}>
         <Icon className="size-4" />
         {word}
       </p>
@@ -54,36 +58,48 @@ function AdviceCard({ card, vote, onVote }: Props) {
               </div>
             ))}
           </dl>
-          <div className="mt-2 flex items-center justify-between text-small text-faint">
-            <span>{vote === 1 ? "Thanks, noted" : "Was this useful?"}</span>
-            <span className="-mr-2 flex">
-              <button
-                type="button"
-                aria-label="Useful"
-                aria-pressed={vote === 1}
-                onClick={() => onVote(card, 1)}
-                className={cx("flex size-11 pressable items-center justify-center rounded-full active:bg-press", vote === 1 && "text-gold")}
-              >
-                <ThumbUpIcon className="size-4.5" />
-              </button>
-              <button type="button" aria-label="Not useful" onClick={() => onVote(card, -1)} className="flex size-11 pressable items-center justify-center rounded-full active:bg-press">
-                <ThumbDownIcon className="size-4.5" />
-              </button>
-            </span>
-          </div>
+          {source && (
+            <p className="mt-3 text-small text-muted">
+              {source.line}{" "}
+              <a href={source.url} target="_blank" rel="noopener noreferrer" className="relative inline-flex items-center gap-1 text-gold after:absolute after:-inset-3">
+                {source.source}, checked {shortDate(source.checked)}
+                <LinkIcon className="size-3.5" />
+              </a>
+            </p>
+          )}
+          {/* What keeps you out of trouble always shows, so it isn't asked about. */}
+          {!isSafety(card.kind) && (
+            <div className="mt-2 flex items-center justify-between text-small text-faint">
+              <span>{vote === 1 ? "Thanks, noted" : "Was this useful?"}</span>
+              <span className="-mr-2 flex">
+                <button
+                  type="button"
+                  aria-label="Useful"
+                  aria-pressed={vote === 1}
+                  onClick={() => onVote(card, 1)}
+                  className={cx("flex size-11 pressable items-center justify-center rounded-full active:bg-press", vote === 1 && "text-gold")}
+                >
+                  <ThumbUpIcon className="size-4.5" />
+                </button>
+                <button type="button" aria-label="Not useful" onClick={() => onVote(card, -1)} className="flex size-11 pressable items-center justify-center rounded-full active:bg-press">
+                  <ThumbDownIcon className="size-4.5" />
+                </button>
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </Card>
   )
 }
 
-export function AdviceCards({ top, more, votes = [], onVote }: { top: Advice[]; more: Advice[]; votes?: TipVote[]; onVote: Props["onVote"] }) {
+export function AdviceCards({ top, more, today, votes = [], onVote }: { top: Advice[]; more: Advice[]; today: string; votes?: TipVote[]; onVote: Props["onVote"] }) {
   const [all, setAll] = useState(false)
   const mine = new Map(votes.map((v) => [v.id, v.vote]))
   return (
     <>
       {[...top, ...(all ? more : [])].map((card) => (
-        <AdviceCard key={card.id} card={card} vote={mine.get(card.id)} onVote={onVote} />
+        <AdviceCard key={card.id} card={card} today={today} vote={mine.get(card.id)} onVote={onVote} />
       ))}
       {more.length > 0 && !all && (
         <Button kind="plain" size="small" onClick={() => setAll(true)} className="self-center">

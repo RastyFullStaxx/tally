@@ -15,6 +15,7 @@ import {
   withCarry,
   withCheck,
   withGoal,
+  withoutGoal,
   withPlanned,
   withQuiet,
   withVote,
@@ -23,7 +24,7 @@ import {
   withoutQuiet,
 } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
-import { EXPENSES, type CategorySetting, type Check, type Data, type Entry, type PlannedBill, type TipVote } from "../src/lib/model.ts"
+import { EXPENSES, type CategorySetting, type Check, type Data, type Entry, type PlannedBill, type SavingGoal, type TipVote } from "../src/lib/model.ts"
 
 type Random = { chance: (p: number) => boolean; int: (from: number, to: number) => number; pick: <T>(list: readonly T[]) => T }
 
@@ -63,10 +64,13 @@ function anyNotebook(r: Random): Data {
   const record = <T>(from: readonly string[], p: number, make: () => T) => Object.fromEntries(some(from, p, (k): [string, T] => [k, make()]))
   const data: Data = { entries: some(["a", "b", "c", "d", "e", "f"], 0.6, (id) => someEntry(r, id, r.int(1, 6))), budget: r.pick([0, 500000, 900000]) }
   if (r.chance(0.5)) data.budgets = record(MONTHS, 0.6, () => ({ amount: r.pick([0, 500000, 800000]), at: r.int(0, 3), ...(r.chance(0.4) ? { limits: { food: r.int(1, 3) * 1000 } } : {}) }))
-  if (r.chance(0.5)) data.goal = { name: r.pick(["laptop", "trip"]), amount: r.int(1, 3) * 1000 }
+  if (r.chance(0.5))
+    data.goals = some(["goal", "g2"], 0.6, (id): SavingGoal => ({ id, name: r.pick(["laptop", "trip"]), amount: r.int(1, 3) * 1000, at: r.int(1, 4), ...(r.chance(0.3) ? { rest: true } : {}) }))
+  if (r.chance(0.3)) data.aside = r.pick([10, 20])
+  if (r.chance(0.3)) data.muted = [r.pick(["habits", "people"])]
   if (r.chance(0.5)) data.carry = { auto: r.chance(0.5), ...(r.chance(0.5) ? { months: { "2026-12": r.pick(["carry", "fresh"] as const) } } : {}) }
   if (r.chance(0.5)) data.bills = record(ITEMS, 0.6, () => r.pick(["bill", "not"] as const))
-  if (r.chance(0.7)) data.stamps = record(["goal", "carry", ...ITEMS.map((i) => `bill:${i}`)], 0.6, () => r.int(1, 3))
+  if (r.chance(0.7)) data.stamps = record(["aside", "muted", "carry", ...ITEMS.map((i) => `bill:${i}`)], 0.6, () => r.int(1, 3))
   if (r.chance(0.5)) data.votes = some(["t1", "t2", "t3"], 0.6, (id): TipVote => ({ id, kind: "limit", vote: r.pick([1, -1]), at: r.int(1, 3), features: { spent: r.int(1, 2) } }))
   if (r.chance(0.5))
     data.planned = some(["p1", "p2"], 0.6, (id): PlannedBill => ({ id, name: r.pick(ITEMS), amount: r.int(1, 2) * 1000, category: "bills", every: "month", from: "2026-12-05", at: r.int(1, 4) }))
@@ -79,7 +83,7 @@ function anyNotebook(r: Random): Data {
       at: r.int(1, 4),
     }))
   if (r.chance(0.5)) data.quiet = some(["2026-12-01", "2026-12-02", "2026-12-03"], 0.5, (d) => d)
-  if (r.chance(0.6)) data.deleted = record(["a", "b", "c", "d", "p1", "k1", "own:x"], 0.5, () => r.int(1, 8))
+  if (r.chance(0.6)) data.deleted = record(["a", "b", "c", "d", "p1", "k1", "own:x", "goal"], 0.5, () => r.int(1, 8))
   return data
 }
 
@@ -92,6 +96,7 @@ function sorted(d: Data): Data {
     ...(d.planned ? { planned: byId(d.planned) } : {}),
     ...(d.checks ? { checks: byId(d.checks) } : {}),
     ...(d.categories ? { categories: byId(d.categories) } : {}),
+    ...(d.goals ? { goals: byId(d.goals) } : {}),
   }
 }
 
@@ -156,7 +161,8 @@ test("each setting comes from the copy that changed it last, also when that chan
       if (p !== q) assert.deepEqual(read(merged), read(p > q ? a : b), `round ${seed}: ${key}`)
       else assert.equal(read(merged) === undefined, read(a) === undefined && read(b) === undefined, `round ${seed}: ${key}, neither newer`)
     }
-    check("goal", (d) => d.goal)
+    check("aside", (d) => d.aside)
+    check("muted", (d) => d.muted)
     check("carry", (d) => d.carry)
     for (const item of ITEMS) check(`bill:${item}`, (d) => d.bills?.[item])
     for (const month of MONTHS) {
@@ -183,11 +189,12 @@ test("deleting and then undoing survives a merge with the copy that only saw the
 })
 
 test("a phone with a slow clock still wins when it changes something it has seen", () => {
-  const seen = withBill(withCarry(withGoal(addEntries(EMPTY, [entry("x", 5000, { updatedAt: 9000 })]), { name: "trip", amount: 100 }, 9000), { auto: true }, 9000), "rent", "bill", 9000)
+  const seen = withBill(withCarry(withGoal(addEntries(EMPTY, [entry("x", 5000, { updatedAt: 9000 })]), { id: "g", name: "trip", amount: 100, at: 9000 }), { auto: true }, 9000), "rent", "bill", 9000)
   const slow = 100
   assert.equal(find(merge(seen, editEntry(seen, { ...seen.entries[0], amount: 77700 }, slow)), "x")?.amount, 77700)
   assert.equal(find(merge(seen, removeEntries(seen, ["x"], slow).data), "x"), undefined)
-  assert.equal(merge(seen, withGoal(seen, undefined, slow)).goal, undefined)
+  assert.equal(merge(seen, withoutGoal(seen, "g", slow)).goals, undefined)
+  assert.equal(merge(seen, withGoal(seen, { id: "g", name: "trip", amount: 200, at: slow })).goals?.[0].amount, 200)
   assert.deepEqual(merge(seen, withCarry(seen, { auto: false }, slow)).carry, { auto: false })
   assert.equal(merge(seen, withBill(seen, "rent", "not", slow)).bills?.rent, "not")
   assert.equal(merge(seen, withBill(seen, "rent", null, slow)).bills, undefined)
@@ -213,7 +220,8 @@ function phones(r: Random) {
       const { data: without, removed } = removeEntries(data, [e.id], now)
       copies[p] = r.chance(0.5) ? restoreEntries(without, removed, now + 1) : without
       if (!find(copies[p], e.id)) removedOnce.add(e.id)
-    } else if (does === 6) copies[p] = r.chance(0.7) ? withGoal(data, { name: "trip", amount: step + 1 }, now) : withGoal(data, undefined, now)
+    } else if (does === 6)
+      copies[p] = r.chance(0.7) ? withGoal(data, { id: r.pick(["goal", "g2"]), name: "trip", amount: step + 1, at: now, ...(r.chance(0.5) ? { rest: true } : {}) }) : withoutGoal(data, "goal", now)
     else if (does === 7) copies[p] = r.chance(0.5) ? withBill(data, r.pick(ITEMS), r.pick(["bill", "not", null]), now) : setBudget(data, "2026-12", r.int(1, 9) * 10000, { food: 5000 }, now)
     else {
       const q = r.int(0, 2)

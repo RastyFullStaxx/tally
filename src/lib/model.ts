@@ -46,6 +46,7 @@ export type Share = { name: string; amount: number }
  * - **Income:** in, category "income". `people` holds money that was only coming back, or was borrowed: not income.
  * - **Refund:** in, in a spending category. It lowers that category's spending.
  * - **Savings:** category "savings", put aside (out) or taken back out (in). Neither spending nor income.
+ * - **Paid from savings:** an expense with a `goal`. That money was put aside before, so it isn't this month's spending.
  */
 export type Entry = {
   id: string
@@ -59,9 +60,40 @@ export type Entry = {
   updatedAt?: number // last saved edit: the category learner counts it as fresh, and a merge keeps the newest
   parts?: Part[]
   people?: Share[]
+  goal?: string // the goal savings go to or come from. On an expense: what it was paid from, "" for savings in general
+  covered?: number // how much of an expense with a `goal` was paid from it, when that isn't all of it
 }
 
+/** The one goal there used to be. Still written, for versions that know no other (see `goals`). */
 export type Goal = { name: string; amount: number }
+
+/** The id of the goal that `Data.goal` mirrors: the first one anybody makes. */
+export const FIRST_GOAL = "goal"
+
+/**
+ * Something you're saving for. Only the name has to be there: an `amount` of 0 is a goal without a target.
+ *
+ * - `by` or `each`: a date to have it by, or an amount a month. Never both.
+ * - `from`: the day this plan began. Changing the amount or the date begins it again, so nobody is behind for that.
+ * - `first`: kept back from the month's budget before anything is spent.
+ * - `again`: what happens after it's paid from. Every year (tuition), or topped back up (an emergency fund).
+ * - `rest`: takes every saving that names no goal. `start`: what was there before Tally.
+ */
+export type SavingGoal = {
+  id: string
+  name: string
+  amount: number
+  by?: string
+  each?: number
+  from?: string
+  first?: boolean
+  again?: "year" | "refill"
+  rest?: boolean
+  start?: number
+  art?: string
+  done?: string
+  at: number
+}
 
 /** A Helpful / Not helpful answer on a tip, with the numbers the tip was based on (training data for a future model). */
 export type TipVote = { id: string; kind: string; vote: 1 | -1; at: number; features: Record<string, number> }
@@ -93,6 +125,9 @@ export type Data = {
   budgets?: Record<string, BudgetRow> // by the month it starts (YYYY-MM)
   carry?: Carry
   goal?: Goal
+  goals?: SavingGoal[]
+  aside?: number // the part of what comes in to suggest putting aside, in percent. Without it Tally picks what fits
+  muted?: string[] // what the advisor was told not to bring up, by topic
   categories?: CategorySetting[]
   votes?: TipVote[]
   bills?: Record<string, BillDecision>
@@ -106,7 +141,7 @@ export type Data = {
 export const EMPTY: Data = { entries: [], budget: 0 }
 
 /** Whether the notebook holds anything worth keeping. */
-export const isEmpty = (d: Data) => !d.entries.length && !d.budget && !d.goal && !d.planned?.length && !d.checks?.length
+export const isEmpty = (d: Data) => !d.entries.length && !d.budget && !d.goal && !d.goals?.length && !d.planned?.length && !d.checks?.length
 
 /** The items you said aren't bills: insights stop treating them as bills. */
 export const notBills = (data: Pick<Data, "bills">) => Object.keys(data.bills ?? {}).filter((item) => data.bills![item] === "not")
@@ -114,6 +149,8 @@ export const notBills = (data: Pick<Data, "bills">) => Object.keys(data.bills ??
 type Kind = Pick<Entry, "income" | "category">
 export const isSaving = (e: Pick<Entry, "category">) => e.category === "savings"
 export const isIncome = (e: Pick<Entry, "category">) => e.category === "income"
+/** How much of it was paid with money that was put aside before. */
+export const fromSavings = (e: Kind & Pick<Entry, "amount" | "goal" | "covered">) => (isExpense(e) && e.goal !== undefined ? Math.min(e.covered ?? e.amount, e.amount) : 0)
 /** Money back in a spending category: a return, a cashback. */
 export const isRefund = (e: Kind) => e.income && isExpenseId(e.category)
 /** Money that went out and wasn't put aside, whoever it was for. */
@@ -156,6 +193,10 @@ export function readEntry(x: unknown): Entry | null {
   if (typeof e.category !== "string" || !Object.hasOwn(CATEGORIES, e.category) || !isTime(e.createdAt)) return null
   const entry: Entry = { id: e.id, date: e.date, amount: e.amount, income: e.income, note: e.note, category: e.category as CategoryId, createdAt: e.createdAt }
   if (isTime(e.updatedAt)) entry.updatedAt = e.updatedAt
+  if (typeof e.goal === "string" && (isSaving(entry) || isExpense(entry))) {
+    entry.goal = e.goal
+    if (isExpense(entry) && isAmountLike(e.covered) && e.covered < entry.amount) entry.covered = e.covered
+  }
   if (isSaving(entry)) return entry
   if (isOwnId(e.own) && isExpenseId(entry.category)) entry.own = e.own
   if (Array.isArray(e.people)) {

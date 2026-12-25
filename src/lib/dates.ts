@@ -27,8 +27,11 @@ export const daysBetween = (from: string, to: string) => dayNumber(to) - dayNumb
 /** 0 is Sunday. 1 January 1970 was a Thursday. */
 export const weekday = (date: string) => (dayNumber(date) + 4) % 7
 
+/** Months since year 0, for counting between two of them. */
+export const toMonths = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1
+
 export function shiftMonth(month: string, by: number) {
-  const n = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by
+  const n = toMonths(month) + by
   return `${Math.floor(n / 12)}-${pad((n % 12) + 1)}`
 }
 

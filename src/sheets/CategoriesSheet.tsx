@@ -5,8 +5,8 @@ import { PlusIcon } from "@/components/icons"
 import { Button } from "@/components/ui/Button"
 import { Switch } from "@/components/ui/Choice"
 import { Field } from "@/components/ui/Field"
-import { KEEPSAKES, MOST_OWN, type Category, type Keepsake } from "@/lib/categories"
-import { cx } from "@/lib/cx"
+import { Pictures, pictureFor } from "@/components/Pictures"
+import { MOST_OWN, type Category, type Keepsake } from "@/lib/categories"
 import { count } from "@/lib/format"
 import { fileUnder, withCategory, withoutCategory } from "@/lib/ledger"
 import { CATEGORIES, type CategorySetting, type Data, type ExpenseId } from "@/lib/model"
@@ -37,7 +37,6 @@ const LIKE: Record<Keepsake, ExpenseId> = {
   umbrella: "other",
   car: "transport",
 }
-const PICTURES = Object.keys(KEEPSAKES) as Keepsake[]
 
 /** Every category: what goes in it, and a tap to rename it, stop using it or add one of your own. */
 export function CategoriesSheet({ data, add }: { data: Data; add?: boolean }) {
@@ -69,7 +68,7 @@ function CategoryForm({ data, category, onDone }: { data: Data; category?: Categ
   const [move, setMove] = useState(true)
   const typed = name.trim()
   // "Coffee" picks the cup by itself, until another picture is tapped.
-  const picture = art || PICTURES.find((p) => KEEPSAKES[p].toLowerCase() === typed.toLowerCase()) || "umbrella"
+  const picture = art || pictureFor(typed) || "umbrella"
   const twice = all.some((c) => c.key !== category?.key && c.name.toLowerCase() === typed.toLowerCase())
   const past = useMemo(() => (category || twice ? [] : alikeIn(data.entries, typed)), [category, twice, data.entries, typed])
   const ready = own ? !!typed && !twice : !twice
@@ -128,23 +127,7 @@ function CategoryForm({ data, category, onDone }: { data: Data; category?: Categ
           error={twice ? "There's already one with that name" : null}
           hint={!own && typed !== CATEGORIES[category.key as ExpenseId] ? `Tally calls it ${CATEGORIES[category.key as ExpenseId]}` : null}
         />
-        {own && (
-          <div role="radiogroup" aria-label="Picture" className="grid grid-cols-6 gap-1">
-            {PICTURES.map((p) => (
-              <label
-                key={p}
-                title={KEEPSAKES[p]}
-                className={cx(
-                  "flex aspect-square items-center justify-center rounded-control has-focus-visible:outline-2 has-focus-visible:outline-gold",
-                  picture === p && "bg-press outline-2 outline-gold"
-                )}
-              >
-                <input type="radio" name="picture" aria-label={KEEPSAKES[p]} checked={picture === p} onChange={() => setArt(p)} className="sr-only" />
-                <Art art={p} size={38} />
-              </label>
-            ))}
-          </div>
-        )}
+        {own && <Pictures value={picture} onPick={setArt} />}
         <div className="divide-y divide-rule rounded-card bg-press px-3">
           {past.length > 0 && (
             <Switch checked={move} onChange={setMove} hint={`Their note says ${typed.toLowerCase()}`}>

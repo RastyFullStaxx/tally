@@ -5,7 +5,8 @@ import { BillsSheet } from "@/sheets/BillsSheet"
 import { BudgetSheet } from "@/sheets/BudgetSheet"
 import { CalendarSheet, CategorySheet } from "@/sheets/PickSheets"
 import { EntrySheet } from "@/sheets/EntrySheet"
-import { GoalSheet, PersonSheet } from "@/sheets/MoneySheets"
+import { GoalsSheet } from "@/sheets/GoalsSheet"
+import { PersonSheet } from "@/sheets/MoneySheets"
 import { CategoriesSheet } from "@/sheets/CategoriesSheet"
 import { HelpSheet, InstallSheet } from "@/sheets/HelpSheets"
 import { SearchSheet } from "@/sheets/SearchSheet"
@@ -25,8 +26,8 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
       return <BudgetSheet data={data} today={today} month={sheet.month} amount={sheet.amount} limits={sheet.limits} />
     case "bills":
       return <BillsSheet data={data} today={today} add={sheet.add} />
-    case "goal":
-      return <GoalSheet data={data} />
+    case "goals":
+      return <GoalsSheet data={data} today={today} id={sheet.id} add={sheet.add} />
     case "person":
       return <PersonSheet data={data} personKey={sheet.who} />
     case "search":

@@ -2,6 +2,7 @@
 // wins, a delete counts as a change, and the result doesn't depend on which copy came first or how often it's repeated.
 import {
   CADENCES,
+  FIRST_GOAL,
   isAmountLike,
   isDay,
   isExpenseId,
@@ -14,10 +15,11 @@ import {
   type Data,
   type Entry,
   type PlannedBill,
+  type SavingGoal,
   type TipVote,
 } from "./model.ts"
 import { monthOf } from "./dates.ts"
-import { changedAt } from "./ledger.ts"
+import { changedAt, firstGoal } from "./ledger.ts"
 
 /** Text that is the same for the same content, whatever order its keys were written in. */
 const canonical = (x: unknown): string =>
@@ -86,7 +88,15 @@ export function merge(a: Data, b: Data): Data {
     budget: lastMonth ? budgets[lastMonth].amount : a.budget && b.budget ? Math.max(a.budget, b.budget) : a.budget || b.budget,
     budgets: filled(budgets),
     carry: pick("carry", a.carry, b.carry),
-    goal: pick("goal", a.goal, b.goal),
+    goals: mergeById<SavingGoal>(
+      a.goals,
+      b.goals,
+      (g) => g.id,
+      (g) => g.at,
+      deleted
+    ),
+    aside: pick("aside", a.aside, b.aside),
+    muted: pick("muted", a.muted, b.muted),
     categories: mergeById<CategorySetting>(
       a.categories,
       b.categories,
@@ -122,6 +132,7 @@ export function merge(a: Data, b: Data): Data {
     deleted: filled(deleted),
     stamps: filled(stamps),
   }
+  merged.goal = firstGoal(merged.goals)
   for (const key of Object.keys(merged) as (keyof Data)[]) {
     const value = merged[key]
     if (value === undefined || (key !== "entries" && Array.isArray(value) && !value.length)) delete merged[key]
@@ -166,7 +177,36 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
     const months = records(x.carry.months, (v, m) => (isMonth(m) && (v === "carry" || v === "fresh") ? v : null))
     data.carry = { auto: x.carry.auto, ...(months ? { months } : {}) }
   }
-  if (isRecord(x.goal) && typeof x.goal.name === "string" && isAmountLike(x.goal.amount)) data.goal = { name: x.goal.name, amount: x.goal.amount }
+  const optional = (v: unknown, ok: (v: unknown) => boolean) => v === undefined || ok(v)
+  put(
+    "goals",
+    list(x.goals).filter(
+      (g): g is SavingGoal =>
+        isRecord(g) &&
+        typeof g.id === "string" &&
+        !!g.id &&
+        typeof g.name === "string" &&
+        (isAmountLike(g.amount) || g.amount === 0) &&
+        time(g.at) !== null &&
+        [g.by, g.from].every((d) => optional(d, isDay)) &&
+        optional(g.each, isAmountLike) &&
+        optional(g.again, (v) => v === "year" || v === "refill") &&
+        optional(g.done, isDay) &&
+        optional(g.art, (v) => typeof v === "string") &&
+        optional(g.start, Number.isSafeInteger) &&
+        [g.rest, g.first].every((v) => optional(v, (b) => typeof b === "boolean"))
+    )
+  )
+  // A notebook from before there were several goals: its one goal took everything that was saved.
+  if (!x.goals && isRecord(x.goal) && typeof x.goal.name === "string" && isAmountLike(x.goal.amount))
+    data.goals = [{ id: FIRST_GOAL, name: x.goal.name, amount: x.goal.amount, rest: true, at: (isRecord(x.stamps) && time(x.stamps.goal)) || 0 }]
+  data.goal = firstGoal(data.goals)
+  if (!data.goal) delete data.goal
+  if (typeof x.aside === "number" && x.aside > 0 && x.aside <= 100) data.aside = x.aside
+  put(
+    "muted",
+    list(x.muted).filter((t): t is string => typeof t === "string")
+  )
   put(
     "categories",
     list(x.categories).filter(

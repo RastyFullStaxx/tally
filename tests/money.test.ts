@@ -14,7 +14,7 @@ import { daysIn, fromDayNumber, dayNumber, monthOf } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
 import { advise, LIMITS, shortlist, verdict } from "../src/lib/advice/rules.ts"
 import { factsOf } from "../src/lib/advice/facts.ts"
-import { EXPENSES, isExpenseId, isIncome, isSaving, mine, othersShare, readEntry, type Data, type Entry } from "../src/lib/model.ts"
+import { EXPENSES, isExpenseId, fromSavings, isIncome, isSaving, mine, othersShare, readEntry, type Data, type Entry } from "../src/lib/model.ts"
 import { MAX_AMOUNT, readLine, readLines, readMany } from "../src/lib/parse.ts"
 import { peopleOf } from "../src/lib/people.ts"
 
@@ -38,7 +38,7 @@ const entries = fc
       amount: amounts,
       note: notes,
       filed,
-      kind: fc.constantFrom("plain", "plain", "shared", "parts", "both", "lent", "borrowed", "income", "owed", "refund", "save", "unsave"),
+      kind: fc.constantFrom("plain", "plain", "shared", "parts", "both", "lent", "borrowed", "income", "owed", "refund", "save", "unsave", "paid"),
       names: fc.array(names, { minLength: 1, maxLength: 3 }),
       parts: fc.array(filed, { minLength: 1, maxLength: 3 }),
       share: fc.double({ min: 0, max: 0.99, noNaN: true }),
@@ -62,6 +62,8 @@ const entries = fc
       if (x.kind === "income" || x.kind === "owed") Object.assign(e, { income: true, category: "income" }, x.kind === "owed" ? people(x.amount) : {})
       if (x.kind === "refund") e.income = true
       if (x.kind === "save" || x.kind === "unsave") Object.assign(e, { category: "savings", income: x.kind === "unsave" })
+      if (x.kind === "paid") Object.assign(e, { goal: "" }, i % 2 ? { covered: Math.max(1, Math.floor(e.amount * x.share)) } : {})
+      if (e.covered === e.amount) delete e.covered
       if (!isExpenseId(e.category)) delete e.own
       return e
     })
@@ -77,7 +79,7 @@ test("every month adds up the same three ways: by entry, by category and by day"
     for (const key of new Set(list.map((e) => monthOf(e.date)))) {
       const m = monthBook(book, key)
       const here = list.filter((e) => monthOf(e.date) === key)
-      const spent = sum(here.map((e) => (isSaving(e) || isIncome(e) ? 0 : e.income ? -e.amount : mine(e))))
+      const spent = sum(here.map((e) => (isSaving(e) || isIncome(e) ? 0 : e.income ? -e.amount : Math.min(mine(e), e.amount - fromSavings(e)))))
       assert.equal(m.spent, spent)
       assert.equal(total(m.spends), spent)
       assert.equal(sum([...m.byCategory.values()]), spent)

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 
 import { AdviceCards } from "@/components/AdviceCards"
+import { AskTally } from "@/components/AskTally"
 import { Cat } from "@/components/Cat"
 import { artColor, CategoryArt } from "@/components/category"
 import { Heatmap } from "@/components/Heatmap"
@@ -8,8 +9,6 @@ import { PaceChart } from "@/components/PaceChart"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Button } from "@/components/ui/Button"
 import { Card, CardTitle, RowButton } from "@/components/ui/Card"
-import { PesoField } from "@/components/ui/Field"
-import { canAfford } from "@/lib/advice/afford"
 import { againstUsual, factsOf, type Facts } from "@/lib/advice/facts"
 import { advise, shortlist, verdict, type Card as Advice } from "@/lib/advice/rules"
 import { monthBook, spentOn, type Book, type MonthBook } from "@/lib/book"
@@ -19,9 +18,8 @@ import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } fro
 import { count, formatPesoWhole as pesos } from "@/lib/format"
 import { withVote } from "@/lib/ledger"
 import type { Data } from "@/lib/model"
-import { parseAmount } from "@/lib/parse"
 import { change, useCategories } from "@/store/notebook"
-import { goTo, openSheet, say, showDay } from "@/store/ui"
+import { goTo, hush, openSheet, say, showDay } from "@/store/ui"
 
 export function Insights({ data, today }: { data: Data; today: string }) {
   const thisMonth = monthOf(today)
@@ -67,10 +65,17 @@ const TONE = { over: "text-coral", good: "text-ink", plain: "text-ink" }
 function Now({ data, facts }: { data: Data; facts: Facts }) {
   const { now, plan, forecast, today, month } = facts
   const said = verdict(facts)
-  const { top, more } = useMemo(() => shortlist(advise(facts, data.votes, Date.now())), [facts, data.votes]) // eslint-disable-line react-hooks/purity
+  const { top, more } = useMemo(() => shortlist(advise(facts, data.votes, Date.now()), today), [facts, data.votes, today]) // eslint-disable-line react-hooks/purity
   const vote = (card: Advice, value: 1 | -1) => {
     change((d) => withVote(d, { id: card.id, kind: card.kind, vote: value, at: Date.now(), features: {} }))
-    if (value < 0) say("Got it. You'll see less of this.")
+    if (value < 0)
+      say("Got it. You'll see less of this.", {
+        label: "Undo",
+        run: () => {
+          change((d) => ({ ...d, votes: d.votes?.filter((v) => v.id !== card.id) }))
+          hush()
+        },
+      })
   }
   return (
     <>
@@ -81,8 +86,8 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
         <InOut month={now} />
       </Card>
       {/* Asked standing in a shop, so it's on the first screen. */}
-      <Afford facts={facts} />
-      {top.length > 0 && <AdviceCards top={top} more={more} votes={data.votes} onVote={vote} />}
+      <AskTally facts={facts} />
+      {top.length > 0 && <AdviceCards top={top} more={more} today={today} votes={data.votes} onVote={vote} />}
     </>
   )
 }
@@ -126,43 +131,6 @@ function InOut({ month }: { month: MonthBook }) {
         </div>
       ))}
     </dl>
-  )
-}
-
-const VERDICT = { yes: "text-mint", tight: "text-ink", no: "text-coral", unknown: "text-muted" }
-
-/** A price, against the budget and what's in hand. */
-function Afford({ facts }: { facts: Facts }) {
-  const [text, setText] = useState("")
-  const price = parseAmount(text)
-  const answer = useMemo(() => (price ? canAfford(price, facts) : null), [price, facts])
-  return (
-    <Card>
-      <CardTitle>Can I afford it?</CardTitle>
-      <PesoField
-        label="Price of what you're thinking of buying"
-        placeholder="2,500"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      />
-      <div aria-live="polite">
-        {answer && (
-          <div className="animate-fade pt-3">
-            <p className={cx("text-body font-semibold", VERDICT[answer.verdict])}>{answer.headline}</p>
-            <p className="text-row text-muted">{answer.detail}</p>
-            <dl className="mt-2.5 space-y-1.5 border-t border-rule pt-2.5 text-small money">
-              {answer.sums.map(([label, value]) => (
-                <div key={label} className="flex items-baseline justify-between gap-4">
-                  <dt className="text-muted">{label}</dt>
-                  <dd className="font-medium">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        )}
-      </div>
-    </Card>
   )
 }
 

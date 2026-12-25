@@ -1,61 +1,71 @@
 // "Can I afford it?" One price against the budget, the cash you've said you have, and the goal, with the sums shown.
-import { monthName, shiftMonth } from "../dates.ts"
+import { monthName, shiftMonth, shortDate } from "../dates.ts"
 import { formatPesoWhole as pesos } from "../format.ts"
+import { days, short, type Line } from "./card.ts"
 import type { Facts } from "./facts.ts"
-import { savingPace } from "./rules.ts"
+import { nextGoal } from "./saving.ts"
 
 export type Answer = {
   verdict: "yes" | "tight" | "no" | "unknown"
   headline: string
   detail: string
-  sums: [label: string, value: string][]
+  sums: Line[]
 }
 
+/**
+ * No means the money isn't there: past the budget once its bills are paid, or gone before pay comes. When it's there and
+ * only the days after get thinner, the answer is yes, with what's left a day.
+ */
 export function canAfford(price: number, f: Facts): Answer {
-  const { plan, cash } = f
-  const sums: [string, string][] = []
-  const days = Math.max(1, f.daysAfter)
-  // A comfortable day is what you usually spend; a bare one is basics only.
-  const usualDay = f.forecast.rate || f.basics || 0
-  const basics = f.basics ?? usualDay
+  const { plan, cash, ahead } = f
+  if (!plan && !cash.known) return { verdict: "unknown", headline: "Tally can't tell yet", detail: "Set a budget, or type balance and what you have in hand.", sums: [] }
+  // A usual day is what you mostly spend; a bare one is needs only.
+  const usual = f.forecast.rate || f.basics || 0
+  const needs = f.basics ?? usual
+  const until = ahead.payday ? shortDate(ahead.payday) : null
 
-  let room: number | null = null
-  if (plan) {
-    room = plan.left - f.dueTotal - price
-    sums.push(["Left in the budget", pesos(plan.left)])
-  } else if (cash.known) {
-    room = cash.amount - f.dueTotal - price
-  }
-  if (cash.known) sums.push(["In hand", pesos(cash.amount)])
-  if (f.dueTotal) sums.push(["Bills still to come", `-${pesos(f.dueTotal)}`])
+  // Two limits, each over its own days: the budget to the month's end, the cash to the next payday.
+  const budget = plan && { room: plan.left - f.dueTotal - price, days: Math.max(1, f.daysAfter) }
+  const pocket = cash.known ? { room: cash.amount - ahead.dueTotal - price, days: Math.max(1, ahead.days) } : null
+  const tighter = budget && pocket ? (pocket.room / pocket.days < budget.room / budget.days ? "pocket" : "budget") : budget ? "budget" : "pocket"
+  const { room, days: left } = (tighter === "budget" ? budget : pocket)!
+  const each = room / left
+
+  const sums: Line[] = []
+  if (tighter === "budget") sums.push([`Left in ${monthName(f.month)}'s budget`, pesos(plan!.left)], ...(f.dueTotal ? [["Bills still to come", `-${pesos(f.dueTotal)}`] as Line] : []))
+  else sums.push(["In hand", pesos(cash.amount)], ...(ahead.dueTotal ? [[`Bills ${until ? `until ${until}` : "ahead"}`, `-${pesos(ahead.dueTotal)}`] as Line] : []))
   sums.push(["This", `-${pesos(price)}`])
-  if (room === null) return { verdict: "unknown", headline: "Tally can't tell yet", detail: "Set a budget, or type balance and what you have in hand.", sums: [] }
+  if (room >= 0) sums.push([`Leaves, for ${days(left)}`, `${pesos(each)} a day`])
+  if (usual) sums.push(["Your usual day", pesos(usual)])
 
-  const perDay = room / days
-  sums.push([`Leaves, for ${days} ${days === 1 ? "day" : "days"}`, `${pesos(Math.max(0, perDay))} a day`])
-  if (usualDay) sums.push(["Your usual day", pesos(usualDay)])
-
-  const goal = f.data.goal
-  const pace = savingPace(f)
-  if (goal && pace > 0 && f.savings.amount < goal.amount) {
-    const delay = Math.round((price / pace) * 10) / 10
-    if (delay >= 0.5) sums.push([`${goal.name}, if it came from savings`, `${delay} months later`])
+  const goal = nextGoal(f)
+  if (goal?.pace) {
+    const later = Math.round((price / goal.pace) * 10) / 10
+    if (later >= 0.5 && later <= 60) sums.push([`${short(goal.goal.name)}, if it came from savings`, `${later} months later`])
   }
 
-  // Money in the budget that isn't in your pocket can't be spent.
-  const broke = cash.known && cash.amount - f.dueTotal - price < basics * Math.min(days, f.pay?.gap ?? days)
-  if (room >= 0 && !broke && perDay >= usualDay) return { verdict: "yes", headline: "Yes, with room to spare", detail: "Your usual days still fit after it.", sums }
-  if (room >= 0 && !broke && perDay >= basics)
-    return { verdict: "tight", headline: "Yes, but the rest gets tight", detail: `It works if the next ${days === 1 ? "day stays" : `${days} days stay`} near ${pesos(perDay)}.`, sums }
-  const weekly = pace > 0 ? (pace / 30) * 7 : 0
+  if (room >= 0 && each >= usual) return { verdict: "yes", headline: "Yes, with room to spare", detail: "Your usual days still fit after it.", sums }
+  // Cash that won't cover needs until pay comes isn't there, whatever the budget says.
+  if (room >= 0 && !(tighter === "pocket" && room < needs * left))
+    return { verdict: "tight", headline: "Yes, but the rest gets tight", detail: `It works if the next ${left === 1 ? "day stays" : `${left} days stay`} near ${pesos(each)}.`, sums }
+
+  const wait = tighter === "pocket" ? until : null
+  const next = monthName(shiftMonth(f.month, 1))
+  const weekly = goal?.pace ? (goal.pace / 30) * 7 : 0
   const weeks = weekly > 0 ? Math.ceil(price / weekly) : 0
   return {
     verdict: "no",
-    headline: broke && room >= 0 ? "Not from what's in hand" : `Not in ${monthName(f.month)}`,
+    headline: tighter === "pocket" ? "Not from what's in hand" : `Not in ${monthName(f.month)}`,
     detail:
-      weeks > 0 && weeks <= 52
-        ? `Setting aside ${pesos(price / weeks)} a week gets you there in ${weeks} ${weeks === 1 ? "week" : "weeks"}.`
-        : `Try it against ${monthName(shiftMonth(f.month, 1))}'s budget instead.`,
+      wait && price <= Math.max(usual * 7, 100000)
+        ? `Pay usually comes around ${wait}. It fits better after that.`
+        : weeks >= 2 && weeks <= 52 && price > usual * 3
+          ? `Setting aside ${pesos(price / weeks)} a week gets you there in ${weeks} weeks.`
+          : plan
+            ? `It would fit ${next}'s budget better.`
+            : wait
+              ? `Pay usually comes around ${wait}. It fits better after that.`
+              : "What's in hand is needed for the days ahead.",
     sums,
   }
 }

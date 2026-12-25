@@ -5,6 +5,7 @@ import { type BudgetRow, type Data } from "./model.ts"
 import { between, bookOf, monthBook, spentOn, total } from "./book.ts"
 import { categoriesOf } from "./categories.ts"
 import { dayOf, daysIn, monthOf, shiftMonth } from "./dates.ts"
+import { keptFor } from "./goals.ts"
 import { stamp } from "./ledger.ts"
 
 /** The budget in force that month: the latest one set at or before it. Null when there's none. */
@@ -56,7 +57,8 @@ export function carryInto(data: Data, month: string): number {
     // A month with nothing logged says nothing about what was left.
     if (!had || !has || answer === "fresh" || !book.months.has(before)) carried = 0
     else {
-      const left = had.amount + carried - monthBook(book, before).spent
+      // What went to a goal that comes first was put aside, so it isn't left over.
+      const left = had.amount + carried - monthBook(book, before).spent - keptFor(data, before, `${m}-01`)
       // Half a first month looks like money left over. That's carried only when you say so yourself.
       carried = left > 0 && !said && !isWhole(book.first, before) ? 0 : carryable(left, has.amount)
     }
@@ -69,7 +71,7 @@ export function leftFrom(data: Data, month: string): number | null {
   const book = bookOf(data.entries)
   const before = shiftMonth(month, -1)
   const had = budgetFor(data, before)
-  return had && book.months.has(before) ? had.amount + carryInto(data, before) - monthBook(book, before).spent : null
+  return had && book.months.has(before) ? had.amount + carryInto(data, before) - monthBook(book, before).spent - keptFor(data, before, `${month}-01`) : null
 }
 
 export type LimitRow = { category: string | null; limit: number; spent: number; left: number } // null: everything else
@@ -78,7 +80,8 @@ export type BudgetPlan = {
   month: string
   amount: number
   carried: number
-  available: number // amount + carried
+  available: number // amount + carried, less what's kept back for goals
+  kept: number // for goals that come first
   spent: number
   left: number
   days: number
@@ -103,7 +106,8 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
   const days = daysIn(month)
   const day = current ? dayOf(today) : month < monthOf(today) ? days : 0
   const carried = carryInto(data, month)
-  const available = row.amount + carried
+  const kept = keptFor(data, month, today)
+  const available = row.amount + carried - kept
   const daysLeft = current ? days - day + 1 : 0
   const { bills } = m
   // Paying a bill isn't today's spending: it was set aside for, and it's gone whichever day it's paid.
@@ -129,6 +133,7 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
     amount: row.amount,
     carried,
     available,
+    kept,
     spent: m.spent,
     left: available - m.spent,
     days,

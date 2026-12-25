@@ -1,18 +1,19 @@
 // What the buttons do. Ids and clock readings are made here, away from rendering, and every change that can be undone
 // says so with an Undo.
 import type { Action } from "@/lib/advice/rules"
+import { billsOf } from "@/lib/bills"
 import { bookOf } from "@/lib/book"
 import { savingsNow, unlogged } from "@/lib/cash"
 import { localDate, fullDate, monthOf } from "@/lib/dates"
 import { formatPeso } from "@/lib/format"
-import { addEntries, editEntry, newEntry, removeEntries, restoreEntries, withCheck, withoutCheck } from "@/lib/ledger"
-import { isLoan, isSaving, othersShare, type Entry } from "@/lib/model"
+import { addEntries, editEntry, newEntry, removeEntries, restoreEntries, withBill, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
+import { FIRST_GOAL, isLoan, isSaving, othersShare, type Entry, type SavingGoal } from "@/lib/model"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { markLoans, oldLoans } from "@/lib/tidy"
 import { change, currentData } from "@/store/notebook"
-import { hush, openSheet, say, showDay, writeLine } from "@/store/ui"
+import { askTally, hush, openSheet, say, showDay, writeLine } from "@/store/ui"
 
 const make = (draft: Draft, date: string) => newEntry(draft, date, crypto.randomUUID(), Date.now())
 
@@ -87,11 +88,36 @@ function removeMany(entries: Entry[]) {
   hush()
 }
 
+/** Saves a goal and gives back its id. The first one ever has the id older versions look for. */
+export function saveGoal(goal: Omit<SavingGoal, "id" | "at"> & { id?: string }): string {
+  const { goals, deleted } = currentData()
+  const taken = goals?.some((g) => g.id === FIRST_GOAL) || deleted?.[FIRST_GOAL] !== undefined
+  const id = goal.id ?? (taken ? crypto.randomUUID() : FIRST_GOAL)
+  change((d) => withGoal(d, { ...goal, id, at: Date.now() }))
+  return id
+}
+
 /** The same thing again, today. */
 export function repeatEntry({ amount, income, note, category, own, parts, people }: Entry) {
   const entry = make({ amount, income, note, category, ...(own ? { own } : {}), ...(parts ? { parts } : {}), ...(people ? { people } : {}) }, localDate())
   change((d) => addEntries(d, [entry]))
   say(`Logged ${note || "it"} again today, ${formatPeso(amount)}.`, { label: "Undo", run: () => removeMany([entry]) })
+}
+
+/** A subscription you said you stopped: it's no longer counted on, and what was paid stays as it is. */
+function stopBill(key: string) {
+  const data = currentData()
+  const bill = billsOf(data, localDate()).find((b) => b.key === key)
+  if (!bill) return
+  const plan = bill.source === "planned" ? data.planned?.find((p) => p.name === bill.name) : undefined
+  change((d) => (plan ? withoutPlanned(d, plan.id, Date.now()) : withBill(d, key, "not", Date.now())))
+  say(`${bill.name} won't be counted on any more.`, {
+    label: "Undo",
+    run: () => {
+      change((d) => (plan ? withPlanned(d, { ...plan, at: Date.now() }) : withBill(d, key, null, Date.now())))
+      hush()
+    },
+  })
 }
 
 /** Does what an advice card's button says. */
@@ -111,6 +137,12 @@ export function act(action: Action) {
       change((d) => markLoans(d, Date.now()))
       return say(`${n} marked as lent. See who owes you in Budget.`)
     }
+    case "ask":
+      return askTally(action.id)
+    case "goals":
+      return openSheet({ kind: "goals", id: action.id, add: !currentData().goals?.length })
+    case "stop":
+      return stopBill(action.key)
     default:
       return openSheet({ kind: action.type })
   }

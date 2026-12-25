@@ -1,6 +1,6 @@
 // Money in hand. A log alone can't know it: the notebook starts at zero on its first day, and you didn't. Once you type
 // a real balance ("balance 12000"), every figure starts from there, and what the log missed shows up as a difference.
-import { isSaving, type Check, type Data, type Entry } from "./model.ts"
+import { fromSavings, isSaving, type Check, type Data, type Entry } from "./model.ts"
 
 export type Balance = {
   amount: number
@@ -19,9 +19,9 @@ function balance(data: Pick<Data, "entries" | "checks">, of: Check["of"], today:
 }
 
 /** Cash in hand: everything that came in, less everything that went out or into savings, whoever it was for. */
-export const cashNow = (data: Pick<Data, "entries" | "checks">, today: string) => balance(data, "cash", today, (e) => (e.income ? e.amount : -e.amount))
+export const cashNow = (data: Pick<Data, "entries" | "checks">, today: string) => balance(data, "cash", today, (e) => (e.income ? e.amount : fromSavings(e) - e.amount))
 
-export const savingsNow = (data: Pick<Data, "entries" | "checks">, today: string) => balance(data, "savings", today, (e) => (isSaving(e) ? (e.income ? -e.amount : e.amount) : 0))
+export const savingsNow = (data: Pick<Data, "entries" | "checks">, today: string) => balance(data, "savings", today, (e) => (isSaving(e) ? (e.income ? -e.amount : e.amount) : -fromSavings(e)))
 
 /** What a new balance says the log missed: above zero, that much went out without being written down. Null the first time. */
 export function unlogged(data: Pick<Data, "entries" | "checks">, check: Check, today: string): number | null {

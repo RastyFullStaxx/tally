@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 
 import { Cat } from "@/components/Cat"
 import { artColor, CategoryArt } from "@/components/category"
+import { GoalRow } from "@/components/GoalRow"
 import { HistoryIcon, PeopleIcon, PlusIcon, RightIcon, WalletIcon } from "@/components/icons"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Bar } from "@/components/ui/Bar"
@@ -9,7 +10,6 @@ import { Button } from "@/components/ui/Button"
 import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { Hero } from "@/components/ui/Hero"
 import { factsOf, type Facts } from "@/lib/advice/facts"
-import { savingPace } from "@/lib/advice/rules"
 import { maybeBills } from "@/lib/bills"
 import { budgetFor, budgetPlan, carryable, fromTomorrow, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
 import { cx } from "@/lib/cx"
@@ -330,46 +330,48 @@ function Owed({ facts }: { facts: Facts }) {
 
 /** `cat`: whether this card may show one. A screen has one cat, and a month that just closed has it first. */
 function Savings({ facts, cat }: { facts: Facts; cat: boolean }) {
-  const { savings, now } = facts
-  const goal = facts.data.goal
-  const saved = Math.max(0, savings.amount)
-  const pace = savingPace(facts)
-  const months = goal && pace > 0 ? Math.ceil((goal.amount - saved) / pace) : 0
-  const done = goal && saved >= goal.amount
+  const { pots, now, today, plan } = facts
+  const open = pots.goals.filter((g) => !g.goal.done)
+  const usual = open.find((g) => g.need > g.put)
   return (
     <Card>
-      <div className="flex items-center gap-3">
-        {cat && <Cat pose={done ? "celebration" : "saving"} size={92} className="-my-1 -ml-2" />}
-        <div className="min-w-0 flex-1">
-          <CardTitle
-            action={
-              <Button kind="plain" size="small" onClick={() => openSheet({ kind: "goal" })}>
-                {goal ? "Edit goal" : "Set a goal"}
+      <CardTitle
+        action={
+          <Button kind="plain" size="small" onClick={() => openSheet({ kind: "goals", add: !pots.goals.length })}>
+            {pots.goals.length ? "All" : "Set a goal"}
+          </Button>
+        }
+      >
+        Savings
+      </CardTitle>
+      {open.length ? (
+        <>
+          {open.slice(0, 3).map((g) => (
+            <GoalRow key={g.goal.id} state={g} today={today} onOpen={() => openSheet({ kind: "goals", id: g.goal.id })} />
+          ))}
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2.5">
+            <p className="text-small text-muted money">
+              {plan?.kept ? `${pesos(plan.kept)} is kept out of this month's budget` : now.saved > 0 ? `${pesos(now.saved)} put aside this month` : "Nothing put aside this month yet"}
+            </p>
+            {usual && (
+              <Button kind="soft" size="small" onClick={() => writeLine(`save ${Math.round((usual.need - usual.put) / 100)} ${usual.goal.name.toLowerCase()}`)}>
+                Put in {pesos(usual.need - usual.put)}
               </Button>
-            }
-          >
-            {goal ? <span className="line-clamp-1">{goal.name}</span> : "Savings"}
-          </CardTitle>
-          <p className="text-title font-semibold money">
-            {pesos(saved)}
-            {goal && <span className="text-small font-normal text-faint"> of {pesos(goal.amount)}</span>}
-          </p>
-          {goal && (
-            <div className="my-2">
-              <Bar label={goal.name} text={`${pesos(saved)} of ${pesos(goal.amount)}`} value={Math.min(saved, goal.amount)} max={goal.amount} color="var(--lime)" />
-            </div>
-          )}
-          <p className="text-small text-muted">
-            {done
-              ? "You made it."
-              : goal && months > 0 && months <= 60
-                ? `At your pace, ${monthName(shiftMonth(facts.month, months))} ${shiftMonth(facts.month, months).slice(0, 4)}`
-                : now.saved > 0
-                  ? `${pesos(now.saved)} added this month`
-                  : "Type save 500 to put some aside"}
-          </p>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="flex items-center gap-3">
+          {cat && <Cat pose="saving" size={92} className="-my-1 -ml-2" />}
+          <div className="min-w-0 flex-1">
+            <p className="text-title font-semibold money">{pesos(Math.max(0, pots.total))}</p>
+            <p className="text-small text-muted">{now.saved > 0 ? `${pesos(now.saved)} added this month` : "A laptop, a trip, a rainy day. Name it and Tally does the sums."}</p>
+            <Button kind="soft" size="small" className="mt-2.5" onClick={() => writeLine("save 500")}>
+              Put some aside
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </Card>
   )
 }

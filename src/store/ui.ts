@@ -14,7 +14,7 @@ export type Sheet =
   | { kind: "calendar" }
   | { kind: "budget"; month: string; amount?: number; limits?: BudgetRow["limits"] }
   | { kind: "bills"; add?: boolean }
-  | { kind: "goal" }
+  | { kind: "goals"; id?: string; add?: boolean }
   | { kind: "person"; who: string }
   | { kind: "search"; text?: string; category?: string }
   | { kind: "settings" }
@@ -32,9 +32,10 @@ type Ui = {
   open: boolean
   notice: Notice | null
   line: { text: string; key: number } | null // text put into the entry field from elsewhere
+  ask: { id: string; key: number } | null // a question to open on Insights
 }
 
-let state: Ui = { tab: "today", day: null, sheet: null, open: false, notice: null, line: null }
+let state: Ui = { tab: "today", day: null, sheet: null, open: false, notice: null, line: null, ask: null }
 const listeners = new Set<() => void>()
 let keys = 0
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -68,6 +69,9 @@ export function writeLine(text: string) {
   set({ tab: "today", day: null, open: false, line: { text, key: ++keys } })
   window.scrollTo(0, 0)
 }
+
+/** Opens the answer to a question on Insights. */
+export const askTally = (id: string) => set({ tab: "insights", open: false, ask: { id, key: ++keys } })
 
 /** A short message above the tab bar. One at a time: the newest replaces the one showing. */
 export function say(text: string, action?: Notice["action"], ms = action ? 6000 : 3500) {

@@ -1,8 +1,9 @@
 // The Book: everything that adds up money reads this instead of the raw entries. It's built in one pass, sorted once,
 // and remembered for as long as the entries don't change, so a screen full of figures costs one walk of the notebook.
-// In the Book every spend is already your own share, in its own category (see `spending` in model.ts).
+// In the Book every spend is already your own share, in its own category (see `spending` in model.ts). What was paid from
+// savings isn't one: that money left the month it was put aside in.
 import { keyOf } from "./categories.ts"
-import { isIncome, isSaving, mine, spending, type Entry, type ExpenseId } from "./model.ts"
+import { fromSavings, isIncome, isSaving, mine, spending, type Entry, type ExpenseId } from "./model.ts"
 import { daysIn, monthOf } from "./dates.ts"
 import { itemKeys } from "./items.ts"
 
@@ -11,7 +12,7 @@ import { itemKeys } from "./items.ts"
  * `category` is a key, so one of your own is apart from the built-in one it's like, which is `base`.
  */
 export type Spend = { id: string; date: string; amount: number; category: string; base: ExpenseId; note: string; item: string; at: number; whole: boolean }
-export type Money = { id: string; date: string; amount: number; note: string; item: string; at: number }
+export type Money = { id: string; date: string; amount: number; note: string; item: string; at: number; goal?: string; paid?: boolean }
 
 export type MonthBook = {
   key: string
@@ -21,6 +22,7 @@ export type MonthBook = {
   spent: number
   income: number
   saved: number // put into savings minus taken out
+  paid: number // bought with savings: not this month's spending, so it's in none of the figures below
   daily: number[] // spending by day, index 0 = the 1st
   byCategory: Map<string, number> // by category key, only the ones with something in them
   bills: number // spent on bills, your own kinds of bill included
@@ -31,7 +33,7 @@ export type Book = {
   first: string | null // the first day with an entry
   spends: Spend[] // oldest first
   incomes: Money[]
-  savings: Money[] // negative when taken out
+  savings: Money[] // negative when taken out, or (`paid`) when something was bought with it
   months: Map<string, MonthBook>
   logged: Set<string> // days with at least one entry
 }
@@ -44,6 +46,7 @@ export const emptyMonth = (key: string): MonthBook => ({
   spent: 0,
   income: 0,
   saved: 0,
+  paid: 0,
   daily: new Array<number>(daysIn(key)).fill(0),
   byCategory: new Map(),
   bills: 0,
@@ -64,7 +67,7 @@ function build(entries: readonly Entry[]): Book {
     const base = { id: e.id, date: e.date, note: e.note, item: items[i], at: e.createdAt }
     if (isSaving(e)) {
       const amount = e.income ? -e.amount : e.amount
-      book.savings.push({ ...base, amount })
+      book.savings.push({ ...base, amount, ...(e.goal !== undefined ? { goal: e.goal } : {}) })
       month.saved += amount
       return
     }
@@ -77,7 +80,22 @@ function build(entries: readonly Entry[]): Book {
       month.income += amount
       return
     }
-    const pieces = spending(e)
+    let pieces = spending(e)
+    let covered = fromSavings(e)
+    if (covered) {
+      book.savings.push({ ...base, amount: -covered, goal: e.goal, paid: true })
+      // What savings paid for comes off the pieces, the biggest first. Other people's share isn't yours to begin with.
+      covered = Math.max(0, covered - (e.amount - mine(e)))
+      pieces = pieces
+        .sort((a, b) => b.amount - a.amount)
+        .map((p) => {
+          const off = Math.min(p.amount, covered)
+          covered -= off
+          month!.paid += off
+          return { ...p, amount: p.amount - off }
+        })
+        .filter((p) => p.amount > 0)
+    }
     for (const p of pieces) {
       const spend: Spend = { ...base, note: p.note ?? e.note, amount: p.amount, category: keyOf(p), base: p.category, whole: pieces.length === 1 }
       book.spends.push(spend)

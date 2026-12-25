@@ -1,0 +1,60 @@
+# ADR 0011: The advisor looks ahead to payday, names the real cause, and takes questions
+
+Status: accepted (2026-12-25). Builds on ADR 0006, which still holds.
+
+## Context
+
+Twelve made-up people were followed for a year each, with money they really ran out of. The advisor did well for someone with
+three months of steady entries behind them, and worst where it matters most:
+
+- It worked out that cash ends before payday and then said nothing, because it took off income that was still to come.
+- It looked no further than the month's end, so on the 30th it suggested saving money the rent needed on the 1st.
+- In the first months it promised hundreds to spare before the rent had been seen twice.
+- After a hospital bill it said "start with food" and that an easy day evens it out. It told a student to skip lunch.
+- "Can I afford it?" said no to a ₱150 lunch on a third of the days of someone who was fine.
+
+## Decision
+
+- **The horizon is the next payday** (`paydays` in `advice/facts.ts`), found from the dates pay came on, or two weeks when it
+  has no rhythm. Bills are counted up to there, across the month's end. Pay that lands later is never counted as help.
+- **A likely bill counts.** One that has been seen once or twice is in the forecast, said to be likely, and dropped five days after
+  its date. Until a bill is known, the first two months get one figure and no range.
+- **December runs higher:** 15% more on the days left, or halfway to what your own last December added [1].
+- **The biggest one-off is named before any category,** and a category below its usual is never blamed. Needs are described,
+  never questioned, and you say which categories are needs.
+- **One-offs aren't basics.** A hospital bill doesn't raise what a day of needs costs.
+- **One ask to put money aside at a time,** named after the goal or the bill it's for, at most half of what's free, and none next to
+  money running out [2][3]. What a payday has to cover comes first for someone over budget or owing.
+- **A limit gets followed up,** and so does what you owe, as plain facts.
+- **"Under budget" needs most days logged.** Forgotten days can only add spending, so "over" doesn't.
+- **Slow truths take turns.** A card that stays true for weeks shows for three days and rests for six or more.
+- **Yes, tight, or no.** No means the money isn't there. When only the days after get thinner, the answer is yes, with what's left
+  a day.
+- **Questions** (`advice/ask.ts`). Fourteen things a person would ask, each answered from the notebook with its sums, and only
+  offered when it can be answered today. One of them is how good last month's forecast was.
+- **Topics can be switched off,** except for money running out.
+
+## Measured, on the same twelve people
+
+| | Before | Now |
+| --- | --- | --- |
+| Days within five of running out with no word of it, for someone who spends most of it on payday | 309 of 1,095 | 66 |
+| The same for an irregular earner | 27 | 1 |
+| A known bill due within three days and not named, all people | 678 days | 125 |
+| Average miss of the forecast in the first two months, steady worker | 21.3% | 9.5% |
+| "No" to a ₱150 lunch, steady worker | 40% of days | 17% |
+
+They are made up, so the sizes matter and the exact figures don't.
+
+## Looked at and left out
+
+- **Other forecasting methods.** Croston's family, drawing past weeks at random, conformal ranges and change detection were tried on
+  31,000 forecasts. None beat the one here by enough to matter, and some need more months than anyone has.
+- **Leaving room for surprises in the forecast.** It took away the lean but made the average miss worse. They're a card and a question.
+- **Remembering which cards were seen.** Taking turns by the date does the same with nothing stored.
+
+## Sources
+
+1. Philippine Statistics Authority, household final consumption by quarter, 2017 to 2025: https://openstat.psa.gov.ph
+2. Reminders that name what the money is for: https://www.nber.org/bah/2010no3/do-reminders-increase-saving
+3. In 1.9 million bank customers, reminders alone raised saving by a twentieth of a percentage point: https://faculty.wharton.upenn.edu/?p=50424

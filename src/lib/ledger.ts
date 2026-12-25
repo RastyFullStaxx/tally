@@ -1,7 +1,7 @@
 // Changing the notebook. Every change is a pure function from one `Data` to the next, stamped with the time, so two
 // copies of the notebook (another tab, a backup, one day another phone) can always be merged without losing anything.
 import type { Draft } from "./parse.ts"
-import { type BillDecision, type Carry, type CategorySetting, type Check, type Data, type Entry, type Goal, type PlannedBill, type TipVote } from "./model.ts"
+import { FIRST_GOAL, type BillDecision, type Carry, type CategorySetting, type Check, type Data, type Entry, type Goal, type PlannedBill, type SavingGoal, type TipVote } from "./model.ts"
 
 /** The time of a change, always later than the change it replaces: a phone with a slow clock still gets the last word. */
 export const stamp = (now: number, before = 0) => Math.max(now, before + 1)
@@ -49,7 +49,8 @@ export function restoreEntries(data: Data, removed: readonly Entry[], now: numbe
 
 const touch = (data: Data, key: string, now: number) => ({ ...data.stamps, [key]: stamp(now, data.stamps?.[key]) })
 
-export const withGoal = (data: Data, goal: Goal | undefined, now: number): Data => ({ ...data, goal, stamps: touch(data, "goal", now) })
+export const withAside = (data: Data, aside: number | undefined, now: number): Data => ({ ...data, aside, stamps: touch(data, "aside", now) })
+export const withMuted = (data: Data, muted: string[], now: number): Data => ({ ...data, muted, stamps: touch(data, "muted", now) })
 export const withCarry = (data: Data, carry: Carry, now: number): Data => ({ ...data, carry, stamps: touch(data, "carry", now) })
 
 /** Sets or clears your answer on one detected bill. */
@@ -74,6 +75,25 @@ export const withoutPlanned = (data: Data, id: string, now: number): Data => ({
   planned: (data.planned ?? []).filter((b) => b.id !== id),
   deleted: { ...data.deleted, [id]: stamp(now, known(data, data.planned, id)) },
 })
+
+/** The one goal older versions know, kept equal to the first one while it's open. */
+export function firstGoal(goals: readonly SavingGoal[] | undefined): Goal | undefined {
+  const first = goals?.find((g) => g.id === FIRST_GOAL && !g.done)
+  return first && first.amount > 0 ? { name: first.name, amount: first.amount } : undefined
+}
+
+/** Adds a goal, or changes one. Only one can take the savings that name no goal, so the newest to say so has it. */
+export function withGoal(data: Data, goal: SavingGoal): Data {
+  const others = goal.rest ? (data.goals ?? []).map(({ rest, ...g }) => (rest && g.id !== goal.id ? { ...g, at: stamp(goal.at, g.at) } : { ...g, ...(rest ? { rest } : {}) })) : data.goals
+  const goals = placed(data, others, goal)
+  return { ...data, goals, goal: firstGoal(goals), stamps: touch(data, "goal", goal.at) }
+}
+
+/** Removes a goal. What was put aside for it stays in savings, for no goal or for the one that takes the rest. */
+export function withoutGoal(data: Data, id: string, now: number): Data {
+  const goals = (data.goals ?? []).filter((g) => g.id !== id)
+  return { ...data, goals, goal: firstGoal(goals), deleted: { ...data.deleted, [id]: stamp(now, known(data, data.goals, id)) }, stamps: touch(data, "goal", now) }
+}
 
 /** Adds a category of your own, or changes how one is set up. */
 export const withCategory = (data: Data, category: CategorySetting): Data => ({ ...data, categories: placed(data, data.categories, category) })
