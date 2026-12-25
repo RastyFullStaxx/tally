@@ -429,7 +429,7 @@ function readWords(words: string[], context: Inside): Reading {
     return entry(toSavings(amount, collected, said.join(" "), hidden))
   }
 
-  const into = found.plus ? null : putInto(note)
+  const into = found.plus ? null : putInto(note, hidden)
   if (into) return entry(toSavings(amount, false, into, hidden))
 
   const plus = (found.plus ||= RECEIVED.has(lower[0]))

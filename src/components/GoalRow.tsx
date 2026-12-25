@@ -1,4 +1,5 @@
 import { Art } from "@/components/category"
+import { pictureFor } from "@/components/Pictures"
 import { Bar } from "@/components/ui/Bar"
 import { RowButton } from "@/components/ui/Card"
 import { reachText } from "@/lib/advice/saving"
@@ -8,7 +9,8 @@ import { formatPesoWhole as pesos } from "@/lib/format"
 import { isUsed, type GoalState } from "@/lib/goals"
 import type { SavingGoal } from "@/lib/model"
 
-export const pictureOf = (g: SavingGoal) => g.art ?? "savings"
+/** The picture you gave it, or the one its name asks for. */
+export const pictureOf = (g: SavingGoal) => g.art ?? pictureFor(g.name) ?? "savings"
 
 /** One line on how a goal is doing, in the words that help most: this month first, then when it'll be there. */
 function goalLine(g: GoalState, today: string): string {

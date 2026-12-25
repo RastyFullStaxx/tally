@@ -119,17 +119,22 @@ export function sourceIn(line: string, hidden: Hidden): { goal: string | null; r
 export function moveIn(line: string, hidden: Hidden): { from: string | null; to: string | null } | null {
   const text = flat(line)
   const ends = MOVES.map((way) => way.exec(text)?.slice(1, 3))
-  const [from, to] = ends[0] ?? ends[1]?.toReversed() ?? []
+  // Moving words also let a goal be named in part: "transfer 500 from laptop to japan".
+  const short = PUTTING.test(text) ? /(?:^| )(?:from|galing(?: sa)?) (.+?) (?:to|into|papunta(?:ng)?(?: sa)?) (.+)$/.exec(text.replace(/(?:^| )[₱p]?\d[\d,.]*k?(?= |$)/g, "")) : null
+  const [from, to] = ends[0] ?? ends[1]?.toReversed() ?? short?.slice(1) ?? []
   if (!from || !to) return null
-  const [a, b] = [from, to].map((x) => (x.startsWith(MARK) ? hidden.goalIn(x) : null))
-  return a === b ? null : { from: a, to: b }
+  const [a, b] = [from, to].map((x) => (new RegExp(`^(?:(?:my|the) )?${SAVED}$`).test(x) ? null : (hidden.goalIn(x) ?? undefined)))
+  return a === undefined || b === undefined || a === b ? null : { from: a, to: b }
 }
 
-/** "put 500 in laptop", "transfer 500 to japan trip": the goal it goes into, said without the word save. As its mark. */
-export function putInto(line: string): string | null {
+/** "put 500 in laptop", "transfer 500 to japan": the goal it goes into, said without the word save, as the line has it. */
+export function putInto(line: string, hidden: Hidden): string | null {
   const text = flat(line)
-  const into = PUTTING.test(text) && !/\b(?:from|galing)\b/.test(text) && INTO.exec(text)
-  return into ? into[1] : null
+  if (!PUTTING.test(text) || /\b(?:from|galing)\b/.test(text)) return null
+  const named = INTO.exec(text)?.[1]
+  if (named) return named
+  const words = /(?:^| )(?:to|into|papunta(?:ng)?(?: sa)?) (.+)$/.exec(line)?.[1]
+  return words && hidden.goalIn(words) ? words : null
 }
 
 /**

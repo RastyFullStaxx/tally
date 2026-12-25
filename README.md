@@ -11,8 +11,8 @@ one thing worth knowing. It works offline, and everything stays on the phone.
 | `lunch 150, coffee 90` | Two entries |
 | `+25000 salary` | Money that came in |
 | `save 1000`, `ipon 1000 laptop`, `save 500 laptop, 300 japan` | Into savings, for the goal it names. Not spending |
-| `withdraw 500`, `withdraw 500 laptop` | Back out of savings |
-| `laptop 45000 from savings`, `ticket 8000 from japan trip` | Something bought that savings paid for. What they cover stays out of the month's budget |
+| `withdraw 500`, `withdraw 500 laptop`, `transfer 500 from laptop to japan` | Back out of savings, or from one goal to another |
+| `laptop 45000 from savings`, `laptop 45000, 30000 from savings`, `ticket 8000 from japan trip` | Something bought that savings paid for. What they cover stays out of the month's budget |
 | `yesterday grab 120`, `lunch 150 kahapon`, `dec 20 gifts 900`, `3 days ago load 100` | Another day. One still to come, like `dentist dec 18 1500`, is kept with your bills and not counted as spent |
 | `puregold 2000: food 1500, health 500` | One receipt, several categories. `puregold 2000: medicine 500` leaves the rest as groceries |
 | `dinner 1200 split 3`, `dinner 1200 split with ana, ben`, `dinner 1200 ana owes 500` | A shared bill. Only your share counts, and Tally keeps who owes the rest |
