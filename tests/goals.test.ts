@@ -407,6 +407,10 @@ test("a line names its goal, going in and coming out", () => {
     "took 500 from laptop fund": "out 500 (laptop) lap",
     "took 500 from laptop": "out 500 (laptop) lap",
     "kuha 500 sa ipon": "out 500 ()",
+    "hulog sa alkansya 100 laptop": "in 100 (laptop) lap",
+    "nagtabi ako 300 para sa emergency": "in 300 (emergency) ef",
+    "save 500 laptop from alkansya": "in 500 (laptop) lap",
+    "sahod 15000, save 2000 laptop": "income 15000 (sahod) + in 2000 (laptop) lap",
   }))
     assert.equal(says(line), want, line)
 })
@@ -420,9 +424,14 @@ test("something bought with savings is spending that savings paid for", () => {
     "used savings for medicine 700": "health 700 (medicine) savings",
     "gamit ipon tuition 90000": "bills 90000 (tuition) savings 60000",
     "medicine 700 from emergency fund": "health 700 (medicine) ef",
+    "medicine 700 galing sa alkansya": "health 700 (medicine) savings",
+    "hotel dec 3 to 5 2500 from japan trip": "leisure 2500 (hotel dec 3 to dec 5) jp",
+    "hotel dec 20 to 22 2500 from japan trip": "leisure 2500 (hotel dec 20 to dec 22) jp",
+    "shoes 1200, 500 from laptop": "shopping 1200 (shoes) lap 500",
     // Moving money isn't buying, and neither is lending it.
     "transfer 500 from savings": "out 500 ()",
     "took 500 from savings for laptop": "out 500 (laptop) lap",
+    "lunch 150, 500 from laptop": "food 150 (lunch) + out 500 (laptop) lap",
     "borrowed 500 from savings": "out 500 (borrowed)",
     // What isn't savings stays what it was.
     "used laptop 15000": "shopping 15000 (used laptop)",

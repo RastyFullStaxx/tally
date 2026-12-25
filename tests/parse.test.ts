@@ -363,6 +363,31 @@ test("a pasted line with several prices is several entries", () => {
   assert.equal(skipped, 0)
 })
 
+test("a pasted list can end in its total, however that's written", () => {
+  const pasted = (text: string) => {
+    const { readings, skipped } = readLines(text, { today })
+    return [readings.map((r) => [r.date, r.draft.note, r.draft.amount / 100]), skipped]
+  }
+  assert.deepEqual(pasted("load 50\nyosi 20\n70 total"), [
+    [
+      [null, "load", 50],
+      [null, "yosi", 20],
+    ],
+    1,
+  ])
+  assert.deepEqual(pasted("milk 95, bread 60 = 155\nDec 23: lunch 120, coffee 90\n2 siomai 30 each coke 25"), [
+    [
+      [null, "milk", 95],
+      [null, "bread", 60],
+      ["2026-12-23", "lunch", 120],
+      ["2026-12-23", "coffee", 90],
+      [null, "2 siomai", 60],
+      [null, "coke", 25],
+    ],
+    0,
+  ])
+})
+
 test("two prices on one line are two entries, and one thing with a number isn't", () => {
   const several = (text: string) => readMany(text, { today })?.map((r) => [r.draft.note, r.draft.amount / 100, r.date])
   assert.deepEqual(several("lunch 150, coffee 90"), [

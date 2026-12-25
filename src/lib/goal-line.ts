@@ -9,19 +9,19 @@ export type Pots = { total: number; goals: readonly { goal: Pick<SavingGoal, "id
 export const NO_POTS: Pots = { total: 0, goals: [] }
 
 const set = (text: string): ReadonlySet<string> => new Set(text.split(" "))
-export const SAVE_WORDS = set("save saved savings itabi nagtabi ipon nagipon nag-ipon magipon mag-ipon naipon nakaipon")
+export const SAVE_WORDS = set("save saved savings itabi nagtabi tinabi alkansya ipon nagipon nag-ipon magipon mag-ipon naipon nakaipon")
 export const WITHDRAW_WORDS = set("withdraw withdrew withdrawal nagwithdraw nag-withdraw")
-export const TAKING = "galing kuha kinuha kumuha nakuha bawas binawas binawasan nabawasan bumawas took take taken used use using spent gamit ginamit gumamit"
+export const TAKING = "galing kuha kinuha kumuha nakuha binuksan binasag bawas binawas binawasan nabawasan bumawas took take taken used use using spent gamit ginamit gumamit"
 /** With one of these the money only came out: what it was for is still to be bought. "Used my savings for" says it was. */
 const ONLY_OUT = set(
-  "kuha kinuha kumuha nakuha bawas binawas binawasan nabawasan bumawas took take taken move moved lipat nilipat naglipat borrow borrowed hiram hiniram humiram transfer transferred transfers nagtransfer nag-transfer deposit deposited"
+  "kuha kinuha kumuha nakuha binuksan binasag bawas binawas binawasan nabawasan bumawas took take taken move moved lipat nilipat naglipat borrow borrowed hiram hiniram humiram transfer transferred transfers nagtransfer nag-transfer deposit deposited"
 )
 const PUTTING = /\b(?:put|puts|add|added|move|moved|transfer|transferred|nagtransfer|nag-transfer|deposit|deposited|lipat|nilipat|naglipat|lagay|nilagay|naglagay|hulog|naghulog|dagdag|dinagdag)\b/
 
 const TAKES = TAKING.replaceAll(" ", "|")
 /** Small words, and an amount, that can stand between "from" and the savings: "used 45000 of my savings". */
 const SMALL = "(?: (?:my|our|the|some|of|sa|ng|ko|ako|kay|ang|mga|aking|[₱p]?\\d[\\d,.]*k?))*"
-const SAVED = "(?:savings?|ipon)"
+const SAVED = "(?:savings?|ipon|alkansya)"
 // Letters nobody types stand in for a goal's name, and are read as a word that means nothing.
 const MARK = "ᛟ"
 const FIRST = 0x16a0
@@ -39,8 +39,12 @@ const MOVES = [
 ]
 const INTO = new RegExp(`(?<![^\\s])(?:to|into|in|sa|papunta|papuntang)${SMALL} (${MARK}.)${END}`, "u")
 
-/** Whether the words of a line say that savings went down. */
-export const comesOut = (text: string) => GENERAL.test(text) || /\b(?:savings|ipon) out\b/.test(text)
+/** Whether the words of a line say that savings went down. In "save 500 from alkansya" the coins only go in with the rest. */
+export const comesOut = (words: readonly string[]) => {
+  const others = words.map((w) => (w === "alkansya" ? "coins" : w))
+  const text = (others.some((w) => SAVE_WORDS.has(w)) ? others : words).join(" ")
+  return GENERAL.test(text) || /\b(?:savings|ipon) out\b/.test(text)
+}
 /** Whether a line only takes money out, by its own verb: "took", "transfer", "hiram". */
 export const onlyOut = (words: readonly string[]) => words.some((w) => ONLY_OUT.has(w) || WITHDRAW_WORDS.has(w))
 

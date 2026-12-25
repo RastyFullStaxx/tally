@@ -19,7 +19,7 @@ const DETAIL = 0.5
 /** A word that is only spelled like one Tally knows counts half. */
 const SPELLED_LIKE = 0.5
 /** Paying for something bit by bit is a bill, whatever the thing is: "hulugan cellphone" is no longer about the phone. */
-const BY_TURNS = new Set("hulugan hulog installment".split(" "))
+const BY_TURNS = new Set(["hulugan", "hulog", "installment", "home credit"])
 /** The last word names the thing: "movie snacks" are snacks, "gym shoes" are shoes. Only enough to settle a tie. */
 const LATER = 0.05
 /** "grab" already explains why "grab to office" is Transport, so "office" learns this much from it. */

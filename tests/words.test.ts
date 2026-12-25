@@ -67,12 +67,16 @@ test("one name, many spellings", () => {
     load: ["nagpaload", "magpaload", "paload"],
     grab: ["nag-grab", "naggrab", "mag grab"],
     pasta: ["nagpasta"],
+    kain: ["pagkain"],
+    xerox: ["pa-xerox", "nagpa-xerox"],
+    grocery: ["pang-grocery"],
+    laundry: ["palaundry", "palaba"],
   }
   for (const [name, ways] of Object.entries(same)) for (const way of ways) assert.equal(canonical(fold(way)), name, way)
 })
 
 test("words that aren't on the list, and short ones ending in s, stay as they are", () => {
-  for (const word of ["bus", "gas", "sss", "zzqx", "manang tess", "", "150", "magnum", "magazine", "nagoya", "mag"]) assert.equal(canonical(word), word)
+  for (const word of ["bus", "gas", "sss", "zzqx", "manang tess", "", "150", "magnum", "magazine", "nagoya", "mag", "paring", "pagod"]) assert.equal(canonical(word), word)
 })
 
 test("all the names of one thing lead to the same list", () => {
@@ -99,6 +103,8 @@ test("the guide's fine lines", () => {
     shampoo: "groceries",
     haircut: "health",
     laundry: "bills",
+    labandera: "bills",
+    saba: "food",
     flight: "leisure",
     fare: "transport",
     netflix: "bills",

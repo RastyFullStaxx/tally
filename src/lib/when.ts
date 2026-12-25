@@ -46,7 +46,8 @@ const inWeek = (word: string, today: string, weeks: number) => shiftDay(today, (
 
 // "1/2 kilo pork" is half a kilo and "7/11" is the store. "jan 2" and "july 11" still say those days.
 const NOT_DATES = new Set("1/2 1/3 2/3 1/4 3/4 7/11".split(" "))
-const YEAR = "(20\\d{2})"
+/** From 2010: nobody writes down what they spent before, and ₱2,000 is an everyday price: "hotel dec 3 2000". */
+const YEAR = "(20[1-9]\\d)"
 
 /** `sure` ones say a day wherever they stand in a line. The others count at either end, or right beside the amount. */
 const PHRASES: { pattern: RegExp; sure?: true; read: (m: RegExpExecArray, today: string, ahead: boolean) => string | null }[] = [
@@ -74,7 +75,10 @@ const PHRASES: { pattern: RegExp; sure?: true; read: (m: RegExpExecArray, today:
 ]
 
 function find(phrase: string, today: string, ahead: boolean): { date: string; sure: boolean } | null {
-  const text = fold(phrase).replace(/,/g, " ").replace(/\s+/g, " ").trim()
+  const text = fold(phrase)
+    .replace(/,|:(?!\S)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
   // "Noong lunes" needs its first word. In "noong dec 3" and "on dec 3" it only leads to the date.
   for (const said of new Set([text, text.replace(/^(?:on|noong|nung|sa|due|by) /, "")])) {
     for (const { pattern, sure = false, read } of PHRASES) {
@@ -111,30 +115,73 @@ const isTurn = (phrase: string, rest: string, today: string) => {
 }
 /** Between two days: "nov 20 to dec 20" is what a bill covers, not when it was paid. */
 const UP_TO = /^(?:to|until|till|hanggang|-|–)$/i
+/** A stay or a trip is shorter than this many days, and its money goes on its first day. So is a week's pay, which only its words tell apart. */
+const STAY = 10
+const TH = "(?:st|nd|rd|th)?"
+/** "dec 20 to 22", "dec 20-22" and "12/20-12/22", with the month said once or twice. "Dec 5 - 20 pandesal 60" is only the 5th. */
+const DAYS_IN = new RegExp(`(^| )(?:(?:from|mula) )?((?:${MONTH} |\\d{1,2}/))(\\d{1,2})${TH} ?(to|until|till|hanggang|-|–) ?((?:${MONTH} |\\d{1,2}/)?)(\\d{1,2})${TH}(?=[ ,;:]|$)`, "i")
+/** The words with both ends of a period written as whole days: "dec 20 to dec 22". Only when an amount is left beside it. */
+function wholeDays(words: string[], isAmount: (word: string) => boolean): string[] {
+  const line = words.join(" ")
+  const m = DAYS_IN.exec(line)
+  if (!m) return words
+  const [all, space, month, , from, upTo, other, , to] = m
+  const [before, after] = [line.slice(0, m.index), line.slice(m.index + all.length)]
+  const heads = !before && / [-–] /.test(all) && !isAmount(after.split(" ")[1] ?? "")
+  if (heads || (!other && Number(to) <= Number(from)) || !`${before} ${after}`.split(" ").some(isAmount)) return words
+  return `${before}${space}${month}${from} ${upTo} ${other || month}${to}${after}`.split(" ")
+}
 
 /**
  * Takes a date phrase out of a line: at the start or the end, right beside the amount ("dentist dec 18 1500"), or anywhere
  * when it can't be anything else ("lunch kahapon with ana 150"). "Black friday shoes" keeps its Friday, and a date only
  * counts when an amount is still left, so "oct 3" alone is ₱3. With `ends` only the start and the end are looked at. `said`
- * is the phrase it took.
+ * is the phrase it took. A period comes out whole, to go back in the note, and only a short one has a date, its first day.
+ * `period` says whether it opened the line.
  */
-export function takeDate(words: string[], today: string, isAmount: (word: string) => boolean, ends = false): { words: string[]; date: string | null; said: string } {
-  const isDay = (from: number, to: number) => from >= 0 && !!find(words.slice(from, to).join(" "), today, true)
-  /** Whether the day from `at` up to `end` is one end of a period. */
-  const inPeriod = (at: number, end: number) => [1, 2, 3].some((k) => (UP_TO.test(words[at - 1] ?? "") && isDay(at - 1 - k, at - 1)) || (UP_TO.test(words[end] ?? "") && isDay(end + 1, end + 1 + k)))
+export function takeDate(typed: string[], today: string, isAmount: (word: string) => boolean, ends = false): { words: string[]; date: string | null; said: string; period?: { opens: boolean } } {
+  const whole = wholeDays(typed, isAmount)
+  // "Hotel dec 20 to dec 22 2000" ends in its price. It's the year only when that's near and the price is somewhere else.
+  const isYear = (at: number) => Math.abs(parseInt(whole[at]) - Number(today.slice(0, 4))) <= 1 && whole.some((w, i) => (i > at || i < at - 5) && /\d\d/.test(w) && isAmount(w))
+  const words = whole.map((w, i) => (/^20\d\d[,;]?$/.test(w) && UP_TO.test(whole[i - 3] ?? "") && find(whole.slice(i - 2, i).join(" "), today, true) && !isYear(i) ? `₱${w}` : w))
+  const dayIn = (from: number, to: number, on = today) => (from >= 0 ? (find(words.slice(from, to).join(" "), on, true)?.date ?? null) : null)
+  /** The period that the day from `at` up to `end` is one end of. */
+  const periodAt = (at: number, end: number) => {
+    const opens = UP_TO.test(words[end] ?? "")
+    if (!opens && !UP_TO.test(words[at - 1] ?? "")) return
+    for (const k of [3, 2, 1]) {
+      const [from, to] = opens ? [at, end + 1 + k] : [at - 1 - k, end]
+      const first = opens ? dayIn(at, end) : dayIn(from, at - 1)
+      const last = first && (opens ? dayIn(end + 1, to, first) : dayIn(at, end, first))
+      if (last) return { from, to, date: last >= first && daysBetween(first, last) < STAY ? first : null }
+    }
+  }
+  const isPurpose = (at: number) => PURPOSE.test(words.slice(Math.max(0, at - 2), at).join(" "))
   for (const n of [5, 4, 3, 2, 1]) {
     const last = words.length - n
     if (last < 1) continue
     const inside = ends ? [] : Array.from({ length: last - 1 }, (_, i) => i + 1).filter((at) => BEGINS.test(words[at]))
     for (const at of [0, last, ...inside]) {
-      if (PURPOSE.test(words.slice(Math.max(0, at - 2), at).join(" "))) continue
+      if (isPurpose(at)) continue
       const rest = words.toSpliced(at, n)
       const phrase = words.slice(at, at + n).join(" ")
       if (isTurn(phrase, rest.join(" "), today)) continue
       const found = rest.some(isAmount) ? find(phrase, today, true) : null
       if (!found) continue
-      const beside = at === 0 || at === last || ((isAmount(words[at - 1]) || isAmount(words[at + n])) && !isSize(phrase, rest.join(" ")))
-      if (beside || found.sure) return inPeriod(at, at + n) ? { words, date: null, said: "" } : { words: rest, date: found.date, said: phrase }
+      // A dash may stand between: "parking dec 5 - 50".
+      const next = words[/^[-–—]$/.test(words[at + n] ?? "") ? at + n + 1 : at + n] ?? ""
+      const beside = at === 0 || at === last || ((isAmount(words[at - 1]) || isAmount(next)) && !isSize(phrase, rest.join(" ")))
+      const period = periodAt(at, at + n)
+      if (!beside && !found.sure && !period) continue
+      if (!period) return { words: rest, date: found.date, said: phrase }
+      const { from, to, date } = period
+      const purpose = PURPOSE.exec(words.slice(Math.max(0, from - 2), from).join(" "))?.[0].trim()
+      // "For" goes with the days it leads to, so "sahod for nov 16 to nov 30" is the pay.
+      const start = purpose ? from - purpose.split(" ").length : from
+      const [, said, comma] = /^(.*?)([,;:]?)$/.exec(words.slice(start, to).join(" "))!
+      // "500 gift dec 20 to dec 22, gamot 120" is still two things without its days.
+      const left = words.map((w, i) => (i === start - 1 ? w + comma : w)).toSpliced(start, to - start)
+      return { words: left, date: purpose ? null : date, said, period: { opens: !start } }
     }
   }
   return { words, date: null, said: "" }

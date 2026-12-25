@@ -36,8 +36,11 @@ export const PLACES: List = {
   other: `palawan express, cebuana, mlhuillier, lbc, j&t, lalamove`,
 }
 
-/** Food nobody counts by the dozen. */
-export const MEALS = "food, meal, lunch, dinner, breakfast, brunch, almusal, tanghalian, hapunan, merienda, snack, baon, ulam, coffee, kape"
+/** Food nobody counts by the dozen, and what's done for your body, which nobody counts at all: 25 before one of these is a price. */
+const MEALS = "food, meal, lunch, dinner, breakfast, brunch, almusal, tanghalian, hapunan, merienda, snack, baon, ulam, coffee, kape"
+const CARE = `doctor, doktor, dr, dra, clinic, klinika, hospital, ospital, check up, consultation, medical, pedia, derma, dermatologist, therapy, therapist, psychiatrist, counseling, dentist, dental, tooth extraction, bunot,
+    pasta sa ngipin, teeth cleaning, root canal, x-ray, ultrasound, laboratory, lab test, blood test, swab test, vaccine, bakuna, flu shot, anti rabies, vet, veterinary, eye exam, gym, workout, fitness, yoga, pilates,
+    zumba, haircut, gupit, pagupit, barber, barbershop, salon, parlor, rebond, hair color, hair treatment, manicure, pedicure, mani pedi, spa, massage, masahe, hilot, facial, eyelash`
 
 /**
  * What things are. Where the guide leaves room: a haircut, a salon or a massage is Health, being for your body; a laundry
@@ -51,8 +54,8 @@ export const THINGS: List = {
     inihaw, ihaw, liempo, barbeque, tapa, silog, tapsilog, longsilog, tosilog, sinangag, garlic rice, extra rice, unli rice, kanin, lugaw, goto, arroz caldo, champorado, pares, mami, lomi, batchoy,
     pancit, bihon, palabok, spaghetti, sopas, chicken, chickenjoy, wings, burger, cheeseburger, fries, pizza, pasta, carbonara, lasagna, sandwich, hotdog, steak, salad, soup, seafood, ramen, sushi,
     tempura, takoyaki, katsu, gyudon, kbbq, samgyupsal, hotpot, shabu shabu, dimsum, dumpling, gyoza, beef noodles, chicken noodles, burrito, taco, nachos, kebab, shawarma, curry, fishball, kikiam,
-    squidball, kwek kwek, tokneneng, isaw, tusok tusok, balut, chicharon, siomai, siopao, taho, turon, banana cue, kamote cue, maruya, mais, corndog, halo halo, ice cream, yogurt, chips, popcorn,
-    mani, candy, chocolate, cookie, biscuit, cracker, bread, tinapay, pandesal, ensaymada, pan de coco, hopia, croissant, waffle, pancake, cake, cupcake, brownies, pastry, pie, donut, dessert, puto,
+    squidball, kwek kwek, tokneneng, isaw, tusok tusok, balut, chicharon, siomai, siopao, taho, turon, saba, banana cue, kamote cue, maruya, mais, corndog, halo halo, ice cream, yogurt, chips, piattos, chippy, skyflakes, popcorn,
+    mani, candy, ice candy, chocolate, cookie, biscuit, cracker, bread, tinapay, pandesal, ensaymada, pan de coco, hopia, croissant, waffle, pancake, cake, cupcake, brownies, pastry, pie, donut, dessert, puto,
     kutsinta, bibingka, suman, kakanin, biko, leche flan`,
   groceries: `grocery, groceries, supermarket, hypermarket, market, palengke, sari sari, tindahan, minimart, noche buena, rice, bigas, egg, itlog, meat, karne, baboy, pork, beef, baka, manok,
     whole chicken, giniling, porkchop, fish, isda, bangus, tilapia, galunggong, tuyo, daing, tinapa, hipon, shrimp, pusit, gulay, vegetable, veggies, kangkong, pechay, repolyo, cabbage, lettuce,
@@ -70,7 +73,7 @@ export const THINGS: List = {
     motor registration, drivers license`,
   bills: `bill, electric, electricity, kuryente, water, tubig, water bill, internet, wifi, fiber, broadband, cable tv, load, data, phone bill, postpaid, prepaid, phone plan, lpg, gasul, rent, renta, upa,
     apartment, condo, dorm, dormitory, boarding house, bedspace, dues, hoa, amortization, mortgage, loan, hulugan, hulog, installment, credit card, insurance, tax, tuition,
-    school fee, enrollment, subscription, annual fee, membership fee, pension plan, streaming, cloud storage, hosting, domain, laundry, laundromat, labada, yaya, kasambahay, katulong, maid`,
+    school fee, enrollment, subscription, annual fee, membership fee, pension plan, streaming, cloud storage, hosting, domain, laundry, laundromat, labada, labandera, yaya, kasambahay, katulong, maid`,
   shopping: `clothes, clothing, damit, shirt, t-shirt, blouse, polo, pants, jeans, shorts, skirt, dress, jacket, hoodie, sweater, uniform, sock, medyas, underwear, panty, bra, brief, boxers, pajama,
     swimsuit, shoes, sapatos, sneaker, sandals, tsinelas, slipper, heels, boots, bag, backpack, wallet, pitaka, belt, sinturon, cap, sumbrero, hat, relo, watch, jewelry, earring, hikaw, ring, necklace, kwintas, bracelet,
     shades, sunglasses, umbrella, payong, kapote, raincoat, helmet, bike, gadget, phone, cellphone, iphone, screen protector, tempered glass, charger, powerbank, cable, usb, earphone, headphone,
@@ -80,12 +83,9 @@ export const THINGS: List = {
     hardware, plant, halaman, school supplies, office supplies, notebook, ballpen, pen, lapis, pencil, yellow pad, bond paper, folder, envelope, highlighter, marker, glue, art materials, book,
     planner, calculator, print, printing, photocopy, xerox, laminate, sticker, gift, regalo, birthday gift, gift card, wrapper, pasalubong, flower, bulaklak, toy, laruan, souvenir, makeup, cosmetics,
     lipstick, nail polish, perfume, pabango, cologne, mall, sm, robinsons, department store, ukay ukay, ukay, thrift, divisoria, bazaar, budol, online shopping, online order, parcel, shipping`,
-  health: `medicine, medication, meds, gamot, pharmacy, botika, drugstore, doctor, doktor, dr, dra, clinic, klinika, hospital, ospital, check up, consultation, medical, pedia, derma, dermatologist, therapy,
-    therapist, psychiatrist, counseling, dentist, dental, tooth extraction, bunot, pasta sa ngipin, teeth cleaning, root canal, braces, retainer, x-ray, ultrasound, laboratory, lab test, blood test,
-    swab test, vaccine, bakuna, flu shot, anti rabies, vet, veterinary, vitamin, multivitamin, supplement, ascorbic, whey, protein powder, biogesic, paracetamol, neozep, bioflu, tempra, alaxan,
-    medicol, ibuprofen, advil, mefenamic, loperamide, cetirizine, solmux, lagundi, antibiotic, losartan, metformin, insulin, gaviscon, inhaler, cough syrup, eye drops, ointment, betadine, salonpas,
-    vicks, bandage, band-aid, first aid, mask, thermometer, pills, condom, pregnancy test, optical, eyeglasses, contact lens, eye exam, gym, workout, fitness, yoga, pilates, zumba, haircut,
-    gupit, pagupit, barber, barbershop, salon, parlor, rebond, hair color, hair treatment, manicure, pedicure, mani pedi, spa, massage, masahe, hilot, facial, eyelash`,
+  health: `${CARE}, medicine, medication, meds, gamot, pharmacy, botika, drugstore, braces, retainer, vitamin, multivitamin, supplement, ascorbic, whey, protein powder, biogesic, paracetamol, neozep, bioflu, tempra,
+    alaxan, medicol, ibuprofen, advil, mefenamic, amoxicillin, loperamide, cetirizine, solmux, lagundi, antibiotic, losartan, metformin, insulin, gaviscon, inhaler, cough syrup, eye drops, ointment, betadine, salonpas,
+    vicks, bandage, band-aid, first aid, mask, thermometer, pills, condom, pregnancy test, optical, eyeglasses, contact lens`,
   leisure: `movie, cinema, sine, theater, concert, gig, festival, party, birthday, date night, gala, lakwatsa, hangout, tambay, picnic, bar, pub, beer, san mig, wine, vodka, whiskey, gin, rum, soju,
     alak, inom, inuman, pulutan, cocktail, drinks, karaoke, videoke, ktv, photobooth, ticket, game, gaming, computer shop, comshop, pisonet, diamonds, battle pass, robux, ps4, ps5, console, lego, kpop, manga, comics, anime,
     arcade, bowling, billiards, swimming, pool, resort, cottage, beach, outing, staycation, vacation, bakasyon, trip, travel, tour, hotel, flight, airfare, piso fare, travel tax, entrance, museum, zoo, theme park, amusement park, hiking, camping, surfing, diving, island hopping, hobby, guitar, painting, badminton, basketball, volleyball, pickleball, court rental,
@@ -118,6 +118,8 @@ const OTHER_NAMES: Record<string, string> = {
   "national bookstore": "nbs",
   "mobile legends": "mlbb",
   merienda: "meryenda, miryenda",
+  "mineral water": "mineral",
+  palengke: "namalengke, mamalengke, pamamalengke, pinamalengke",
   carinderia: "karinderya, karinderia",
   barbeque: "bbq, barbecue",
   samgyupsal: "samgyup, samgyeopsal, samgyeop",
@@ -128,6 +130,7 @@ const OTHER_NAMES: Record<string, string> = {
   tricycle: "traysikel, trycicle, tricyle",
   jeepney: "dyip, jip",
   pamasahe: "pamasahi",
+  "habal habal": "habal",
   vulcanize: "vulcanizing",
   "car registration": "lto registration",
   "drivers license": "lto license",
@@ -142,6 +145,7 @@ const OTHER_NAMES: Record<string, string> = {
   inom: "uminom",
   sakay: "sumakay",
   load: "paload",
+  laundry: "palaundry, palaba, laba",
   print: "paprint",
 }
 
@@ -192,6 +196,8 @@ const withAliases = (map: Map<string, ExpenseId>) => {
   return map
 }
 
+/** What a number under a hundred before it can't be counting. */
+export const UNCOUNTED: ReadonlySet<string> = new Set(`${MEALS}, ${CARE}`.split(/,\s+/))
 export const MERCHANTS: ReadonlyMap<string, ExpenseId> = withAliases(toMap(PLACES))
 export const KNOWN: ReadonlyMap<string, ExpenseId> = new Map([...withAliases(toMap(THINGS)), ...MERCHANTS])
 
@@ -216,8 +222,9 @@ export function canonical(phrase: string): string {
   if (found || key.length < 4) return found ?? phrase
   // A plural: "eggs", "burgers", "sandwiches".
   const one = key.endsWith("s") ? (SPELLINGS.get(key.slice(0, -1)) ?? (key.endsWith("es") ? SPELLINGS.get(key.slice(0, -2)) : undefined)) : undefined
-  // Tagalog makes a verb of any noun: "nagpaload" is to buy load, "nagkape" and "nag-grab" are what they look like.
-  return one ?? (/^[nm]ag./.test(key) ? (SPELLINGS.get(key.replace(/^[nm]agpa/, "")) ?? SPELLINGS.get(key.slice(3))) : undefined) ?? phrase
+  // Tagalog makes a verb of any noun: "nagpaload" is to buy load, "nagkape" and "nag-grab" are what they look like, and
+  // "pagkain" is what's eaten. "Pa-" and "pang-" need their hyphen: "paring jun" isn't a ring.
+  return one ?? (/^[nmp]ag./.test(key) ? (SPELLINGS.get(key.replace(/^[nmp]agpa/, "")) ?? SPELLINGS.get(key.slice(3))) : SPELLINGS.get(squash(phrase.replace(/^pa(?:ng)?-/, "")))) ?? phrase
 }
 
 /** Each name with all the others for the same thing: the rows of SAME, and the other spellings of every name. */
