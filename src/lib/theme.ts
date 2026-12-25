@@ -4,7 +4,7 @@
 export type Theme = "dark" | "light"
 
 // The browser chrome around the app (the status bar on Android, the tab strip on desktop) matches the background.
-const CHROME = { dark: "#0b1426", light: "#f6f3ec" }
+const CHROME = { dark: "#0b1426", light: "#f5f1e8" }
 
 export function applyTheme(theme: Theme) {
   const root = document.documentElement

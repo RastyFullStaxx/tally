@@ -1,0 +1,141 @@
+// Budgets: how much a month has, what came over from the month before, limits for some categories, and what's left.
+// Carry-over is worked out from the entries every time and never stored, so an entry added late for last month
+// corrects this month by itself.
+import { EXPENSES, type BudgetRow, type Data, type ExpenseId } from "./model.ts"
+import { between, bookOf, monthBook, total } from "./book.ts"
+import { dayOf, daysIn, monthOf, shiftMonth } from "./dates.ts"
+import { stamp } from "./ledger.ts"
+
+/** The budget in force that month: the latest one set at or before it. Null when there's none. */
+export function budgetFor(data: Pick<Data, "budget" | "budgets">, month: string): BudgetRow | null {
+  const starts = Object.keys(data.budgets ?? {}).filter((m) => m <= month)
+  if (starts.length) {
+    const row = data.budgets![starts.reduce((a, b) => (b > a ? b : a))]
+    return row.amount > 0 ? row : null
+  }
+  // Before any month had its own: the one number there was.
+  return !data.budgets && data.budget > 0 ? { amount: data.budget, at: 0 } : null
+}
+
+/**
+ * Sets the budget from `month` on. Months before it keep what they had: the first change writes the old number down
+ * under the first month of the notebook. Limits that no longer fit inside the total are trimmed from the smallest up.
+ */
+export function setBudget(data: Data, month: string, amount: number, limits: BudgetRow["limits"], now: number): Data {
+  const budgets = { ...data.budgets }
+  const first = bookOf(data.entries).first
+  if (!data.budgets && data.budget > 0 && first && monthOf(first) < month) budgets[monthOf(first)] = { amount: data.budget, at: 0 }
+  const kept = Object.entries(limits ?? {}).filter(([, n]) => n > 0) as [ExpenseId, number][]
+  while (amount > 0 && kept.reduce((n, [, x]) => n + x, 0) > amount) kept.splice(kept.indexOf(kept.reduce((a, b) => (b[1] < a[1] ? b : a))), 1)
+  budgets[month] = { amount, at: stamp(now, budgets[month]?.at), ...(kept.length && amount > 0 ? { limits: Object.fromEntries(kept) } : {}) }
+  return { ...data, budget: budgets[Object.keys(budgets).reduce((a, b) => (b > a ? b : a))].amount, budgets }
+}
+
+/** A month can pass on at most one month's budget, and an overspent one takes back at most half of the next. */
+export const MOST_BACK = 0.5
+
+/** What was left (or overspent) as far as a month with this budget can take it. */
+export const carryable = (left: number, budget: number) => Math.max(-Math.round(budget * MOST_BACK), Math.min(left, budget))
+
+/** Whether the notebook covers a month from about its start. Days before the first entry were never logged. */
+const isWhole = (first: string, month: string) => month > monthOf(first) || dayOf(first) <= 7
+
+/** What `month` starts with on top of its budget: left over from the month before, or (negative) overspent in it. */
+export function carryInto(data: Data, month: string): number {
+  const book = bookOf(data.entries)
+  if (!book.first) return 0
+  // From the first month that had entries: walking forward keeps a long history linear.
+  let carried = 0
+  for (let m = shiftMonth(monthOf(book.first), 1); m <= month; m = shiftMonth(m, 1)) {
+    const before = shiftMonth(m, -1)
+    const had = budgetFor(data, before)
+    const has = budgetFor(data, m)
+    const said = data.carry?.months?.[m]
+    const answer = said ?? (data.carry?.auto ? "carry" : "fresh")
+    // A month with nothing logged says nothing about what was left.
+    if (!had || !has || answer === "fresh" || !book.months.has(before)) carried = 0
+    else {
+      const left = had.amount + carried - monthBook(book, before).spent
+      // Half a first month looks like money left over. That's carried only when you say so yourself.
+      carried = left > 0 && !said && !isWhole(book.first, before) ? 0 : carryable(left, has.amount)
+    }
+  }
+  return carried
+}
+
+/** What the month before left behind, before anyone decides what to do with it. Null when it can't be known. */
+export function leftFrom(data: Data, month: string): number | null {
+  const book = bookOf(data.entries)
+  const before = shiftMonth(month, -1)
+  const had = budgetFor(data, before)
+  return had && book.months.has(before) ? had.amount + carryInto(data, before) - monthBook(book, before).spent : null
+}
+
+export type LimitRow = { category: ExpenseId | null; limit: number; spent: number; left: number } // null: everything else
+
+export type BudgetPlan = {
+  month: string
+  amount: number
+  carried: number
+  available: number // amount + carried
+  spent: number
+  left: number
+  days: number
+  day: number // days gone, today included; all of a past month, 0 for a future one
+  daysLeft: number // today included; 0 unless it's this month
+  due: number // bills still to come this month
+  perDay: number // what each day left can take, after bills. Can be negative
+  pace: number // where even spending would be by now, bills apart
+  limits: LimitRow[]
+}
+
+/** What each day after today can take, bills set aside. Null on the last day of the month. */
+export const fromTomorrow = (plan: BudgetPlan) => (plan.daysLeft > 1 ? Math.max(0, (plan.left - plan.due) / (plan.daysLeft - 1)) : null)
+
+/** Everything the Budget screen and the advisor need about one month's budget. Null without a budget. */
+export function budgetPlan(data: Data, month: string, today: string, due = 0): BudgetPlan | null {
+  const row = budgetFor(data, month)
+  if (!row) return null
+  const book = bookOf(data.entries)
+  const m = monthBook(book, month)
+  const current = month === monthOf(today)
+  const days = daysIn(month)
+  const day = current ? dayOf(today) : month < monthOf(today) ? days : 0
+  const carried = carryInto(data, month)
+  const available = row.amount + carried
+  const daysLeft = current ? days - day + 1 : 0
+  const bills = m.byCategory.bills
+  // Paying a bill isn't today's spending: it was set aside for, and it's gone whichever day it's paid.
+  const spentToday = current ? total(between(m.spends, today, today).filter((s) => s.category !== "bills")) : 0
+  const limits: LimitRow[] = []
+  let limited = 0
+  let inLimits = 0
+  for (const category of EXPENSES) {
+    const limit = row.limits?.[category]
+    if (!limit) continue
+    const spent = m.byCategory[category]
+    limits.push({ category, limit, spent, left: limit - spent })
+    limited += limit
+    inLimits += spent
+  }
+  if (limits.length) {
+    // After an overspent month the limits can add up to more than there is. The rest has nothing then, not less than that.
+    const rest = Math.max(0, available - limited)
+    limits.push({ category: null, limit: rest, spent: m.spent - inLimits, left: rest - (m.spent - inLimits) })
+  }
+  return {
+    month,
+    amount: row.amount,
+    carried,
+    available,
+    spent: m.spent,
+    left: available - m.spent,
+    days,
+    day,
+    daysLeft,
+    due,
+    perDay: daysLeft ? Math.floor((available - (m.spent - spentToday) - due) / daysLeft) : 0,
+    pace: Math.round(bills + (Math.max(0, available - bills - due) * day) / days),
+    limits,
+  }
+}

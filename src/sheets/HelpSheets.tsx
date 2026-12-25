@@ -1,0 +1,115 @@
+import type { ReactNode } from "react"
+
+import { exportAll } from "@/app/actions"
+import { Cat } from "@/components/Cat"
+import { AddSquareIcon, ShareIcon } from "@/components/icons"
+import { Button } from "@/components/ui/Button"
+import { count } from "@/lib/format"
+import type { Data } from "@/lib/model"
+import { CategoryList } from "@/sheets/CategoryList"
+import { Frame } from "@/sheets/Frame"
+import { closeSheet, writeLine } from "@/store/ui"
+
+/** Something to type. Tapping it tries it out on the line; nothing is saved until return. */
+const Try = ({ children }: { children: string }) => (
+  <button
+    type="button"
+    onClick={() => writeLine(children)}
+    className="relative min-h-9 max-w-full pressable rounded-chip bg-press px-2.5 text-left text-row font-medium text-ink after:absolute after:-inset-1"
+  >
+    {children}
+  </button>
+)
+
+const EXAMPLES: [title: string, lines: string[], says: string][] = [
+  ["Spend", ["jollibee 245", "lunch 150, coffee 90"], "What it was and how much, one or several. Tally picks the category, and learns when you correct it."],
+  ["Earn", ["+25000 salary"], "A plus means money came in."],
+  ["Save", ["save 1000", "withdraw 500"], "Put aside or taken back. Neither counts as spending."],
+  ["Another day", ["yesterday grab 120", "dec 20 gifts 900"], "Start or end the line with the day."],
+  ["Split a receipt", ["puregold 2000: food 1500, health 500"], "One line, several categories."],
+  ["Share a bill", ["dinner 1200 split 3", "dinner 1200 split with ana"], "Only your share counts. Tally remembers who owes the rest."],
+  ["Lend and borrow", ["ana borrowed 500", "borrowed 500 from mama"], "Neither spending nor income, and paid back the same way: ana paid 500."],
+  ["Money back", ["refund 500 lazada"], "Comes off what you spent there."],
+  ["Start from the truth", ["balance 12000"], "What you really have in hand. Tally counts from it and tells you what wasn't logged."],
+]
+
+export function HelpSheet() {
+  return (
+    <Frame title="How to use Tally" tall>
+      <div className="flex items-center gap-3">
+        <Cat pose="hello" size={124} className="-my-2 -ml-3" />
+        <p className="text-row text-muted">
+          <span className="block text-title font-semibold text-ink">Type it like a note</span>
+          One line, then return. Tap any example to try it.
+        </p>
+      </div>
+      <dl className="mt-2 divide-y divide-rule">
+        {EXAMPLES.map(([title, lines, says]) => (
+          <div key={title} className="py-3">
+            <dt className="text-row font-semibold">{title}</dt>
+            <dd>
+              <span className="my-2 flex flex-wrap gap-2">
+                {lines.map((l) => (
+                  <Try key={l}>{l}</Try>
+                ))}
+              </span>
+              <span className="block text-small text-muted">{says}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="rounded-card bg-press p-3 text-small text-muted">Everything stays on this phone, so make a backup now and then: tap the cat at the top right, then Back up.</p>
+      <Button full size="large" className="mt-4" onClick={closeSheet}>
+        Start writing
+      </Button>
+    </Frame>
+  )
+}
+
+/** The whole category guide. */
+export function CategoriesSheet() {
+  return (
+    <Frame title="Which category?">
+      <p className="mb-1 text-center text-small text-muted">Go down the list and stop at the first one that fits. Tally learns from every correction.</p>
+      <CategoryList />
+    </Frame>
+  )
+}
+
+const Step = ({ n, children }: { n: number; children: ReactNode }) => (
+  <li className="flex items-start gap-3 text-row">
+    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-press text-small font-semibold">{n}</span>
+    <span className="pt-1">{children}</span>
+  </li>
+)
+
+export function InstallSheet({ data }: { data: Data }) {
+  return (
+    <Frame title="Put Tally on your home screen">
+      {data.entries.length > 0 && (
+        // The installed app starts with its own empty notebook: what's here has to be carried over by hand.
+        <div className="mb-4 rounded-card bg-press p-3">
+          <p className="text-row">
+            <span className="font-semibold">First, back up the {count(data.entries.length, "entry", "entries")} in this tab.</span> The installed app starts empty. Restore the file there: tap the cat,
+            then Restore a backup.
+          </p>
+          <Button size="small" className="mt-2" onClick={() => void exportAll()}>
+            Back up
+          </Button>
+        </div>
+      )}
+      <ol className="space-y-3">
+        <Step n={1}>
+          Tap <ShareIcon className="inline size-5 align-[-4px] text-gold" /> <b>Share</b> in Safari. It may be inside the <b>•••</b> button.
+        </Step>
+        <Step n={2}>
+          Scroll down and tap <AddSquareIcon className="inline size-5 align-[-4px] text-gold" /> <b>Add to Home Screen</b>.
+        </Step>
+        <Step n={3}>
+          Keep <b>Open as Web App</b> on, tap <b>Add</b>, then open Tally from its icon.
+        </Step>
+      </ol>
+      <p className="mt-4 text-small text-muted">From then on, always use the icon. It keeps its own notebook, apart from this tab, and works without internet.</p>
+    </Frame>
+  )
+}

@@ -1,5 +1,7 @@
 // Tally's data model: what an entry is, the categories, and what's stored in `tally:v1`.
 // Money is integer centavos everywhere. Dates are the phone's local day as YYYY-MM-DD.
+// The stored shape only ever grows by optional fields, so an older build still opens a newer notebook.
+import { isRealDay } from "./dates.ts"
 
 export const CATEGORIES = {
   food: "Food",
@@ -15,10 +17,29 @@ export const CATEGORIES = {
 } as const
 
 export type CategoryId = keyof typeof CATEGORIES
+/** The categories money can be spent in. */
+export type ExpenseId = Exclude<CategoryId, "income" | "savings">
+
+/** The order every list of categories uses: neighbours stay distinct for colourblind eyes (see DESIGN.md). */
+export const EXPENSES: readonly ExpenseId[] = ["food", "bills", "groceries", "transport", "shopping", "leisure", "health", "other"]
+
+export const isExpenseId = (x: unknown): x is ExpenseId => typeof x === "string" && x !== "income" && x !== "savings" && Object.hasOwn(CATEGORIES, x)
+
+/** A piece of one expense that belongs to another category: the ₱500 of medicine on a ₱2,000 grocery receipt. */
+export type Part = { category: ExpenseId; amount: number; note?: string }
+
+/** Someone else's share of the money that moved. An empty name is "the others" on a bill split without names. */
+export type Share = { name: string; amount: number }
 
 /**
- * One line in the notebook. A savings entry (category "savings") is money moved aside (`income: false`)
- * or taken back out (`income: true`): it is neither spending nor income.
+ * One line in the notebook: money that went out (`income: false`) or came in (`income: true`).
+ *
+ * - **Expense:** out, in a spending category. `parts` puts pieces of it in other categories; the entry's own category
+ *   keeps the rest, so the pieces always add up. `people` holds what others will pay back, which isn't spending.
+ * - **Lent, or a debt paid back:** out, and `people` covers the whole amount.
+ * - **Income:** in, category "income". `people` holds money that was only coming back, or was borrowed: not income.
+ * - **Refund:** in, in a spending category. It lowers that category's spending.
+ * - **Savings:** category "savings", put aside (out) or taken back out (in). Neither spending nor income.
  */
 export type Entry = {
   id: string
@@ -28,7 +49,9 @@ export type Entry = {
   note: string
   category: CategoryId
   createdAt: number
-  updatedAt?: number // last saved edit; the category learner treats a correction as fresh
+  updatedAt?: number // last saved edit: the category learner counts it as fresh, and a merge keeps the newest
+  parts?: Part[]
+  people?: Share[]
 }
 
 export type Goal = { name: string; amount: number }
@@ -39,11 +62,99 @@ export type TipVote = { id: string; kind: string; vote: 1 | -1; at: number; feat
 /** Your answer on a bill Tally detected, by its item ("meralco"): it is one, or it isn't. Nothing is added either way. */
 export type BillDecision = "bill" | "not"
 
-export type Data = { entries: Entry[]; budget: number; goal?: Goal; votes?: TipVote[]; bills?: Record<string, BillDecision> } // budget: centavos a month, 0 = not set
+export const CADENCES = { week: "week", fortnight: "2 weeks", halfmonth: "half month", month: "month", quarter: "3 months", year: "year" } as const
+export type Cadence = keyof typeof CADENCES
+
+/**
+ * A bill you added yourself: what, how much, how often, and one date it falls on. An installment also has how many payments
+ * there are, counted from that date; without it the bill goes on.
+ */
+export type PlannedBill = { id: string; name: string; amount: number; category: ExpenseId; every: Cadence; from: string; times?: number; at: number }
+
+/** A month's budget, and optional limits for some categories inside it. It holds until a later month sets another. */
+export type BudgetRow = { amount: number; limits?: Partial<Record<ExpenseId, number>>; at: number }
+
+/** What happens to a month's leftover: `auto` for every month, and an answer for single months. */
+export type Carry = { auto: boolean; months?: Record<string, "carry" | "fresh"> }
+
+/** A real balance you typed in ("balance 12000"), so what's in hand starts from the truth and not from zero. */
+export type Check = { id: string; of: "cash" | "savings"; date: string; at: number; amount: number }
+
+export type Data = {
+  entries: Entry[]
+  budget: number // centavos a month, 0 = not set. Kept equal to this month's budget, for older builds
+  budgets?: Record<string, BudgetRow> // by the month it starts (YYYY-MM)
+  carry?: Carry
+  goal?: Goal
+  votes?: TipVote[]
+  bills?: Record<string, BillDecision>
+  planned?: PlannedBill[]
+  checks?: Check[]
+  quiet?: string[] // days marked "nothing spent": a zero, not a gap
+  deleted?: Record<string, number> // ids removed and when, so a merge doesn't bring them back
+  stamps?: Record<string, number> // when each setting last changed ("goal", "carry", "bill:meralco"), for merging
+}
+
+export const EMPTY: Data = { entries: [], budget: 0 }
+
+/** Whether the notebook holds anything worth keeping. */
+export const isEmpty = (d: Data) => !d.entries.length && !d.budget && !d.goal && !d.planned?.length && !d.checks?.length
 
 /** The items you said aren't bills: insights stop treating them as bills. */
 export const notBills = (data: Pick<Data, "bills">) => Object.keys(data.bills ?? {}).filter((item) => data.bills![item] === "not")
 
+type Kind = Pick<Entry, "income" | "category">
 export const isSaving = (e: Pick<Entry, "category">) => e.category === "savings"
-export const isIncome = (e: Pick<Entry, "income" | "category">) => e.income && !isSaving(e)
-export const isExpense = (e: Pick<Entry, "income" | "category">) => !e.income && !isSaving(e)
+export const isIncome = (e: Pick<Entry, "category">) => e.category === "income"
+/** Money back in a spending category: a return, a cashback. */
+export const isRefund = (e: Kind) => e.income && isExpenseId(e.category)
+/** Money that went out and wasn't put aside, whoever it was for. */
+export const isExpense = (e: Kind) => !e.income && isExpenseId(e.category)
+
+/** What of this entry belongs to other people. */
+export const othersShare = (e: Pick<Entry, "people">) => (e.people ?? []).reduce((n, p) => n + p.amount, 0)
+/** What of this entry is really yours: spent, received or refunded. */
+export const mine = (e: Pick<Entry, "amount" | "people">) => e.amount - othersShare(e)
+/** Money that only passed through: lent, borrowed, or paid back. */
+export const isLoan = (e: Pick<Entry, "amount" | "people">) => !!e.people?.length && mine(e) === 0
+
+/** Your spending on this entry, one piece per category. Refunds are negative; loans and savings give nothing. */
+export function spending(e: Entry): { category: ExpenseId; amount: number; note?: string }[] {
+  if (!isExpenseId(e.category)) return []
+  const own = mine(e)
+  if (e.income) return own ? [{ category: e.category, amount: -own }] : []
+  const parts = e.parts ?? []
+  const rest = own - parts.reduce((n, p) => n + p.amount, 0)
+  return rest > 0 ? [{ category: e.category, amount: rest }, ...parts] : [...parts]
+}
+
+export const isAmountLike = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
+/** A date a notebook can have. A damaged one from year 1 or 9999 would break every sum that walks the calendar. */
+export const isDay = (x: unknown): x is string => typeof x === "string" && x > "1970" && x < "2200" && isRealDay(x)
+const isTime = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x)
+export const isMonth = (x: unknown): x is string => typeof x === "string" && isDay(`${x}-01`)
+
+/**
+ * An entry from outside (a backup, another tab, a synced copy), rebuilt from the fields Tally knows, or null when it
+ * can't be one. Shares or parts that don't add up are dropped and the entry is kept: the money that moved is certain.
+ */
+export function readEntry(x: unknown): Entry | null {
+  if (!x || typeof x !== "object") return null
+  const e = x as Record<string, unknown>
+  if (typeof e.id !== "string" || !e.id || !isDay(e.date) || !isAmountLike(e.amount) || typeof e.income !== "boolean" || typeof e.note !== "string") return null
+  if (typeof e.category !== "string" || !Object.hasOwn(CATEGORIES, e.category) || !isTime(e.createdAt)) return null
+  const entry: Entry = { id: e.id, date: e.date, amount: e.amount, income: e.income, note: e.note, category: e.category as CategoryId, createdAt: e.createdAt }
+  if (isTime(e.updatedAt)) entry.updatedAt = e.updatedAt
+  if (isSaving(entry)) return entry
+  if (Array.isArray(e.people)) {
+    const people = e.people.filter((p): p is Share => !!p && typeof p.name === "string" && isAmountLike(p.amount)).map(({ name, amount }) => ({ name, amount }))
+    if (people.length && people.length === e.people.length && othersShare({ people }) <= entry.amount) entry.people = people
+  }
+  if (Array.isArray(e.parts) && isExpense(entry)) {
+    const parts = e.parts
+      .filter((p): p is Part => !!p && isExpenseId(p.category) && isAmountLike(p.amount))
+      .map(({ category, amount, note }) => ({ category, amount, ...(typeof note === "string" && note ? { note } : {}) }))
+    if (parts.length && parts.length === e.parts.length && parts.reduce((n, p) => n + p.amount, 0) < mine(entry)) entry.parts = parts
+  }
+  return entry
+}

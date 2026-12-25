@@ -1,89 +1,119 @@
 @import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
 @import "@fontsource-variable/inter/wght.css";
 
-@custom-variant dark (&:is(.dark *));
+/* The whole look, in one file. Tailwind's own colours, sizes, corners and shadows are switched off first, so a value that
+   isn't in these scales can't be used by accident. What each token is for is in DESIGN.md; tests/design.test.ts checks
+   the contrast of every pair of text and surface. */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --ease-*: initial;
+  --animate-*: initial;
+  --font-*: initial;
 
-@theme inline {
-  /* Apple's own SF Pro on iPhone and Mac (the system font). Everywhere else, Inter: the closest open
-       lookalike, bundled because SF Pro's licence doesn't allow shipping it. */
+  /* SF Pro on iPhone and Mac (the system font). Everywhere else, Inter: the closest open lookalike, bundled because SF
+     Pro's licence doesn't allow shipping it. */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter Variable", "Segoe UI", system-ui, sans-serif;
-  --font-heading: var(--font-sans);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --color-foreground: var(--foreground);
-  --color-background: var(--background);
-  --color-raised: var(--raised);
-  --color-track: var(--track);
-  --color-faint: var(--faint);
-  --color-income: var(--income);
-  --color-savings: var(--cat-savings);
-  --color-over: var(--over);
-  --color-rule: var(--rule);
-  --color-margin: var(--margin);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --text-hero: 2.125rem;
+  --text-hero--line-height: 2.5rem;
+  --text-hero--letter-spacing: -0.02em;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.75rem;
+  --text-title--letter-spacing: -0.01em;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.375rem;
+  --text-row: 0.9375rem;
+  --text-row--line-height: 1.25rem;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.125rem;
+  --text-tiny: 0.6875rem;
+  --text-tiny--line-height: 0.875rem;
+  /* The tab bar keeps its size when text is larger, as the phone's own does. */
+  --text-tab: 11px;
+  --text-tab--line-height: 14px;
+
+  --radius-chip: 0.5rem;
+  --radius-control: 0.75rem;
+  --radius-card: 1.125rem;
+  --radius-sheet: 1.5rem;
+  --radius-full: 999px;
+
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.18), 0 10px 28px rgb(0 0 0 / 0.28);
+
+  --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-move: cubic-bezier(0.77, 0, 0.175, 1);
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: var(--ease-out);
+
+  --animate-rise: rise 240ms var(--ease-out) both;
+  --animate-fade: fade 160ms ease-out both;
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes breathe {
+    50% {
+      opacity: 0.55;
+    }
+  }
 }
 
-/* Navy is the default; `.light` on <html> (store.ts, set before first paint by index.html) switches to paper.
-   Dark category and chart colours were run through the dataviz validator against the card surface (#111D35):
-   all in the dark lightness band, >= 5:1 contrast, and the picker order in components/category.tsx keeps
-   neighbours apart for colourblind eyes. The light set keeps those hues and that order, darkened to >= 4.5:1
-   on white cards. --ink is what tints mix toward: white on navy, near-black on paper. */
+@theme inline {
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-raised: var(--raised);
+  --color-track: var(--track);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-gold: var(--gold);
+  --color-on-gold: var(--on-gold);
+  --color-spent: var(--spent);
+  --color-mint: var(--mint);
+  --color-coral: var(--coral);
+  --color-lime: var(--lime);
+  --color-rule: var(--rule);
+  --color-margin: var(--margin);
+  --color-press: var(--press);
+  --color-dim: var(--dim);
+}
+
+/* Navy is the default; `.light` on <html> (set before the first paint by index.html) switches to paper. The category
+   colours went through a colour-blindness check against the card surface in the order of EXPENSES in model.ts:
+   neighbours stay apart. Change a hue or the order and run the check again (DESIGN.md says how). */
 :root {
-  color-scheme: dark;
-  --ink: white;
-  --background: #0b1426;
-  --foreground: #eef2fa;
+  color-scheme: only dark;
+  --bg: #0b1426;
   --card: #111d35;
-  --card-foreground: #eef2fa;
-  --popover: #16243f;
-  --popover-foreground: #eef2fa;
-  --primary: #d8b56a;
-  --primary-foreground: #1a1405;
-  --secondary: #16243f;
-  --secondary-foreground: #eef2fa;
-  --muted: #16243f;
-  --muted-foreground: #8d9bb8;
-  --accent: #1e2d4d;
-  --accent-foreground: #eef2fa;
-  --destructive: #f08b7a;
-  --border: rgb(255 255 255 / 7%);
-  --input: rgb(255 255 255 / 10%);
-  --ring: #d8b56a;
-  --radius: 0.25rem;
-
-  --raised: #16243f;
-  --track: #1e2d4d;
-  --faint: #5d6c8a;
-  --income: #6fd3a8;
-  --over: #f08b7a;
-  --rule: rgb(148 170 214 / 9%);
-  --margin: rgb(216 181 106 / 30%);
-
-  --chart-spent: #b38e3a;
-  --chart-income: #0a9068;
-  --chart-pace: #5d6c8a;
+  --raised: #1a2a4b;
+  --track: #243558;
+  --ink: #f1f4fb;
+  --muted: #a5b2cd;
+  --faint: #96a5c2;
+  --gold: #dcb768;
+  --on-gold: #1a1405;
+  --spent: #eadfc8;
+  --heat: #e8b96a;
+  --mint: #6fd3a8;
+  --coral: #f39482;
+  --lime: #d4ec5c;
+  --rule: rgb(148 170 214 / 11%);
+  --margin: rgb(220 183 104 / 34%);
+  --press: rgb(255 255 255 / 6%);
+  --dim: rgb(3 8 20 / 66%);
 
   --cat-food: #ce7a3b;
   --cat-bills: #9881d9;
@@ -94,42 +124,29 @@
   --cat-health: #02a6ad;
   --cat-other: #8d9bb8;
   --cat-income: #6fd3a8;
-  --cat-savings: #d4ec5c; /* lime: >=16 normal / >=14 CVD from every other colour on #111D35 */
+  --cat-savings: #d4ec5c;
 }
 
 :root.light {
-  color-scheme: light;
-  --ink: #1a2236;
-  --background: #f6f3ec;
-  --foreground: #1a2236;
-  --card: #ffffff;
-  --card-foreground: #1a2236;
-  --popover: #ffffff;
-  --popover-foreground: #1a2236;
-  --primary: #8a6519;
-  --primary-foreground: #ffffff;
-  --secondary: #ece6d8;
-  --secondary-foreground: #1a2236;
-  --muted: #efeae0;
-  --muted-foreground: #566074;
-  --accent: #e6dfcf;
-  --accent-foreground: #1a2236;
-  --destructive: #c03a26;
-  --border: rgb(26 34 54 / 10%);
-  --input: rgb(26 34 54 / 14%);
-  --ring: #8a6519;
-
+  color-scheme: only light;
+  --bg: #f5f1e8;
+  --card: #fffdf8;
   --raised: #ffffff;
-  --track: #e6e0d2;
-  --faint: #7d869a;
-  --income: #0d7550;
-  --over: #c03a26;
-  --rule: rgb(26 34 54 / 8%);
-  --margin: rgb(138 101 25 / 30%);
-
-  --chart-spent: #b38e3a;
-  --chart-income: #0a9068;
-  --chart-pace: #7d869a;
+  --track: #e5decd;
+  --ink: #1a2236;
+  --muted: #4d576b;
+  --faint: #59637a;
+  --gold: #7f5b0d;
+  --on-gold: #ffffff;
+  --spent: #35476f;
+  --heat: #c98a2b;
+  --mint: #0b6b49;
+  --coral: #b63321;
+  --lime: #536d00;
+  --rule: rgb(26 34 54 / 10%);
+  --margin: rgb(127 91 13 / 34%);
+  --press: rgb(26 34 54 / 6%);
+  --dim: rgb(26 34 54 / 42%);
 
   --cat-food: #b0602a;
   --cat-bills: #7258c2;
@@ -139,49 +156,198 @@
   --cat-leisure: #806b0c;
   --cat-health: #007a80;
   --cat-other: #646d80;
-  --cat-income: #0d7550;
-  --cat-savings: #5f7a00;
+  --cat-income: #0b6b49;
+  --cat-savings: #536d00;
 }
 
-/* The theme switch: the new theme grows as a circle from where it was tapped (store.ts drives the clip). */
+@layer base {
+  * {
+    border-color: var(--rule);
+  }
+  html {
+    background: var(--bg);
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    position: relative; /* the sheet's dimming covers the page behind the iPhone's own bars */
+    min-height: 100svh;
+    background: var(--bg);
+    color: var(--ink);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    overscroll-behavior: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* 16px or more in every field: below that, iPhone zooms the page in and never back out. */
+  input,
+  textarea,
+  select {
+    font-size: max(1rem, 16px);
+  }
+  button,
+  a,
+  summary,
+  label,
+  [role="button"] {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+  button,
+  summary,
+  [role="radio"],
+  [role="tab"] {
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--gold) 35%, transparent);
+  }
+  ::placeholder {
+    color: var(--faint);
+    opacity: 1;
+  }
+}
+
+/* Money lines up in columns and never jitters as it changes. */
+@utility money {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The one big figure on a screen. It gives way when it's very long or text is very large: --long is how many characters it
+   has, and a figure is a little over half as wide as it is tall. */
+@utility hero {
+  font-size: min(var(--text-hero), calc(var(--room, 78vw) / var(--long, 8) / 0.6));
+  line-height: 1.18;
+  font-weight: 600;
+  letter-spacing: var(--text-hero--letter-spacing);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Every pressable thing answers the finger at once. */
+@utility pressable {
+  transition-property: background-color, color, opacity, scale;
+  &:active {
+    scale: 0.97;
+  }
+}
+
+@utility no-bar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Continuous corners where the browser has them (Safari 27.3, Chromium 139); plain round ones elsewhere. */
+@layer components {
+  .rounded-card,
+  .rounded-control,
+  .rounded-chip,
+  .rounded-sheet {
+    corner-shape: squircle;
+  }
+
+  /* Over a limit: striped as well as coral, so it doesn't rest on telling coral from cream. */
+  .over-stripes {
+    background: repeating-linear-gradient(-45deg, var(--coral) 0 4px, color-mix(in oklab, var(--coral) 55%, var(--card)) 4px 7px);
+  }
+
+  /* The notebook page: ruled lines the height of a row, drawn once instead of a stack of empty elements. */
+  .ruled {
+    background: repeating-linear-gradient(to bottom, transparent 0 calc(2.75rem - 1px), var(--rule) calc(2.75rem - 1px) 2.75rem);
+  }
+
+  .strip {
+    display: block;
+    max-width: none;
+    height: 100%;
+  }
+}
+
+/* A sheet follows the finger one to one and settles with the speed it was let go at (Base UI sets the variables). */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--dim);
+  opacity: calc(1 - var(--drawer-swipe-progress, 0));
+  transition: opacity 300ms var(--ease-out);
+  @supports (-webkit-touch-callout: none) {
+    position: absolute;
+    min-height: 100dvh;
+  }
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+  }
+  &[data-swiping] {
+    transition-duration: 0ms;
+  }
+}
+.sheet {
+  transform: translateY(var(--drawer-swipe-movement-y, 0px));
+  transition: transform 380ms var(--ease-out);
+  &[data-starting-style],
+  &[data-ending-style] {
+    transform: translateY(100%);
+  }
+  &[data-ending-style] {
+    transition-duration: calc(var(--drawer-swipe-strength, 1) * 260ms);
+  }
+  &[data-swiping] {
+    transition-duration: 0ms;
+    user-select: none;
+  }
+}
+
+@keyframes strip {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* The theme switch: the new theme grows as a circle from where it was tapped (src/lib/theme.ts drives the clip). */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-@layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
-  html {
-    @apply bg-background font-sans;
-    -webkit-tap-highlight-color: transparent;
-    -webkit-text-size-adjust: 100%;
-  }
-  body {
-    @apply min-h-svh bg-background text-foreground antialiased;
-    overscroll-behavior: none;
-  }
-  ::selection {
-    background: color-mix(in oklab, var(--primary) 35%, transparent);
-  }
-}
-
-/* Sprite strips move inside a fixed frame; layout never animates. */
-.tally-strip {
-  display: block;
-  max-width: none;
-  object-fit: fill;
-}
-@keyframes tally-frames {
-  to {
-    transform: translateX(-100%);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .tally-strip {
-    animation: none !important;
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, color, background-color !important;
+    transition-duration: 120ms !important;
+  }
+  .sheet {
     transform: none !important;
+    &[data-starting-style],
+    &[data-ending-style] {
+      opacity: 0;
+    }
+  }
+  .pressable:active {
+    scale: 1;
   }
 }

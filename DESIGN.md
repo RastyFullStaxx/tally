@@ -1,0 +1,85 @@
+# Design
+
+What Tally looks like and why, for anyone changing a screen. The tokens live in `src/index.css`, the parts in
+`src/components/ui`, and `tests/design.test.ts` holds the floors.
+
+## The idea
+
+A ruled notebook page at night, with a cat sitting on its top line. You write on Today; Budget says what's left; Insights
+says what's worth knowing. Calm first: one main thing per screen, plain words, and colour that means something.
+
+## Screens
+
+| Screen | Job | Leads with |
+| --- | --- | --- |
+| Today | Write a line | What's left for today, then the entry line |
+| Budget | See what's left and change the plan | One number: left this month |
+| Insights | Learn one useful thing | One sentence: how the month is likely to end |
+| Search | Find an entry and come back | The field, already focused |
+
+Search is a button beside the tabs, not a tab: it's for finding one thing and returning. Settings is the cat's face, top
+right, where phones keep the account picture. Everything else opens in one sheet at a time.
+
+## Tokens
+
+Tailwind's own colours, sizes, corners and shadows are switched off, so a value outside these doesn't exist.
+
+- **Type.** hero 34, title 22, body 17, row 15, small 13, tiny 11 (px at the default size; in rem, so they scale). Tiny is
+  for captions and labels on marks, never for anything that has to be read. Money uses tabular figures.
+- **Font.** The system font: SF Pro on iPhone. Inter elsewhere, bundled in its Latin subsets (₱ is in Latin Extended).
+- **Corners.** chip 8, control 12, card 18, sheet 24, full. Continuous corners where the browser has them.
+- **Space.** 16 px at the sides, 12 px between cards.
+- **Buttons.** `primary` for the one main action, `soft` (gold text) for another action, `quiet` for a choice, `plain` in
+  a title or header, `danger` to remove. Pick a kind; a colour passed in a class loses to the kind's own.
+- **Large text.** Rows, titles and buttons wrap, and `Hero` figures shrink to one line. Everything fits at 320 px, and at
+  390 px with text at 200%.
+- **Motion.** 160 ms for feedback, 200 to 300 ms for things that arrive, one curve. Sheets follow the finger and settle
+  with its speed. Saving a line gets a short fade and nothing more, because it happens many times a day. With reduced
+  motion only fades remain.
+
+## Colour
+
+| Token | Means | Never |
+| --- | --- | --- |
+| `gold` | Something you can do, and today | A figure, a warning |
+| `spent` | Your spending, in bars and lines | Text |
+| `coral` | Really over, late, or about to lose something | "A bit ahead" |
+| `mint` | Money in, money back, under budget | Decoration |
+| `lime` | Savings | Anything else |
+| `cat-*` | A category | Status |
+
+Over a limit is striped as well as coral, and says "over": colour never carries meaning alone. Text is at least 4.5:1 on
+every surface in both themes, marks at least 3:1.
+
+The category hues were checked for colour blindness in the order of `EXPENSES` in `src/lib/model.ts`, on the card
+surface. Change a hue or the order and check again: neighbours need to stay apart for deuteranopia and protanopia.
+
+## Words
+
+- Say what happened, then what to do. "₱9,432 over budget", not "Budget exceeded".
+- Plain words: carried over, share, put aside. Not rollover, allocation, variance.
+- Exact amounts for what was typed, whole pesos and "about" for what was worked out.
+- A figure keeps its meaning. The big one on Today is what's left for today, down to ₱0; going past it is said underneath.
+- Compare like with like: ten days of this month against the same ten of the last one, never against all of it.
+- Never scold. No "too much", "failed" or "bad", and no exclamation marks.
+- Titles have no full stop. No all caps.
+
+## Advice cards
+
+One headline, one reason, one button that does something in the app. At most three show: one warning if there is one, one
+good thing if it's true. How a card was worked out waits behind "Why?". The limits (48, 120 and 24 characters, two peso
+amounts at most) are held by `tests/advice.test.ts` over several hundred made-up days.
+
+## The cat and the objects
+
+Modelled in Blender from `scripts/art`, rendered to WebP by `npm run art`. One character, one set of lights.
+
+- One cat per screen, plus the small face in the header. None beside a routine figure.
+- Moments, not decoration: an empty page, a month closed, a goal, a search with no result, a backup.
+- The cat is never sad or judging. When money is tight it's kind.
+- Category objects stand for categories only. Their name is always beside them.
+
+## Targets and reach
+
+Anything pressable is at least 44 px, or reaches past its edges to 44. The main action of a sheet is in its header, where
+the keyboard can't cover it. Fields are at least 16 px, so iPhone doesn't zoom in.

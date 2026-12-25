@@ -10,23 +10,24 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      // A new deploy downloads in the background and waits until Update is tapped (UpdateButton),
+      // A new deploy downloads in the background and waits until Update is tapped (src/app/updates.ts),
       // so nothing reloads mid-entry.
       registerType: "prompt",
       pwaAssets: { config: true, overrideManifestIcons: true },
       manifest: {
         name: "Tally",
         short_name: "Tally",
-        description: "An offline budget notebook.",
+        description: "A money notebook that works offline and stays on your phone.",
         theme_color: "#0B1426",
         background_color: "#0B1426",
         display: "standalone",
-        orientation: "portrait",
+        lang: "en-PH",
+        categories: ["finance", "productivity"],
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,webp,ico,woff2}"],
         // Inter only stands in for SF Pro off Apple devices: keep the subsets holding Latin text and the ₱ sign.
-        globIgnores: ["**/inter-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-*", "**/mascot/tally-cat/*.png"],
+        globIgnores: ["**/inter-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-*"],
       },
     }),
   ],
