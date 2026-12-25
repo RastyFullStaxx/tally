@@ -51,6 +51,8 @@ export const monthShort = format({ month: "short" })
 export const shortDate = format({ day: "numeric", month: "short" })
 /** "25 December" */
 export const longDate = format({ day: "numeric", month: "long" })
+/** "25 December", with its year when it isn't this one. */
+export const fullDate = (date: string, today = localDate()) => (date.slice(0, 4) === today.slice(0, 4) ? longDate(date) : `${longDate(date)} ${date.slice(0, 4)}`)
 /** "Friday" */
 export const dayName = format({ weekday: "long" })
 /** "Fri 25" */

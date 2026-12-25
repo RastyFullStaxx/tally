@@ -98,5 +98,6 @@ test("places name the item, and things don't", () => {
   assert.equal(item("noche buena puregold"), "puregold")
   assert.equal(item("grab food dinner"), "grab food", "the longer name first")
   assert.equal(item("dog food sako"), "dog food sako")
+  assert.deepEqual([item("mcdo"), item("mcdonalds"), item("7/11 snack"), item("711")], ["mcdonalds", "mcdonalds", "7-eleven", "7-eleven"], "one place, however it's spelled")
   assert.equal(item("sm gifts for family"), "sm gifts for family", "a mall sells everything, so it names nothing")
 })

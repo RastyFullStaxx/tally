@@ -5,7 +5,7 @@ import { CategoryChip } from "@/components/category"
 import { DownIcon, ReturnIcon } from "@/components/icons"
 import { predictCategory, trainCategoryModel } from "@/lib/classifier"
 import { cx } from "@/lib/cx"
-import { longDate } from "@/lib/dates"
+import { fullDate, longDate } from "@/lib/dates"
 import { amountOf, labelOf, previewOf } from "@/lib/describe"
 import { capitalize, formatPeso } from "@/lib/format"
 import { isExpense, isLoan, type Entry } from "@/lib/model"
@@ -45,7 +45,7 @@ function Preview({ reading, date, today }: { reading: Exclude<Reading, { kind: "
       )}
       <p className="min-w-0 truncate text-small text-muted money">
         <span className="font-medium text-ink">{amount.text}</span>
-        {on !== date && ` on ${on === today ? "today" : longDate(on)}`}
+        {on !== date && ` on ${on === today ? "today" : fullDate(on, today)}`}
         {more && `. ${more}`}
       </p>
     </>
@@ -62,7 +62,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   const learned = useDeferredValue(entries)
   const model = useMemo(() => trainCategoryModel(learned), [learned])
   const people = useMemo(() => peopleOf(entries), [entries])
-  const context = { today: date === today ? today : date, people, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
+  const context = { today, people, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
 
   const reading = text.trim() ? readLine(text, context) : null
   const good = reading && reading.kind !== "hint" ? reading : null
@@ -121,6 +121,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
           aria-label={date === today ? "New entry for today" : `New entry for ${longDate(date)}`}
           aria-describedby="line-help"
           placeholder="coffee 120"
+          maxLength={500}
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"

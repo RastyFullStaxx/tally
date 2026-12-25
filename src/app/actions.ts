@@ -3,7 +3,7 @@
 import type { Action } from "@/lib/advice/rules"
 import { bookOf } from "@/lib/book"
 import { savingsNow, unlogged } from "@/lib/cash"
-import { localDate, longDate, monthOf } from "@/lib/dates"
+import { localDate, fullDate, monthOf } from "@/lib/dates"
 import { formatPeso } from "@/lib/format"
 import { addEntries, editEntry, newEntry, removeEntries, restoreEntries, withCheck, withoutCheck } from "@/lib/ledger"
 import { isLoan, isSaving, othersShare, type Entry } from "@/lib/model"
@@ -38,7 +38,7 @@ function afterSaving(entry: Entry, shown: string) {
     return say("That's more than you've logged as saved.", { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
   const odd = oddAmount(data.entries, entry)
   if (odd) return say(describeOdd(odd, entry.amount), { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
-  if (entry.date !== shown) say(`Saved to ${longDate(entry.date)}.`, { label: "Go there", run: () => showDay(entry.date === localDate() ? null : entry.date) })
+  if (entry.date !== shown) say(`Saved to ${fullDate(entry.date)}.`, { label: "Go there", run: () => showDay(entry.date === localDate() ? null : entry.date) })
 }
 
 /** Saves a line read on Today. `day` is the page it was typed on; the line itself may name another. */

@@ -27,7 +27,7 @@ export const PLACES: List = {
   transport: `grab, angkas, joyride, move it, indrive, uber, petron, shell, caltex, seaoil, cleanfuel, mrt, lrt, pnr, autosweep, easytrip, nlex, slex, sctex, cavitex, skyway, victory liner, partas,
     dltb, jac liner, ceres, ube express, 2go, oceanjet`,
   bills: `meralco, maynilad, manila water, primewater, pldt, converge, globe, smart, dito, gomo, tnt, cignal, home credit, billease, spaylater, sloan, gloan, sss, philhealth, pag-ibig, sun life,
-    pru life, manulife, axa, netflix, spotify, youtube, icloud, disney plus, hbo max, prime video, crunchyroll, google one, microsoft 365, adobe, canva, figma, chatgpt, capcut, grammarly`,
+    pru life, manulife, axa, netflix, spotify, youtube, apple music, icloud, disney plus, hbo max, prime video, crunchyroll, google one, microsoft 365, adobe, canva, figma, chatgpt, capcut, grammarly`,
   shopping: `shopee, lazada, tiktok, uniqlo, zalora, shein, temu, amazon, h&m, zara, penshoppe, nike, adidas, skechers, converse, crocs, miniso, muji, daiso, ikea, ace hardware, wilcon,
     national bookstore, fully booked, datablitz, abenson, power mac, decathlon`,
   health: `mercury, watsons, southstar, generika, tgp, maxicare, medicard`,
@@ -64,28 +64,28 @@ export const THINGS: List = {
     kandila, candle, pet food, cat food, dog food, wet food, litter, cat treat`,
   transport: `jeep, jeepney, tricycle, trike, pedicab, habal habal, bus, minibus, carousel, van, uv express, uv, taxi, cab, grab car, grab bike, train, tren, ferry, bangka, roro, pamasahe, fare,
     commute, sakay, byahe, ride, carpool, shuttle, school service, airport transfer, terminal fee, p2p, beep, gas, gasolina, gasoline, fuel, diesel, unleaded, full tank, pagas, parking, toll, rfid,
-    car wash, change oil, engine oil, tire, gulong, goma, vulcanize, talyer, mechanic, mekaniko, car repair, motor repair, car maintenance, tune up, car battery, lto, car registration,
+    car wash, change oil, oil change, engine oil, brake pad, motor oil, airport, tire, gulong, goma, vulcanize, talyer, mechanic, mekaniko, car repair, motor repair, car maintenance, tune up, car battery, lto, car registration,
     motor registration, drivers license`,
-  bills: `bill, electric, electricity, kuryente, water, tubig, water bill, internet, wifi, fiber, broadband, cable tv, load, mobile data, postpaid, prepaid, phone plan, lpg, gasul, rent, renta, upa,
+  bills: `bill, electric, electricity, kuryente, water, tubig, water bill, internet, wifi, fiber, broadband, cable tv, load, mobile data, data, phone bill, postpaid, prepaid, phone plan, lpg, gasul, rent, renta, upa,
     apartment, condo, dorm, dormitory, boarding house, bedspace, monthly dues, association dues, hoa, amortization, mortgage, loan, hulugan, hulog, installment, credit card, insurance, tax, tuition,
-    school fee, enrollment, subscription, streaming, hosting, domain, laundry, laundromat, labada, yaya, kasambahay, katulong, maid`,
+    school fee, enrollment, subscription, annual fee, membership fee, streaming, cloud storage, hosting, domain, laundry, laundromat, labada, yaya, kasambahay, katulong, maid`,
   shopping: `clothes, clothing, damit, shirt, t-shirt, blouse, polo, pants, jeans, shorts, skirt, dress, jacket, hoodie, sweater, uniform, sock, medyas, underwear, panty, bra, brief, boxers, pajama,
-    swimsuit, shoes, sapatos, sneaker, sandals, tsinelas, slipper, heels, boots, bag, backpack, wallet, pitaka, belt, sinturon, cap, sumbrero, hat, relo, watch, jewelry, earring, hikaw, ring,
+    swimsuit, shoes, sapatos, sneaker, sandals, tsinelas, slipper, heels, boots, bag, backpack, wallet, pitaka, belt, sinturon, cap, sumbrero, hat, relo, watch, jewelry, earring, hikaw, ring, necklace, kwintas, bracelet,
     shades, sunglasses, umbrella, payong, kapote, raincoat, helmet, bike, gadget, phone, cellphone, iphone, screen protector, tempered glass, charger, powerbank, cable, usb, earphone, headphone,
     headset, earbud, airpod, speaker, laptop, computer, pc, keyboard, mouse, monitor, printer, ink, tablet, ipad, camera, sd card, flash drive, hard drive, extension cord, battery, batteries,
-    furniture, appliance, electric fan, aircon, rice cooker, air fryer, kettle, gas stove, kalan, refrigerator, washing machine, blender, kaldero, kawali, plato, baso, kutsara, lunch box,
-    tupperware, tumbler, water bottle, mug, bedsheet, kumot, blanket, unan, pillow, mattress, towel, tuwalya, curtain, shelf, table, chair, upuan, lamp, light bulb, walis, mop, hanger, organizer,
+    furniture, appliance, electric fan, aircon, rice cooker, air fryer, kettle, gas stove, gas range, kalan, refrigerator, washing machine, blender, kaldero, kawali, plato, baso, kutsara, lunch box,
+    tupperware, tumbler, water bottle, mug, bedsheet, kumot, blanket, unan, pillow, mattress, towel, tuwalya, curtain, shelf, table, chair, upuan, lamp, light bulb, bulb, walis, broom, dustpan, mop, bucket, balde, trash can, hanger, organizer, storage box, cutting board, chopping board, frying pan, pan, pot, knife, kutsilyo, scissors, gunting, tape, mirror, salamin, clock, rug, carpet, vase, picture frame, photo frame, frame, cabinet, desk, paint, pintura, tools, screwdriver, hammer, nails, pako, padlock, phone case, case,
     hardware, plant, halaman, school supplies, office supplies, notebook, ballpen, pen, lapis, pencil, yellow pad, bond paper, folder, envelope, highlighter, marker, glue, art materials, book,
     planner, calculator, print, printing, photocopy, xerox, laminate, sticker, gift, regalo, birthday gift, gift card, pasalubong, flower, bulaklak, toy, laruan, souvenir, makeup, cosmetics,
     lipstick, nail polish, perfume, pabango, cologne, mall, sm, robinsons, department store, ukay ukay, ukay, thrift, divisoria, bazaar, budol, online shopping, online order, parcel, shipping`,
-  health: `medicine, meds, gamot, pharmacy, botika, drugstore, doctor, doktor, dr, dra, clinic, klinika, hospital, ospital, check up, consultation, medical, pedia, derma, dermatologist, therapy,
+  health: `medicine, medication, meds, gamot, pharmacy, botika, drugstore, doctor, doktor, dr, dra, clinic, klinika, hospital, ospital, check up, consultation, medical, pedia, derma, dermatologist, therapy,
     therapist, psychiatrist, counseling, dentist, dental, tooth extraction, bunot, pasta sa ngipin, teeth cleaning, root canal, braces, retainer, x-ray, ultrasound, laboratory, lab test, blood test,
     swab test, vaccine, bakuna, flu shot, anti rabies, vet, veterinary, vitamin, multivitamin, supplement, ascorbic, whey, protein powder, biogesic, paracetamol, neozep, bioflu, tempra, alaxan,
     medicol, ibuprofen, advil, mefenamic, loperamide, cetirizine, solmux, lagundi, antibiotic, losartan, metformin, insulin, gaviscon, inhaler, cough syrup, eye drops, ointment, betadine, salonpas,
-    vicks, bandage, band-aid, first aid, face mask, thermometer, pills, condom, pregnancy test, optical, eyeglasses, contact lens, eye exam, gym, workout, fitness, yoga, pilates, zumba, haircut,
+    vicks, bandage, band-aid, first aid, face mask, mask, thermometer, pills, condom, pregnancy test, optical, eyeglasses, contact lens, eye exam, gym, workout, fitness, yoga, pilates, zumba, haircut,
     gupit, pagupit, barber, barbershop, salon, parlor, rebond, hair color, hair treatment, manicure, pedicure, mani pedi, spa, massage, masahe, hilot, facial, eyelash`,
   leisure: `movie, cinema, sine, theater, concert, gig, festival, party, birthday, date night, gala, lakwatsa, hangout, tambay, picnic, bar, pub, beer, san mig, wine, vodka, whiskey, gin, rum, soju,
-    alak, inom, inuman, pulutan, cocktail, drinks, karaoke, videoke, game, gaming, computer shop, comshop, pisonet, diamonds, battle pass, robux, ps4, ps5, console, lego, kpop, manga, comics, anime,
+    alak, inom, inuman, pulutan, cocktail, drinks, karaoke, videoke, ktv, photobooth, ticket, game, gaming, computer shop, comshop, pisonet, diamonds, battle pass, robux, ps4, ps5, console, lego, kpop, manga, comics, anime,
     arcade, bowling, billiards, swimming, pool, resort, beach, outing, staycation, vacation, bakasyon, trip, travel, tour, hotel, flight, plane ticket, airfare, piso fare, travel tax, entrance fee,
     entrance, museum, zoo, theme park, amusement park, hiking, camping, surfing, diving, island hopping, hobby, guitar, painting, badminton, basketball, volleyball, pickleball, court rental,
     fun run, climbing, dance class, escape room, perya, lotto, bingo, casino, sabong, sugal, yosi, sigarilyo, cigarette, vape`,
@@ -169,7 +169,7 @@ export const SPELLINGS: ReadonlyMap<string, string> = new Map([...KNOWN.keys()].
 export function canonical(phrase: string): string {
   const key = squash(phrase)
   const found = SPELLINGS.get(key)
-  if (found || key.length < 5 || !key.endsWith("s")) return found ?? phrase
-  // A plural: "burgers", "sandwiches".
+  if (found || key.length < 4 || !key.endsWith("s")) return found ?? phrase
+  // A plural: "eggs", "burgers", "sandwiches".
   return SPELLINGS.get(key.slice(0, -1)) ?? (key.endsWith("es") ? SPELLINGS.get(key.slice(0, -2)) : undefined) ?? phrase
 }

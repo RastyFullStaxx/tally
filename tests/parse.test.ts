@@ -163,7 +163,7 @@ test("a date at either end moves the line to that day", () => {
   assert.deepEqual(at("gifts 1500 20 dec"), ["2026-12-20", 150000, "gifts"])
   assert.deepEqual(at("dec 30 party 500"), ["2025-12-30", 50000, "party"], "never in the future")
   assert.deepEqual(at("12/3 load 100"), ["2026-12-03", 10000, "load"])
-  assert.deepEqual(at("today lunch 90"), [null, 9000, "lunch"])
+  assert.deepEqual(at("today lunch 90"), ["2026-12-25", 9000, "lunch"], "said, so it holds on another day's page too")
   assert.deepEqual(at("feb 30 lunch 90"), [null, 9000, "feb 30 lunch"], "not a real date")
   assert.deepEqual(at("oct 3"), [null, 300, "oct"], "nothing would be left to be the amount")
   assert.deepEqual(at("black friday shoes 900"), [null, 90000, "black friday shoes"])
@@ -194,6 +194,148 @@ test("pasted lines are read one by one", () => {
       ["coffee", null],
       ["grab", "2026-12-24"],
       ["lunch", null],
+    ]
+  )
+  assert.equal(skipped, 1)
+})
+
+test("a year is part of the date, or of a planner's name, never the price", () => {
+  const at = (text: string) => {
+    const r = read(text)
+    return r.kind === "entry" ? [r.date, r.draft.amount, r.draft.note] : r
+  }
+  for (const text of [
+    "dec 3 2026 coffee 120",
+    "coffee 120 dec 3 2026",
+    "coffee 120 dec 3, 2026",
+    "3 dec 2026 coffee 120",
+    "12/3/2026 coffee 120",
+    "coffee 120 12/3/26",
+    "2026-12-03 coffee 120",
+    "coffee 120 on dec 3",
+  ]) {
+    assert.deepEqual(at(text), ["2026-12-03", 12000, "coffee"], text)
+  }
+  assert.deepEqual(at("planner 2027 350"), [null, 35000, "planner 2027"])
+  assert.deepEqual(at("rent 2000 water 500"), [null, 200000, "rent water 500"])
+  assert.deepEqual(at("phone 2026"), [null, 202600, "phone"], "with nothing else it could be")
+  assert.deepEqual(at("2 shoes 2026"), [null, 202600, "2 shoes"])
+  assert.deepEqual(at("feb 29 coffee 20"), ["2024-02-29", 2000, "coffee"])
+})
+
+test("half a kilo isn't the 2nd of January, and 7/11 isn't in July", () => {
+  const at = (text: string) => {
+    const r = read(text)
+    return r.kind === "entry" ? [r.date, r.draft.amount, r.draft.note] : r
+  }
+  assert.deepEqual(at("1/2 kilo pork 180"), [null, 18000, "1/2 kilo pork"])
+  assert.deepEqual(at("rice 15 1/2"), [null, 1500, "rice 1/2"])
+  assert.deepEqual(at("7/11 85"), [null, 8500, "7/11"])
+  assert.deepEqual(at("711 85"), [null, 8500, "711"])
+  assert.equal(draft("7/11 85").category, "food")
+})
+
+test("a number that can't be read never leaves a smaller one behind", () => {
+  assert.match(hint("coffee -120 dec 3"), /refund/)
+  assert.match(hint("coffee 1,25 2"), /1,250/)
+  assert.deepEqual([draft("candy 0.01 split 2").amount, draft("candy 0.01 split 2").people], [1, undefined])
+  assert.equal(draft("+639171234567 load 50").category, "bills")
+  const start = performance.now()
+  readLine(`1${".".repeat(50_000)}x 120`, { today })
+  assert.ok(performance.now() - start < 100, "a long run of dots is quick to give up on")
+})
+
+test("leftovers don't stay in the note", () => {
+  assert.equal(draft("coffee - 120").note, "coffee")
+  assert.equal(draft("₱ 250 lunch").note, "lunch")
+  assert.equal(draft("lunch 250 pesos").note, "lunch")
+  assert.deepEqual([draft("dinner 1200 split 3 ways").note, mine(entry(draft("dinner 1200 split 3 ways")))], ["dinner", 40000])
+})
+
+test("pay is income wherever it's said, but not somebody else's", () => {
+  for (const text of [
+    "sahod 15000",
+    "christmas bonus 5000",
+    "13th month pay 20000",
+    "december salary 15000",
+    "my salary 15000",
+    "received 500 from mama",
+    "natanggap 500 kay mama",
+    "allowance 2000",
+    "salary for december 15000",
+  ]) {
+    assert.equal(draft(text).category, "income", text)
+  }
+  for (const text of ["sweldo ni yaya 5000", "driver salary 3000", "allowance ni junjun 500", "allowance for junjun 500"]) assert.equal(draft(text).income, false, text)
+})
+
+test("who owes whom, however it's said", () => {
+  const says = (text: string, people: People = []) => {
+    const d = draft(text, people)
+    return [d.income ? "in" : "out", ...(d.people ?? []).map((p) => `${p.name} ${p.amount / 100}`)]
+  }
+  for (const text of [
+    "lent money to ana 500",
+    "lent 500 cash to ana",
+    "pahiram ng 500 kay ana",
+    "pahiram muna kay ana 500",
+    "may utang si ana 500",
+    "ana may utang 500",
+    "nagpahiram ako kay ana 500",
+    "pinahiram ko si ana 500",
+    "ana owes me 500",
+    "ana borrowed 500 from me",
+  ]) {
+    assert.deepEqual(says(text), ["out", "Ana 500"], text)
+  }
+  for (const text of [
+    "ana lent me 500",
+    "ana lent me 500 for rent",
+    "pinahiram ako ni ana 500",
+    "pinautang ako ni ana 500",
+    "i owe ana 500",
+    "nanghiram ako kay ana 500",
+    "may utang ako kay ana 500",
+  ]) {
+    assert.deepEqual(says(text), ["in", "Ana 500"], text)
+  }
+  assert.deepEqual(says("ana and ben borrowed 500"), ["out", "Ana 250", "Ben 250"])
+  assert.deepEqual(says("lent 100.01 to ana, ben and carlo"), ["out", "Ana 33.34", "Ben 33.34", "Carlo 33.33"])
+  assert.deepEqual(says("may borrowed 500"), ["out", "May 500"], "May is also a name")
+
+  const owed: People = [{ name: "Ana", balance: -50000 }]
+  for (const text of ["bayad utang kay ana 500", "bayad ng utang kay ana 500", "paid my utang to ana 500", "binayaran ko si ana 500"]) assert.deepEqual(says(text, owed), ["out", "Ana 500"], text)
+  const owing: People = [{ name: "Ana", balance: 50000 }]
+  for (const text of ["binayaran ako ni ana 500", "binayaran na ako ni ana 500", "nagbayad na si ana 500", "received 500 from ana"]) assert.deepEqual(says(text, owing), ["in", "Ana 500"], text)
+})
+
+test("a split never counts you, or a joining word, as one of the others", () => {
+  const shares = (text: string, people: People = []) => (draft(text, people).people ?? []).map((p) => [p.name, p.amount / 100])
+  assert.deepEqual(shares("dinner 1200 split with ana and me"), [["Ana", 600]])
+  assert.deepEqual(shares("dinner 1200 split with ana on dec 3"), [["Ana", 600]])
+  assert.deepEqual(shares("dinner 1200 split with ana marie", [{ name: "Ana Marie", balance: 0 }]), [["Ana Marie", 600]])
+  const both = draft("dinner 1200, ana owes 400, ben owes 400")
+  assert.deepEqual([both.note, mine(entry(both))], ["dinner", 40000])
+})
+
+test("a balance is never spending, whatever else is on the line", () => {
+  for (const text of ["balance 12000 pesos", "cash balance 12000 php", "balance na lang 12000", "cash on hand 12000", "total balance 12000"]) {
+    assert.deepEqual(read(text), { kind: "balance", of: "cash", amount: 1200000 }, text)
+  }
+  assert.deepEqual(read("balance 0"), { kind: "balance", of: "cash", amount: 0 })
+  assert.match(hint("gcash balance 500"), /one balance/)
+})
+
+test("a pasted list keeps its days and leaves out its totals", () => {
+  const { readings, skipped } = readLines("Dec 23\ncoffee - 120\nlunch: 150\nTotal: 270\n\nDec 24:\n1. grocery 1,250.50\n2) 50 load\nyesterday jeep 15", { today })
+  assert.deepEqual(
+    readings.map((r) => [r.date, r.draft.note, r.draft.amount]),
+    [
+      ["2026-12-23", "coffee", 12000],
+      ["2026-12-23", "lunch", 15000],
+      ["2026-12-24", "grocery", 125050],
+      ["2026-12-24", "load", 5000],
+      ["2026-12-24", "jeep", 1500],
     ]
   )
   assert.equal(skipped, 1)

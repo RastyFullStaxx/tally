@@ -4,8 +4,8 @@
 import { CATEGORIES, EXPENSES, isExpenseId, othersShare, type CategoryId, type Entry, type ExpenseId, type Part } from "./model.ts"
 import { formatPeso } from "./format.ts"
 import { readPeople, takeSplit, type Known } from "./people-line.ts"
-import { takeDate } from "./when.ts"
-import { KNOWN, fold, wordsOf } from "./words.ts"
+import { readDate, takeDate } from "./when.ts"
+import { KNOWN, canonical, fold, wordsOf } from "./words.ts"
 
 export type Draft = Pick<Entry, "amount" | "income" | "note" | "category" | "parts" | "people">
 
@@ -48,21 +48,28 @@ export function missingAmountHint(text: string): string {
   return "Add an amount, like coffee 120"
 }
 
-const INCOME_WORDS = new Set("salary sweldo payroll income bonus allowance commission freelance".split(" "))
+// Pay, wherever it's said: "december salary", "christmas bonus". The others only count as the first word.
+const PAY_WORDS = new Set("salary sweldo sahod payroll bonus".split(" "))
+const INCOME_WORDS = new Set("income allowance commission freelance".split(" "))
+const RECEIVED = new Set("received natanggap nakatanggap".split(" "))
+// Somebody else's pay: "sweldo ni yaya", "driver salary".
+const PAID_TO = new Set("to kay ni kina yaya kasambahay katulong maid nanny helper driver".split(" "))
 const REFUND_WORDS = new Set("refund refunded cashback".split(" "))
 const SAVE_WORDS = new Set("save saved savings ipon".split(" "))
 const WITHDRAW_WORDS = new Set("withdraw withdrew".split(" "))
 // Joining words left out of a savings note: "2000 to savings" needs none, "ipon para sa laptop" is "laptop".
 const SAVING_FILLER = new Set("to into in from for my the put move moved transfer transferred add added deposit deposited sa para ng nag mag ko".split(" "))
 const BALANCE_WORDS = new Set("balance bal".split(" "))
-const BALANCE_FILLER = new Set("cash hand on in of is now my ko savings saved".split(" "))
+const BALANCE_FILLER = new Set("cash hand on in of is now my ko savings saved total left remaining current available wallet pesos peso php na lang nalang".split(" "))
+const ACCOUNTS = new Set("gcash maya paymaya bank bpi bdo metrobank unionbank landbank gotyme seabank card atm account".split(" "))
+const ONE_BALANCE = "Tally keeps one balance for all your money. Add it up, like balance 12000"
 
 /** The built-in guess: the category of the longest phrase Tally knows in the note, else Other. */
 export function keywordCategory(note: string): ExpenseId {
   const words = wordsOf(note)
   for (const n of [3, 2, 1]) {
     for (let i = 0; i + n <= words.length; i++) {
-      const found = KNOWN.get(words.slice(i, i + n).join(" "))
+      const found = KNOWN.get(canonical(words.slice(i, i + n).join(" ")))
       if (found) return found
     }
   }
@@ -79,29 +86,41 @@ const asExpense = (c: CategoryId): ExpenseId => (isExpenseId(c) ? c : "other")
 const noteOf = (words: string[]) =>
   words
     .join(" ")
-    .replace(/^\+\s*/, "")
-    .replace(/[,:;]+$/, "")
+    .replace(/^[+–—:=-]+\s+|^\+/, "")
+    .replace(/\s+[–—:=-]+$|[,:;]+$/, "")
     .trim()
 
-/** The largest amount among the words, the words without it, and whether the line has a plus. */
-function takeAmount(words: string[]): { amount: number; rest: string[]; plus: boolean } | null {
+type Found = { amount: number; rest: string[]; plus: boolean }
+
+/**
+ * The largest amount among the words, the words without it, and whether the line has a plus. A number that is a name
+ * doesn't count next to a real price: the year in "planner 2027 350", the store in "711 85".
+ */
+function takeAmount(words: string[], today: string): Found | null {
+  const year = Number(today.slice(0, 4))
+  const isName = (w: string, i: number) => (i === 0 && w === "711") || (/^20\d\d$/.test(w) && Math.abs(Number(w) - year) <= 1)
+  const amounts = words.map(parseAmount)
+  const priced = amounts.some((n, i) => n !== null && n >= 2000 && !isName(words[i], i))
   let at = -1
   let amount = 0
-  words.forEach((w, i) => {
-    const n = parseAmount(w)
-    if (n !== null && n > amount) [at, amount] = [i, n]
+  amounts.forEach((n, i) => {
+    if (n !== null && n > amount && !(priced && isName(words[i], i))) [at, amount] = [i, n]
   })
   if (at < 0) return null
-  const rest = words.filter((_, i) => i !== at)
-  if (/^(pesos?|php)$/i.test(rest[at] ?? "")) rest.splice(at, 1)
-  return { amount, rest, plus: words[0].startsWith("+") || words[at].startsWith("+") }
+  // The currency may stand apart, on either side: "₱ 250", "250 pesos".
+  const money = (i: number) => (i === at - 1 && /^(₱|php)$/i.test(words[i])) || (i === at + 1 && /^(pesos?|php)$/i.test(words[i]))
+  // A leading plus is income, except on a phone number: "+639171234567 load 50".
+  return { amount, rest: words.filter((_, i) => i !== at && !money(i)), plus: words[at].startsWith("+") || /^\+(?!\d)/.test(words[0]) }
 }
+
+/** A number typed in a way Tally can't read, bigger than the amount it did find: "coffee -120 dec 3" isn't ₱3. */
+const misread = (words: string[], amount: number) => words.some((w) => /^(-₱?\d[\d,.]*|\d+,\d{1,2})$/.test(w) && Number(w.replace(/[^\d.]/g, "")) * 100 > amount)
 
 /**
  * One receipt over several categories: "puregold 2000: food 1500, health 500". The parts always add up to the total: one
  * part may go without an amount and takes what's left, and anything the parts don't cover belongs to the place itself.
  */
-function readParts(text: string, guess: Guess): Reading | null {
+function readParts(text: string, guess: Guess, today: string): Reading | null {
   const m = /^([^:]+):\s+(.+)$/.exec(text)
   if (!m) return null
   // A comma between digits belongs to a number.
@@ -109,10 +128,10 @@ function readParts(text: string, guess: Guess): Reading | null {
     .split(/\s*(?:;|&|,(?!\d)|\s(?:and|at)\s)\s*/i)
     .filter(Boolean)
     .map((label) => {
-      const found = takeAmount(label.split(/\s+/))
+      const found = takeAmount(label.split(/\s+/), today)
       return found ? { note: noteOf(found.rest), amount: found.amount } : { note: label.trim(), amount: 0 }
     })
-  const head = takeAmount(m[1].split(/\s+/))
+  const head = takeAmount(m[1].split(/\s+/), today)
   const place = head ? noteOf(head.rest) : m[1].trim()
   const blanks = pieces.filter((p) => !p.amount)
   if (pieces.some((p) => !p.note) || blanks.length === pieces.length || (pieces.length < 2 && !head)) return null
@@ -143,34 +162,57 @@ function readParts(text: string, guess: Guess): Reading | null {
   return { kind: "entry", date: null, draft: { amount, income: false, note: place, category: own, ...(others.length ? { parts: others } : {}) } }
 }
 
+/** "balance 12000", "cash on hand 5000", "savings balance 0": what you really have. Null when the line is about something else. */
+function readBalance(words: string[]): Reading | null {
+  const plain = wordsOf(words.join(" "))
+  if (!plain.some((w) => BALANCE_WORDS.has(w)) && !/\b(on|in) hand\b/.test(plain.join(" "))) return null
+  const value = words.map((w) => (/^₱?0+(\.0+)?$/.test(w) ? 0 : parseAmount(w))).find((n) => n !== null)
+  const other = plain.filter((w) => !BALANCE_WORDS.has(w) && !BALANCE_FILLER.has(w) && !isAmount(w) && !/^0+$/.test(w))
+  if (value === undefined || !other.every((w) => ACCOUNTS.has(w))) return null
+  if (other.length) return { kind: "hint", text: ONE_BALANCE }
+  return { kind: "balance", of: plain.some((w) => SAVE_WORDS.has(w)) ? "savings" : "cash", amount: value }
+}
+
+/** Whether a note says money came in for you. */
+function isEarned(note: string, words: string[]) {
+  if (RECEIVED.has(words[0])) return true
+  if (words.some((w) => PAID_TO.has(w))) return false
+  return words.some((w) => PAY_WORDS.has(w)) || /\b1[34]th month\b/.test(fold(note)) || (INCOME_WORDS.has(words[0]) && !words.includes("for"))
+}
+
 /** Reads one typed line. `guess` picks an expense's category: the learned model in the app, the word list by default. */
 export function readLine(text: string, { today, guess = keywordCategory, people = [] }: Context): Reading {
-  const typed = text.trim().split(/\s+/).filter(Boolean)
-  if (!typed.some(isAmount)) return { kind: "hint", text: missingAmountHint(text) }
+  // Words are cut at 200 characters: a long run of dots makes the patterns below crawl, and this runs on every key.
+  const typed = text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.slice(0, 200))
+  if (!typed.some(isAmount)) return readBalance(typed) ?? { kind: "hint", text: missingAmountHint(typed.join(" ")) }
   const { words, date } = takeDate(typed, today, isAmount)
   const line = words.join(" ")
   const entry = (draft: Draft): Reading => ({ kind: "entry", draft, date })
 
-  const plain = wordsOf(line)
-  if (plain.some((w) => BALANCE_WORDS.has(w)) && plain.every((w) => BALANCE_WORDS.has(w) || BALANCE_FILLER.has(w) || isAmount(w))) {
-    return { kind: "balance", of: plain.some((w) => SAVE_WORDS.has(w)) ? "savings" : "cash", amount: takeAmount(words)!.amount }
-  }
+  const real = readBalance(words)
+  if (real) return real
 
-  const parts = readParts(line, guess)
+  const parts = readParts(line, guess, today)
   if (parts) return parts.kind === "entry" ? entry(parts.draft) : parts
 
   const split = takeSplit(line, people, parseAmount)
-  const bill = split && takeAmount(split.rest.split(/\s+/))
+  const bill = split && takeAmount(split.rest.split(/\s+/), today)
   if (split && bill) {
     const shares = split.share(bill.amount)
     if (othersShare({ people: shares }) > bill.amount) return { kind: "hint", text: `Their share is more than ${formatPeso(bill.amount)}` }
     const note = noteOf(bill.rest)
-    if (shares.length) return entry({ amount: bill.amount, income: false, note, category: asExpense(guess(note, bill.amount)), people: shares })
+    return entry({ amount: bill.amount, income: false, note, category: asExpense(guess(note, bill.amount)), ...(shares.length ? { people: shares } : {}) })
   }
 
-  const found = takeAmount(words)!
-  const { amount, plus } = found
+  const found = takeAmount(words, today)!
+  const { amount } = found
+  if (misread(words, amount)) return { kind: "hint", text: missingAmountHint(line) }
   const note = noteOf(found.rest)
+  const plus = (found.plus ||= RECEIVED.has(wordsOf(note)[0]))
   const moved = found.rest.length ? readPeople(found, note, people) : null
   if (moved) return entry(moved)
 
@@ -189,13 +231,30 @@ export function readLine(text: string, { today, guess = keywordCategory, people 
     return entry({ amount, income: true, note, category: about ? asExpense(guess(about, amount)) : "other" })
   }
   // The learned guess can say income too, for a note that was income last time.
-  const category = plus || INCOME_WORDS.has(lower[0] ?? "") ? "income" : guess(note, amount)
+  const category = plus || isEarned(note, lower) ? "income" : guess(note, amount)
   return entry({ amount, income: category === "income", note, category })
 }
 
-/** Several lines at once, as pasted from a chat or a note. Lines that aren't entries are left out and counted. */
+const TOTAL = /^\s*(grand\s+|sub\s*-?)?total\b/i
+
+/**
+ * Several lines at once, as pasted from a chat or a note. A line that is only a date says the day of the ones after it.
+ * Bullets and numbering come off. Totals, and lines that aren't entries, are left out and counted.
+ */
 export function readLines(text: string, context: Context) {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim())
-  const readings = lines.map((l) => readLine(l.replace(/^\s*[-•*]\s+/, ""), context)).filter((r) => r.kind === "entry")
-  return { readings, skipped: lines.length - readings.length }
+  const readings: Extract<Reading, { kind: "entry" }>[] = []
+  let day: string | null = null
+  let skipped = 0
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue
+    const heading = readDate(line.replace(/[\s:–—-]+$/, ""), context.today)
+    if (heading) {
+      day = heading
+      continue
+    }
+    const read = TOTAL.test(line) ? null : readLine(line.replace(/^\s*([-•*]|\d{1,2}[.)])\s+/, ""), context)
+    if (read?.kind === "entry") readings.push({ ...read, date: read.date ?? day })
+    else skipped++
+  }
+  return { readings, skipped }
 }

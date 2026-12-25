@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { bringBack, summarize, type Restore } from "@/lib/backup"
 import { cx } from "@/lib/cx"
-import { localDate, longDate, shortDate } from "@/lib/dates"
+import { localDate, fullDate, shortDate } from "@/lib/dates"
 import { count } from "@/lib/format"
 import { withCarry } from "@/lib/ledger"
 import { merge } from "@/lib/merge"
@@ -92,7 +92,7 @@ export function SettingsSheet({ data }: { data: Data }) {
           <p className="min-w-0 flex-1 text-small text-muted">
             <span className="block text-row font-medium text-ink">
               {count(entries, "entry", "entries")}
-              {first && ` since ${longDate(first)}`}
+              {first && ` since ${fullDate(first)}`}
             </span>
             {!saved
               ? "Not saved: storage is full or blocked."
@@ -233,7 +233,7 @@ export function RestoreSheet({ restore, from }: { restore: Restore; from: string
         <p className="mt-1 max-w-full truncate text-small text-faint">{from}</p>
         <p className="mt-2 text-title font-semibold">{nothing ? "It's all here already" : `${count(added, "new entry", "new entries")}`}</p>
         <p className="text-row text-muted">
-          {!nothing && first && last && `The notebook will run from ${longDate(first)} to ${longDate(last)}. `}
+          {!nothing && first && last && `The notebook will run from ${fullDate(first)} to ${fullDate(last)}. `}
           {updated > 0 && `${count(updated, "entry", "entries")} will get a newer version. `}
           {skipped > 0 && `${count(skipped, "line")} in the file couldn't be read.`}
         </p>
