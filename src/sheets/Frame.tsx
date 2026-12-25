@@ -34,7 +34,8 @@ export function Frame({ title, action, back, tall, foot, children }: Props) {
         <Drawer.Title className="line-clamp-2 text-center sheet-title">{title}</Drawer.Title>
         <span className="flex justify-end">
           {action && (
-            <Button size="small" type={action.form ? "submit" : "button"} form={action.form} onClick={action.run} disabled={action.off}>
+            // Only saving is the one main action. Going to an edit view, or to today, is another one.
+            <Button kind={action.form ? "primary" : "soft"} size="small" type={action.form ? "submit" : "button"} form={action.form} onClick={action.run} disabled={action.off}>
               {action.label}
             </Button>
           )}
