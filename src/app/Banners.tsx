@@ -69,10 +69,12 @@ export function Banners({ notebook }: { notebook: Notebook }) {
 function Banner({ tone, text, action, close }: { tone: "alert" | "safe"; text: string; action: { label: string; run: () => void }; close?: () => void }) {
   const Icon = tone === "alert" ? AlertIcon : ShieldIcon
   return (
-    <div role={tone === "alert" ? "alert" : undefined} className="mx-4 mt-3 rounded-card bg-card px-4 py-3">
+    <aside aria-label="About your data" className="mx-4 mt-3 rounded-card bg-card px-4 py-3">
       <div className="flex gap-3">
         <Icon className={cx("mt-0.5 size-5 shrink-0", tone === "alert" ? "text-coral" : "text-mint")} />
-        <p className="min-w-0 flex-1 text-small text-muted">{text}</p>
+        <p role={tone === "alert" ? "alert" : undefined} className="min-w-0 flex-1 text-small text-muted">
+          {text}
+        </p>
         {close && (
           <IconButton label="Not now" onClick={close} className="-mt-3 -mr-3">
             <CloseIcon className="size-4" />
@@ -82,6 +84,6 @@ function Banner({ tone, text, action, close }: { tone: "alert" | "safe"; text: s
       <Button kind="quiet" size="small" onClick={action.run} className="mt-2 ml-8 text-gold">
         {action.label}
       </Button>
-    </div>
+    </aside>
   )
 }

@@ -31,6 +31,9 @@
   --text-small--line-height: 1.125rem;
   --text-tiny: 0.6875rem;
   --text-tiny--line-height: 0.875rem;
+  /* The tab bar keeps its size when text is larger, as the phone's own does. */
+  --text-tab: 11px;
+  --text-tab--line-height: 14px;
 
   --radius-chip: 0.5rem;
   --radius-control: 0.75rem;
@@ -225,6 +228,16 @@
 
 /* Money lines up in columns and never jitters as it changes. */
 @utility money {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The one big figure on a screen. It gives way when it's very long or text is very large: --long is how many characters it
+   has, and a figure is a little over half as wide as it is tall. */
+@utility hero {
+  font-size: min(var(--text-hero), calc(var(--room, 78vw) / var(--long, 8) / 0.6));
+  line-height: 1.18;
+  font-weight: 600;
+  letter-spacing: var(--text-hero--letter-spacing);
   font-variant-numeric: tabular-nums;
 }
 

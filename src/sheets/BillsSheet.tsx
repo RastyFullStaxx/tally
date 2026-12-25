@@ -6,10 +6,10 @@ import { Button, IconButton } from "@/components/ui/Button"
 import { Field, PesoField } from "@/components/ui/Field"
 import { billsOf, type Bill } from "@/lib/bills"
 import { cx } from "@/lib/cx"
-import { isRealDay, shortDate } from "@/lib/dates"
+import { shortDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import { withBill, withoutPlanned, withPlanned } from "@/lib/ledger"
-import { CADENCES, notBills, type Cadence, type Data, type ExpenseId } from "@/lib/model"
+import { CADENCES, isDay, notBills, type Cadence, type Data, type ExpenseId } from "@/lib/model"
 import { keywordCategory, parseAmount } from "@/lib/parse"
 import { CategorySelect } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
@@ -44,9 +44,9 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
           <p className="mb-1 text-center text-small text-muted money">About {pesos(monthly)} a month in all</p>
           <ul>
             {bills.map((b) => (
-              <li key={`${b.source}${b.key}`} className="flex min-h-15 items-center gap-3 border-b border-rule py-1.5">
+              <li key={`${b.source}${b.key}`} className="flex min-h-15 flex-wrap items-center justify-end gap-x-3 border-b border-rule py-1.5">
                 <CategoryArt category={b.category} size={34} />
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-[1_1_6rem]">
                   <span className="block truncate text-row font-medium">{capitalize(b.name)}</span>
                   <span className={cx("block text-small", b.late ? "text-coral" : "text-faint")}>
                     Every {CADENCES[b.every]}, {b.late ? `expected ${shortDate(b.due)}` : `next ${shortDate(b.due)}`}
@@ -102,7 +102,7 @@ function AddBill({ data, today, onDone }: { data: Data; today: string; onDone: (
   const category = picked ?? (guess === "other" ? "bills" : guess)
   const amount = parseAmount(text)
   const twice = data.planned?.some((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase())
-  const ready = !!name.trim() && !!amount && isRealDay(from) && !twice
+  const ready = !!name.trim() && !!amount && isDay(from) && !twice
   const save = (event: FormEvent) => {
     event.preventDefault()
     event.stopPropagation()
@@ -113,7 +113,7 @@ function AddBill({ data, today, onDone }: { data: Data; today: string; onDone: (
   return (
     <form id={id} onSubmit={save} className="mt-4 space-y-3 rounded-card bg-press p-3">
       <Field label="What it is" value={name} onChange={(e) => setName(e.target.value)} placeholder="Rent" autoComplete="off" error={twice ? "You already have a bill with that name" : null} />
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <div className="min-w-0 flex-1">
           <span className="mb-1 block text-small text-muted">How much</span>
           <PesoField label="How much" value={text} onChange={(e) => setText(e.target.value)} />
@@ -131,8 +131,8 @@ function AddBill({ data, today, onDone }: { data: Data; today: string; onDone: (
           </select>
         </div>
       </div>
-      <div className="flex gap-2">
-        <Field label="A day it falls on" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="flex-1" />
+      <div className="flex flex-wrap gap-2">
+        <Field label="A day it falls on" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="flex-[1_1_7rem]" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="mb-1 block text-small text-muted">Category</span>
           <CategorySelect label="Category" value={category} onChange={setPicked} />

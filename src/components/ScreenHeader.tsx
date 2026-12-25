@@ -16,8 +16,9 @@ type Props = {
 /** The top of every screen: where you are, a step either way, and Settings where phones keep it. */
 export function ScreenHeader({ over, title, previous, next, home }: Props) {
   return (
-    <header className="flex items-end gap-1 px-4 pt-3 pb-2">
-      <div className="min-w-0 flex-1">
+    <header className="flex flex-wrap items-end justify-end gap-x-1 px-4 pt-3 pb-2">
+      {/* In rem, so with larger text the title asks for a row of its own. */}
+      <div className="min-w-0 flex-[1_1_9rem]">
         <p className="text-small text-muted">{over}</p>
         {title}
       </div>

@@ -80,7 +80,7 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
                 label={`Limit for ${CATEGORIES[r.category]}`}
                 value={r.text}
                 onChange={(e) => setRows(rows.map((x) => (x === r ? { ...x, text: e.target.value } : x)))}
-                className="w-32 shrink-0"
+                className="w-32 min-w-0"
               />
               <IconButton label={`Remove the ${CATEGORIES[r.category]} limit`} onClick={() => setRows(rows.filter((x) => x !== r))} className="-mx-1.5">
                 <CloseIcon />

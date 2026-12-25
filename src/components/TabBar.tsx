@@ -22,7 +22,7 @@ export function TabBar({ hidden }: { hidden: boolean }) {
       )}
     >
       <div className="mx-auto flex max-w-md items-center gap-2">
-        <nav aria-label="Screens" className={cx("grid h-15 flex-1 grid-cols-3 rounded-full p-1", FLOAT)}>
+        <nav aria-label="Screens" className={cx("grid h-[60px] flex-1 grid-cols-3 rounded-full p-1", FLOAT)}>
           {TABS.map(({ id, label, icon: Icon, on: Filled }) => {
             const current = tab === id
             return (
@@ -33,9 +33,9 @@ export function TabBar({ hidden }: { hidden: boolean }) {
                 onClick={() => goTo(id)}
                 // A touch lands before the click: a head start if the idle load hasn't happened yet.
                 onPointerDown={id === "today" ? undefined : () => void loadScreens().catch(() => {})}
-                className={cx("flex flex-col items-center justify-center gap-0.5 rounded-full text-tiny font-medium transition-colors", current ? "bg-press text-gold" : "text-muted active:bg-press")}
+                className={cx("flex flex-col items-center justify-center gap-0.5 rounded-full text-tab font-medium transition-colors", current ? "bg-press text-gold" : "text-muted active:bg-press")}
               >
-                {current ? <Filled className="size-5.5" /> : <Icon className="size-5.5" />}
+                {current ? <Filled className="size-[22px]" /> : <Icon className="size-[22px]" />}
                 {label}
               </button>
             )
@@ -47,9 +47,9 @@ export function TabBar({ hidden }: { hidden: boolean }) {
           title="Search every entry"
           onPointerDown={() => void loadSheets().catch(() => {})}
           onClick={() => openSheet({ kind: "search" })}
-          className={cx("flex size-15 shrink-0 pressable items-center justify-center rounded-full text-ink", FLOAT)}
+          className={cx("flex size-[60px] shrink-0 pressable items-center justify-center rounded-full text-ink", FLOAT)}
         >
-          <SearchIcon className="size-6" />
+          <SearchIcon className="size-[24px]" />
         </button>
       </div>
     </div>

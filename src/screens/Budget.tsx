@@ -7,10 +7,11 @@ import { ScreenHeader } from "@/components/ScreenHeader"
 import { Bar } from "@/components/ui/Bar"
 import { Button } from "@/components/ui/Button"
 import { Card, CardTitle, RowButton } from "@/components/ui/Card"
+import { Hero } from "@/components/ui/Hero"
 import { factsOf, type Facts } from "@/lib/advice/facts"
 import { savingPace } from "@/lib/advice/rules"
 import { maybeBills } from "@/lib/bills"
-import { budgetPlan, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
+import { budgetFor, budgetPlan, carryable, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayLabel, dayOf, daysBetween, monthName, monthOf, shiftMonth, shortDate } from "@/lib/dates"
 import { capitalize, count, formatPeso, formatPesoWhole as pesos, roundDown } from "@/lib/format"
@@ -62,13 +63,15 @@ export function Budget({ data, today }: { data: Data; today: string }) {
 /** What the last month left behind, and what to do with it: a card in the first days, then a quiet line until answered. */
 function CloseMonth({ data, month, early }: { data: Data; month: string; early: boolean }) {
   const left = leftFrom(data, month)
-  if (left === null || Math.abs(left) < 10000 || data.carry?.auto || data.carry?.months?.[month]) return null
+  const budget = budgetFor(data, month)
+  if (left === null || !budget || Math.abs(left) < 10000 || data.carry?.auto || data.carry?.months?.[month]) return null
+  const moves = Math.abs(carryable(left, budget.amount))
   const before = monthName(shiftMonth(month, -1))
   const name = monthName(month)
   const answer = (what: "carry" | "fresh", auto = false) => change((d) => withCarry(d, { auto: auto || !!d.carry?.auto, months: { ...d.carry?.months, [month]: what } }, Date.now()))
   const carry = () => {
     answer("carry")
-    say(left > 0 ? `${pesos(left)} added to ${name}.` : `Taken from ${name}.`, {
+    say(`${pesos(moves)} ${left > 0 ? "added to" : "taken from"} ${name}.`, {
       label: "Do it every month",
       run: () => {
         answer("carry", true)
@@ -85,7 +88,7 @@ function CloseMonth({ data, month, early }: { data: Data; month: string; early: 
     return (
       <RowButton onClick={carry} className="mx-0 w-full px-4 text-muted">
         <HistoryIcon className="size-5 text-gold" />
-        <span className="flex-1">{left > 0 ? `Carry over ${pesos(left)} left from ${before}` : `Take back ${pesos(-left)} overspent in ${before}`}</span>
+        <span className="flex-1">{left > 0 ? `Carry over ${pesos(moves)} left from ${before}` : `Take back ${pesos(moves)} overspent in ${before}`}</span>
       </RowButton>
     )
   return (
@@ -101,7 +104,7 @@ function CloseMonth({ data, month, early }: { data: Data; month: string; early: 
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button size="small" onClick={carry}>
-          {left > 0 ? "Carry it over" : `Take it from ${name}`}
+          {left > 0 ? (moves < left ? `Carry over ${pesos(moves)}` : "Carry it over") : moves < -left ? `Take ${pesos(moves)} from ${name}` : `Take it from ${name}`}
         </Button>
         {left > 0 && (
           <Button kind="quiet" size="small" onClick={save}>
@@ -133,7 +136,7 @@ function Left({ plan, current }: { plan: BudgetPlan; current: boolean }) {
       >
         {over ? "Over budget" : current ? "Left to spend" : "Left at the end"}
       </CardTitle>
-      <p className={cx("text-hero font-semibold money", over && "text-coral")}>{pesos(Math.abs(plan.left))}</p>
+      <Hero className={over ? "text-coral" : undefined}>{pesos(Math.abs(plan.left))}</Hero>
       <p className="text-small text-muted money">
         {over ? `${pesos(plan.spent)} spent of` : "of"} {pesos(plan.amount)}
         {plan.carried !== 0 && (
@@ -202,9 +205,9 @@ function LimitLine({ row, pace, onOpen }: { row: LimitRow; pace?: number; onOpen
     <RowButton onClick={onOpen} className="min-h-15 py-1.5">
       {row.category ? <CategoryArt category={row.category} size={36} /> : <span aria-hidden className="size-9 shrink-0 rounded-control bg-track" />}
       <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className="truncate font-medium">{name}</span>
-          <span className={cx("shrink-0 font-medium money", over && "text-coral")}>
+        <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <span className="min-w-0 truncate font-medium">{name}</span>
+          <span className={cx("font-medium money", over && "text-coral")}>
             {pesos(Math.abs(row.left))} <span className={cx("text-small font-normal", !over && "text-faint")}>{over ? "over" : "left"}</span>
           </span>
         </span>
@@ -261,14 +264,17 @@ function ComingUp({ facts }: { facts: Facts }) {
         Bills to come
       </CardTitle>
       {due.slice(0, 4).map(({ bill, date, amount }) => {
-        const away = daysBetween(today, bill.late ? bill.due : date)
+        // A missed payment is listed under today, and the same bill may come again later this month.
+        const late = bill.late && date === today
+        const away = daysBetween(today, date)
         return (
-          <RowButton key={`${bill.key}${date}`} onClick={() => writeLine(`${bill.name.toLowerCase()} ${Math.round(amount / 100)}`)} aria-label={`${bill.name}, ${pesos(amount)}. Log it`}>
-            <span className="min-w-0 flex-1 truncate">{capitalize(bill.name)}</span>
-            <span className={cx("shrink-0 text-small", bill.late ? "text-coral" : "text-faint")}>
-              {bill.late ? `Expected ${shortDate(bill.due)}` : away === 0 ? "Today" : away === 1 ? "Tomorrow" : dayLabel(date)}
+          <RowButton key={`${bill.key}${date}`} onClick={() => writeLine(`${bill.name.toLowerCase()} ${Math.round(amount / 100)}`)}>
+            <span className="min-w-0 flex-[1_1_6rem] truncate">{capitalize(bill.name)}</span>
+            <span className={cx("shrink-0 text-small", late ? "text-coral" : "text-faint")}>
+              {late ? `Expected ${shortDate(bill.due)}` : away === 0 ? "Today" : away === 1 ? "Tomorrow" : dayLabel(date)}
             </span>
-            <span className="w-20 shrink-0 text-right font-medium money">{pesos(amount)}</span>
+            <span className="min-w-20 text-right font-medium money">{pesos(amount)}</span>
+            <span className="sr-only">Log it</span>
           </RowButton>
         )
       })}
@@ -302,9 +308,9 @@ function Owed({ facts }: { facts: Facts }) {
       {facts.people.slice(0, 5).map((p) => (
         <RowButton key={p.key} onClick={() => openSheet({ kind: "person", who: p.key })}>
           <PeopleIcon className="size-5 shrink-0 text-faint" />
-          <span className="min-w-0 flex-1 truncate">{p.name || "The others"}</span>
+          <span className="min-w-0 flex-[1_1_6rem] truncate">{p.name || "The others"}</span>
           <span className="shrink-0 text-small text-faint">{p.balance > 0 ? "owes you" : "you owe"}</span>
-          <span className="w-20 shrink-0 text-right font-medium money">{pesos(Math.abs(p.balance))}</span>
+          <span className="min-w-20 text-right font-medium money">{pesos(Math.abs(p.balance))}</span>
         </RowButton>
       ))}
     </Card>

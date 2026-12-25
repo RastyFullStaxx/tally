@@ -28,7 +28,7 @@ function AdviceCard({ card, vote, onVote }: Props) {
       </p>
       <h3 className="mt-1 text-body font-semibold">{card.headline}</h3>
       <p className="mt-0.5 text-row text-muted">{card.reason}</p>
-      <div className="mt-2.5 flex items-center gap-1">
+      <div className="mt-2.5 flex flex-wrap items-center gap-1">
         {card.action && (
           <Button kind={card.group === "now" ? "primary" : "quiet"} size="small" onClick={() => act(card.action!.do)} className={card.group === "now" ? "" : "text-gold"}>
             {card.action.label}

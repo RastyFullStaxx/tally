@@ -6,6 +6,7 @@ import { EntryRow } from "@/components/EntryRow"
 import { ShareIcon } from "@/components/icons"
 import { Button } from "@/components/ui/Button"
 import { BigPeso, Field, PesoField } from "@/components/ui/Field"
+import { Hero } from "@/components/ui/Hero"
 import { localDate, shortDate } from "@/lib/dates"
 import { formatPeso } from "@/lib/format"
 import { withGoal } from "@/lib/ledger"
@@ -87,12 +88,12 @@ export function PersonSheet({ data, personKey }: { data: Data; personKey: string
     <Frame title={name}>
       <div className="text-center">
         <Cat pose="sharing" size={120} className="mx-auto" />
-        <p className="text-hero font-semibold money">{formatPeso(open)}</p>
+        <Hero>{formatPeso(open)}</Hero>
         <p className="text-row text-muted">{open === 0 ? "All settled" : theirs ? "to get back" : "you still owe"}</p>
       </div>
       {open > 0 && (
-        <div className="mt-4 flex gap-2">
-          <PesoField label="How much was paid back" value={text} onChange={(e) => setText(e.target.value)} className="flex-1" />
+        <div className="mt-4 flex flex-wrap gap-2">
+          <PesoField label="How much was paid back" value={text} onChange={(e) => setText(e.target.value)} className="flex-[1_1_7rem]" />
           <Button onClick={settle} disabled={!amount || amount > MAX_AMOUNT}>
             {theirs ? "Got it back" : "Paid it back"}
           </Button>

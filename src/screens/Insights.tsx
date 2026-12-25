@@ -258,7 +258,6 @@ function Months({ book, month, thisMonth, onPick }: { book: Book; month: string;
             key={m.key}
             type="button"
             onClick={() => onPick(m.key)}
-            aria-label={`${monthName(m.key)}: ${pesos(m.income)} in, ${pesos(m.spent)} spent`}
             aria-current={m.key === month ? "true" : undefined}
             className="flex pressable flex-col items-center gap-1.5 rounded-control pt-1 pb-1.5 active:bg-press"
           >
@@ -267,6 +266,7 @@ function Months({ book, month, thisMonth, onPick }: { book: Book; month: string;
               <span className="w-2.5 rounded-t-full bg-spent" style={{ height: `${Math.max(m.spent ? 3 : 0, (m.spent / top) * 100)}%` }} />
             </span>
             <span className={cx("text-small", m.key === month ? "font-semibold text-ink" : "text-faint")}>{monthShort(m.key)}</span>
+            <span className="sr-only">{`${pesos(m.income)} in, ${pesos(m.spent)} spent`}</span>
           </button>
         ))}
       </div>

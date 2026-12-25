@@ -20,7 +20,7 @@ export function Frame({ title, action, tall, children }: Props) {
   return (
     <div className={cx("flex min-h-0 flex-col", tall && "h-dvh")}>
       <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-track" />
-      <header className="grid shrink-0 grid-cols-[minmax(5rem,auto)_1fr_minmax(5rem,auto)] items-center px-3 pt-1 pb-1.5">
+      <header className="grid shrink-0 grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)_minmax(4.5rem,auto)] items-center px-3 pt-1 pb-1.5">
         <IconButton label="Close" onClick={closeSheet}>
           <CloseIcon />
         </IconButton>

@@ -1,6 +1,6 @@
 import { cx } from "@/lib/cx"
-import { longDate, pad, weekday } from "@/lib/dates"
-import { formatPeso, formatShort } from "@/lib/format"
+import { monthName, pad, weekday } from "@/lib/dates"
+import { formatShort } from "@/lib/format"
 import type { MonthBook } from "@/lib/book"
 
 const DAYS = ["S", "M", "T", "W", "T", "F", "S"] // Sunday first, as calendars are in the Philippines
@@ -45,7 +45,6 @@ export function Heatmap({ month, today, selected, quiet = [], onPick }: Props) {
               type="button"
               disabled={date > today}
               onClick={() => onPick(date)}
-              aria-label={`${longDate(date)}, ${amount ? `${formatPeso(amount)} spent` : quiet.includes(date) ? "marked as nothing spent" : "nothing logged"}`}
               aria-current={isToday ? "date" : undefined}
               aria-pressed={selected === undefined ? undefined : date === selected}
               className={cx(
@@ -55,7 +54,11 @@ export function Heatmap({ month, today, selected, quiet = [], onPick }: Props) {
               style={{ background: `color-mix(in oklab, var(--heat) ${STEPS[shade(everyday[i])]}%, transparent)` }}
             >
               <span className={cx("text-small", isToday ? "rounded-full bg-gold px-1.5 font-semibold text-on-gold" : amount ? "font-medium" : "text-muted")}>{i + 1}</span>
-              <span className="h-3.5 text-tiny money">{amount ? formatShort(amount) : quiet.includes(date) ? "0" : ""}</span>
+              <span className="sr-only"> {monthName(month.key)}, </span>
+              <span className="h-3.5 text-tiny money">
+                {amount ? formatShort(amount) : quiet.includes(date) ? "0" : ""}
+                <span className="sr-only">{amount || quiet.includes(date) ? " pesos spent" : "nothing logged"}</span>
+              </span>
             </button>
           )
         })}

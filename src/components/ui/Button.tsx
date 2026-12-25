@@ -10,9 +10,9 @@ const KIND = {
 }
 const SIZE = {
   // 44px is the smallest anything pressable gets. A small button looks smaller and reaches past its edges.
-  large: "h-12 px-5 text-body",
-  medium: "h-11 px-4 text-row",
-  small: "relative h-9 px-3 text-row after:absolute after:-inset-1",
+  large: "min-h-12 px-5 text-body",
+  medium: "min-h-11 px-4 text-row",
+  small: "relative min-h-9 px-3 text-row after:absolute after:-inset-1",
 }
 
 type Props = ComponentProps<"button"> & { kind?: keyof typeof KIND; size?: keyof typeof SIZE; full?: boolean }
@@ -21,7 +21,7 @@ export function Button({ kind = "primary", size = "medium", full, className, ...
   return (
     <button
       type="button"
-      className={cx("inline-flex shrink-0 pressable items-center justify-center gap-1.5 rounded-control whitespace-nowrap disabled:opacity-45", KIND[kind], SIZE[size], full && "w-full", className)}
+      className={cx("inline-flex max-w-full shrink-0 pressable items-center justify-center gap-1.5 rounded-control disabled:opacity-45", KIND[kind], SIZE[size], full && "w-full", className)}
       {...props}
     />
   )

@@ -15,7 +15,7 @@ const Try = ({ children }: { children: string }) => (
   <button
     type="button"
     onClick={() => writeLine(children)}
-    className="relative pressable rounded-chip bg-press px-2 py-1 text-row font-medium whitespace-nowrap text-ink after:absolute after:-inset-1.5"
+    className="relative min-h-9 max-w-full pressable rounded-chip bg-press px-2.5 text-left text-row font-medium text-ink after:absolute after:-inset-1"
   >
     {children}
   </button>

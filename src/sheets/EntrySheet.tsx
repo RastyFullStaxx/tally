@@ -5,9 +5,8 @@ import { CloseIcon, PeopleIcon, PlusIcon, RepeatIcon, TrashIcon } from "@/compon
 import { Button, IconButton } from "@/components/ui/Button"
 import { Segments } from "@/components/ui/Choice"
 import { BigPeso, Field, PesoField } from "@/components/ui/Field"
-import { isRealDay } from "@/lib/dates"
 import { formatPeso } from "@/lib/format"
-import { CATEGORIES, EXPENSES, isExpenseId, isRefund, isSaving, type Data, type Entry, type ExpenseId } from "@/lib/model"
+import { CATEGORIES, EXPENSES, isDay, isExpenseId, isRefund, isSaving, type Data, type Entry, type ExpenseId } from "@/lib/model"
 import { parseAmount } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { CategoryList, CategorySelect } from "@/sheets/CategoryList"
@@ -48,7 +47,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
   // Someone else's share may be all of it (a loan). Parts may not: the entry's own category keeps at least a centavo.
   const problem = !amount
     ? "Add an amount"
-    : !isRealDay(date) || date > today
+    : !isDay(date) || date > today
       ? "Pick today or an earlier day"
       : [...splits, ...shares].some((r) => !parseAmount(r.text))
         ? "Every part needs an amount"
@@ -90,8 +89,8 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
 
         <Segments label="Kind" value={kind} options={KINDS} onChange={(k) => (setKind(k), setBack(false))} />
 
-        <div className="flex gap-2">
-          <Field label="What it was" value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" enterKeyHint="done" className="flex-1" />
+        <div className="flex flex-wrap gap-2">
+          <Field label="What it was" value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" enterKeyHint="done" className="flex-[1_1_7rem]" />
           <Field label="Day" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="w-37 shrink-0" />
         </div>
 
@@ -128,7 +127,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
                       label={`Amount for ${CATEGORIES[p.category]}`}
                       value={p.text}
                       onChange={(e) => setParts(parts.map((x) => (x.key === p.key ? { ...x, text: e.target.value } : x)))}
-                      className="w-32 shrink-0"
+                      className="w-32 min-w-0"
                     />
                     <IconButton label={`Remove the ${CATEGORIES[p.category]} part`} onClick={() => setParts(parts.filter((x) => x.key !== p.key))} className="-mx-1.5">
                       <CloseIcon />
@@ -161,7 +160,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
                   label={`Amount for ${p.name || "this person"}`}
                   value={p.text}
                   onChange={(e) => setPeople(people.map((x) => (x.key === p.key ? { ...x, text: e.target.value } : x)))}
-                  className="w-32 shrink-0"
+                  className="w-32 min-w-0"
                 />
                 <IconButton label={`Remove ${p.name || "this person"}`} onClick={() => setPeople(people.filter((x) => x.key !== p.key))} className="-mx-1.5">
                   <CloseIcon />
@@ -201,7 +200,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
           )}
         </div>
 
-        <div className="flex justify-between border-t border-rule pt-2">
+        <div className="flex flex-wrap justify-between border-t border-rule pt-2">
           <Button kind="danger" onClick={() => (closeSheet(), removeEntry(entry))} className="-ml-4">
             <TrashIcon className="size-5" />
             Delete

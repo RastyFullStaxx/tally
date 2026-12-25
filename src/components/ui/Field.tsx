@@ -1,4 +1,4 @@
-import { useId, type ComponentProps, type ReactNode } from "react"
+import { useId, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 
 import { cx } from "@/lib/cx"
 
@@ -57,8 +57,8 @@ export function BigPeso({ value, onText, label, invalid, placeholder = "0", ...p
         autoComplete="off"
         enterKeyHint="done"
         placeholder={placeholder}
-        style={{ width: `${Math.max(shown.length || placeholder.length, 1) + 0.4}ch`, fontSize: "inherit" }}
-        className={cx("max-w-[70vw] bg-transparent money outline-none", invalid && "text-coral")}
+        style={{ width: `${Math.max(shown.length || placeholder.length, 1) + 0.4}ch`, "--long": Math.max(shown.length, 6) + 1 } as CSSProperties}
+        className={cx("max-w-[74vw] bg-transparent hero outline-none", invalid && "text-coral")}
         {...props}
       />
     </label>

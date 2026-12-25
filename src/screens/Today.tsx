@@ -5,7 +5,7 @@ import { EntryRow } from "@/components/EntryRow"
 import { DownIcon } from "@/components/icons"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Button } from "@/components/ui/Button"
-import { cx } from "@/lib/cx"
+import { Hero } from "@/components/ui/Hero"
 import { dayName, longDate, shiftDay } from "@/lib/dates"
 import { dayLine } from "@/lib/day"
 import { count, formatPeso } from "@/lib/format"
@@ -58,7 +58,11 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
           onClick={() => (data.budget ? goTo("budget") : openSheet({ kind: "budget", month: today.slice(0, 7) }))}
           className="min-w-0 flex-1 rounded-control py-2 text-left active:opacity-70"
         >
-          {line.amount && <span className={cx("block text-hero font-semibold money", TONE[line.tone])}>{line.amount}</span>}
+          {line.amount && (
+            <Hero room="62vw" className={TONE[line.tone]}>
+              {line.amount}
+            </Hero>
+          )}
           {line.main && <span className="block text-row">{line.main}</span>}
           <span className="block text-small text-muted">{line.detail}</span>
         </button>

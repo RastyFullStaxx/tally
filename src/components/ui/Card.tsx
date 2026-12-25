@@ -10,8 +10,8 @@ export function Card({ className, ...props }: ComponentProps<"section">) {
 /** A card's title, with room for one quiet action beside it. */
 export function CardTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="-mt-1 -mr-2 flex min-h-9 items-center justify-between gap-2">
-      <h2 className="text-row font-semibold">{children}</h2>
+    <div className="-mt-1 -mr-2 flex min-h-9 flex-wrap items-center justify-between gap-x-2">
+      <h2 className="min-w-0 text-row font-semibold">{children}</h2>
       {action}
     </div>
   )
@@ -22,7 +22,7 @@ export function RowButton({ className, ...props }: ComponentProps<"button">) {
   return (
     <button
       type="button"
-      className={cx("-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 rounded-control px-2 text-left text-row transition-colors active:bg-press", className)}
+      className={cx("-mx-2 flex min-h-11 w-[calc(100%+1rem)] flex-wrap items-center gap-x-3 rounded-control px-2 text-left text-row transition-colors active:bg-press", className)}
       {...props}
     />
   )

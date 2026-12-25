@@ -294,7 +294,8 @@ await flow(
     for (const name of ["Today", "Budget", "Insights"]) {
       await tab(page, name)
       await page.waitForTimeout(400)
-      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      // Against the phone, not innerWidth: a page that is too wide makes a phone widen that as well.
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - 320)
       assert.ok(wide <= 0, `${name} is ${wide}px too wide`)
     }
   }
