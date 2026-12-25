@@ -2,6 +2,7 @@
 import { between, bookOf, type Spend } from "./book.ts"
 import { shiftDay } from "./dates.ts"
 import { formatPeso, formatPesoWhole } from "./format.ts"
+import { keyOf } from "./categories.ts"
 import { isExpense, mine, type Entry } from "./model.ts"
 
 export type OddAmount = { item: string; usual: number; times: number; high: boolean }
@@ -18,7 +19,7 @@ export function oddAmount(entries: readonly Entry[], entry: Entry): OddAmount | 
   const { spends } = bookOf(entries)
   const me = spends.find((s) => s.id === entry.id)
   if (!me) return null
-  const past = between<Spend>(spends, shiftDay(entry.date, -180), entry.date).filter((s) => s.id !== entry.id && s.whole && s.amount > 0 && s.item === me.item && s.category === entry.category)
+  const past = between<Spend>(spends, shiftDay(entry.date, -180), entry.date).filter((s) => s.id !== entry.id && s.whole && s.amount > 0 && s.item === me.item && s.category === keyOf(entry))
   if (past.length < 5) return null
   const amounts = past.map((s) => s.amount)
   const usual = middle([...amounts])

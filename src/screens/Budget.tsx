@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 
 import { Cat } from "@/components/Cat"
-import { CategoryArt } from "@/components/category"
+import { artColor, CategoryArt } from "@/components/category"
 import { HistoryIcon, PeopleIcon, PlusIcon, RightIcon, WalletIcon } from "@/components/icons"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Bar } from "@/components/ui/Bar"
@@ -16,8 +16,8 @@ import { cx } from "@/lib/cx"
 import { dayLabel, dayOf, daysBetween, monthName, monthOf, shiftMonth, shortDate } from "@/lib/dates"
 import { capitalize, count, formatPeso, formatPesoWhole as pesos, roundDown } from "@/lib/format"
 import { addEntries, newEntry, withBill, withCarry } from "@/lib/ledger"
-import { CATEGORIES, type Data } from "@/lib/model"
-import { change } from "@/store/notebook"
+import type { Data } from "@/lib/model"
+import { change, useCategories } from "@/store/notebook"
 import { hush, openSheet, say, writeLine } from "@/store/ui"
 
 export function Budget({ data, today }: { data: Data; today: string }) {
@@ -208,7 +208,8 @@ function NoBudget({ facts, month, current }: { facts: Facts; month: string; curr
 
 function LimitLine({ row, pace, onOpen }: { row: LimitRow; pace?: number; onOpen: () => void }) {
   const over = row.left < 0
-  const name = row.category ? CATEGORIES[row.category] : "Everything else"
+  const category = useCategories().get(row.category ?? "other")
+  const name = row.category ? category.name : "Everything else"
   return (
     <RowButton onClick={onOpen} className="min-h-15 py-1.5">
       {row.category ? <CategoryArt category={row.category} size={36} /> : <WalletIcon className="mx-1.5 size-6 shrink-0 text-faint" />}
@@ -226,7 +227,7 @@ function LimitLine({ row, pace, onOpen }: { row: LimitRow; pace?: number; onOpen
             value={row.spent}
             max={row.limit}
             mark={pace === undefined ? undefined : row.limit * pace}
-            color={row.category ? `var(--cat-${row.category})` : undefined}
+            color={row.category ? artColor(category.art) : undefined}
           />
         </span>
         <span className="block text-small text-faint money">
@@ -249,7 +250,7 @@ function Limits({ plan, current }: { plan: BudgetPlan; current: boolean }) {
           key={row.category ?? "rest"}
           row={row}
           pace={current ? plan.day / plan.days : undefined}
-          onOpen={() => openSheet({ kind: "search", text: row.category ? `${row.category} ${when}` : when })}
+          onOpen={() => openSheet({ kind: "search", text: when, category: row.category ?? undefined })}
         />
       ))}
     </Card>

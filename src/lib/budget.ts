@@ -1,8 +1,9 @@
 // Budgets: how much a month has, what came over from the month before, limits for some categories, and what's left.
 // Carry-over is worked out from the entries every time and never stored, so an entry added late for last month
 // corrects this month by itself.
-import { EXPENSES, type BudgetRow, type Data, type ExpenseId } from "./model.ts"
-import { between, bookOf, monthBook, total } from "./book.ts"
+import { type BudgetRow, type Data } from "./model.ts"
+import { between, bookOf, monthBook, spentOn, total } from "./book.ts"
+import { categoriesOf } from "./categories.ts"
 import { dayOf, daysIn, monthOf, shiftMonth } from "./dates.ts"
 import { stamp } from "./ledger.ts"
 
@@ -25,7 +26,7 @@ export function setBudget(data: Data, month: string, amount: number, limits: Bud
   const budgets = { ...data.budgets }
   const first = bookOf(data.entries).first
   if (!data.budgets && data.budget > 0 && first && monthOf(first) < month) budgets[monthOf(first)] = { amount: data.budget, at: 0 }
-  const kept = Object.entries(limits ?? {}).filter(([, n]) => n > 0) as [ExpenseId, number][]
+  const kept = Object.entries(limits ?? {}).filter(([, n]) => n > 0)
   while (amount > 0 && kept.reduce((n, [, x]) => n + x, 0) > amount) kept.splice(kept.indexOf(kept.reduce((a, b) => (b[1] < a[1] ? b : a))), 1)
   budgets[month] = { amount, at: stamp(now, budgets[month]?.at), ...(kept.length && amount > 0 ? { limits: Object.fromEntries(kept) } : {}) }
   return { ...data, budget: budgets[Object.keys(budgets).reduce((a, b) => (b > a ? b : a))].amount, budgets }
@@ -71,7 +72,7 @@ export function leftFrom(data: Data, month: string): number | null {
   return had && book.months.has(before) ? had.amount + carryInto(data, before) - monthBook(book, before).spent : null
 }
 
-export type LimitRow = { category: ExpenseId | null; limit: number; spent: number; left: number } // null: everything else
+export type LimitRow = { category: string | null; limit: number; spent: number; left: number } // null: everything else
 
 export type BudgetPlan = {
   month: string
@@ -104,16 +105,16 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
   const carried = carryInto(data, month)
   const available = row.amount + carried
   const daysLeft = current ? days - day + 1 : 0
-  const bills = m.byCategory.bills
+  const { bills } = m
   // Paying a bill isn't today's spending: it was set aside for, and it's gone whichever day it's paid.
-  const spentToday = current ? total(between(m.spends, today, today).filter((s) => s.category !== "bills")) : 0
+  const spentToday = current ? total(between(m.spends, today, today).filter((s) => s.base !== "bills")) : 0
   const limits: LimitRow[] = []
   let limited = 0
   let inLimits = 0
-  for (const category of EXPENSES) {
+  for (const { key: category } of categoriesOf(data.categories).all) {
     const limit = row.limits?.[category]
     if (!limit) continue
-    const spent = m.byCategory[category]
+    const spent = spentOn(m, category)
     limits.push({ category, limit, spent, left: limit - spent })
     limited += limit
     inLimits += spent

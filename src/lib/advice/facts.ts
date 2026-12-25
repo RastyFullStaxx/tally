@@ -1,12 +1,13 @@
 // What the advisor knows, worked out once per look at Insights. Every figure here comes from the notebook, and the ones
 // that need more history than there is are null, so a rule can't speak from numbers it doesn't have.
-import { between, bookOf, monthBook, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
+import { between, bookOf, monthBook, spentOn, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
 import { billsOf, dueThisMonth, type Bill } from "../bills.ts"
 import { budgetPlan, type BudgetPlan } from "../budget.ts"
+import { categoriesOf, type Categories } from "../categories.ts"
 import { cashNow, savingsNow, type Balance } from "../cash.ts"
 import { completeness, forecastMonth, type Completeness, type Forecast } from "../forecast.ts"
 import { dayOf, daysBetween, monthOf, shiftDay, shiftMonth } from "../dates.ts"
-import { EXPENSES, type Data, type ExpenseId } from "../model.ts"
+import type { Data } from "../model.ts"
 import { peopleOf, type Person } from "../people.ts"
 
 export const median = (xs: readonly number[]) => {
@@ -31,6 +32,7 @@ export type Window = { days: number; income: number; spent: number; saved: numbe
 
 export type Facts = {
   data: Data
+  categories: Categories
   today: string
   month: string
   book: Book
@@ -63,15 +65,14 @@ export function fullMonths(book: Book, month: string, most = 6): MonthBook[] {
   return months
 }
 
-const BASIC: readonly ExpenseId[] = ["groceries", "transport", "health"]
-
-/** Essentials without bills over a stretch of days: groceries, transport, health, and food up to a usual day's. */
-function basicsIn(spends: readonly Spend[], days: number): number {
+/** Needs without bills over a stretch of days: what's marked as a need, and food up to a usual day's. */
+function basicsIn(spends: readonly Spend[], days: number, categories: Categories): number {
   const food = new Map<string, number>()
   let other = 0
   for (const s of spends) {
-    if (s.category === "food") food.set(s.date, (food.get(s.date) ?? 0) + s.amount)
-    else if (BASIC.includes(s.category)) other += s.amount
+    if (s.base === "bills") continue
+    if (categories.get(s.category).need) other += s.amount
+    else if (s.category === "food") food.set(s.date, (food.get(s.date) ?? 0) + s.amount)
   }
   const meals = [...food.values()]
   // A birthday dinner isn't a need, and neither is it a reason to call every lunch a treat.
@@ -111,6 +112,7 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
 
 export function factsOf(data: Data, today: string): Facts {
   const book = bookOf(data.entries)
+  const categories = categoriesOf(data.categories)
   const month = monthOf(today)
   const now = monthBook(book, month)
   const bills = billsOf(data, today)
@@ -126,7 +128,7 @@ export function factsOf(data: Data, today: string): Facts {
 
   const start = [first, shiftDay(today, -28)].sort()[1]
   const lately = daysBetween(start, today)
-  const basics = lately >= 7 ? Math.round(basicsIn(between(book.spends, start, shiftDay(today, -1)), lately)) : null
+  const basics = lately >= 7 ? Math.round(basicsIn(between(book.spends, start, shiftDay(today, -1)), lately, categories)) : null
 
   const usual: Usual | null =
     full.length >= 2
@@ -135,12 +137,13 @@ export function factsOf(data: Data, today: string): Facts {
           spent: median(full.map((m) => m.spent)),
           income: median(full.map((m) => m.income)),
           lean: Math.min(...full.map((m) => m.income)),
-          essentials: median(full.map((m) => m.byCategory.bills + basicsIn(m.spends, 1))),
+          essentials: median(full.map((m) => m.bills + basicsIn(m.spends, 1, categories))),
         }
       : null
 
   return {
     data,
+    categories,
     today,
     month,
     book,
@@ -162,17 +165,17 @@ export function factsOf(data: Data, today: string): Facts {
   }
 }
 
-export type Compared = { category: ExpenseId; spent: number; usual: number }
+export type Compared = { category: string; spent: number; usual: number }
 
 /** Each category against its usual amount by this day of the month. Empty before there are 2 full months to compare with. */
-export function againstUsual({ book, month, now, today }: Facts): Compared[] {
+export function againstUsual({ book, month, now, today, categories }: Facts): Compared[] {
   const full = fullMonths(book, month, 3)
   if (full.length < 2) return []
   const day = dayOf(today)
   const byThen = full.map((m) => between(m.spends, `${m.key}-01`, `${m.key}-${String(Math.min(day, m.days)).padStart(2, "0")}`))
-  return EXPENSES.map((category) => ({
+  return categories.all.map(({ key: category }) => ({
     category,
-    spent: now.byCategory[category],
+    spent: spentOn(now, category),
     usual: median(byThen.map((spends) => total(spends.filter((s) => s.category === category)))),
   }))
 }

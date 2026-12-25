@@ -2,7 +2,8 @@
 // a note weighs both, the list as if it were a few entries of yours, and the words then vote. The model is rebuilt from the
 // entries whenever they change and never stored, so a correction counts from the next line on.
 // Pure: no DOM, no storage, no network.
-import { EXPENSES, isExpense, isLoan, isRefund, isSaving, type CategoryId, type Entry, type ExpenseId } from "./model.ts"
+import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
+import { isExpense, isLoan, isRefund, isSaving, type Entry } from "./model.ts"
 import { KNOWN, MARKETS, MERCHANTS, SPELLINGS, canonical, squash, wordsOf } from "./words.ts"
 
 const DAY = 86_400_000
@@ -33,11 +34,13 @@ const REFUND = new Set("refund refunded cashback".split(" "))
 type Evidence = { entries: number; split: number[] }
 
 export type CategoryModel = {
-  exact: Map<string, { category: CategoryId; at: number }> // the category last given to each exact note
+  keys: readonly string[] // the categories, in the order `split` counts them
+  named: ReadonlyMap<string, string> // the names of your own categories, which say what they are
+  exact: Map<string, { category: string; at: number }> // the category last given to each exact note
   words: Map<string, Evidence> // also whole notes run together, so "titamel" finds "tita mel store"
 }
 
-export type Prediction = { category: CategoryId; confidence: number; source: "repeat" | "learned" | "known" | "similar" | "default" }
+export type Prediction = { category: string; confidence: number; source: "repeat" | "learned" | "known" | "similar" | "default" }
 
 type Word = { key: string; weight: number }
 
@@ -59,13 +62,15 @@ function meaningful(words: string[]): Word[] {
   return out
 }
 
-export function trainCategoryModel(entries: readonly Entry[]): CategoryModel {
-  const model: CategoryModel = { exact: new Map(), words: new Map() }
+export function trainCategoryModel(entries: readonly Entry[], categories: Categories = BUILT_IN): CategoryModel {
+  const keys = categories.all.map((c) => c.key)
+  const place = new Map(keys.map((key, i) => [key, i]))
+  const model: CategoryModel = { keys, named: new Map(categories.all.filter((c) => c.own).flatMap((c) => wordsOf(c.name).map((w) => [canonical(w), c.key]))), exact: new Map(), words: new Map() }
   const touched = (e: Entry) => e.updatedAt ?? e.createdAt
   const newest = entries.reduce((n, e) => Math.max(n, touched(e)), 0)
   const learn = (key: string, category: number, weight: number, share: number) => {
     let seen = model.words.get(key)
-    if (!seen) model.words.set(key, (seen = { entries: 0, split: EXPENSES.map(() => 0) }))
+    if (!seen) model.words.set(key, (seen = { entries: 0, split: keys.map(() => 0) }))
     seen.entries += share
     seen.split[category] += weight * share
   }
@@ -87,39 +92,41 @@ export function trainCategoryModel(entries: readonly Entry[]): CategoryModel {
     const at = touched(e)
     // Income is remembered by its exact note only: log "+200 ana payment" once, and the next one needs no plus.
     const last = model.exact.get(note)
-    if (!last || last.at <= at) model.exact.set(note, { category: e.category, at })
+    if (!last || last.at <= at) model.exact.set(note, { category: keyOf(e), at })
     if (!isExpense(e) && !refund) continue
 
-    const category = EXPENSES.indexOf(e.category as ExpenseId)
+    // One of yours that was removed on another phone counts as the built-in one it was like.
+    const category = place.get(keyOf(e)) ?? place.get(e.category)!
     const weight = Math.max(1e-6, 0.5 ** ((newest - at) / (HALF_LIFE_DAYS * DAY)))
-    const explained = words.some((w) => KNOWN.get(w.key) === e.category)
+    const explained = words.some((w) => (model.named.get(w.key) ?? KNOWN.get(w.key)) === keyOf(e))
     for (const { key } of words) learn(key, category, weight, explained && KNOWN.get(key) !== e.category ? EXPLAINED : 1)
     if (words.length > 1) learn(whole, category, weight, 1)
   }
   return model
 }
 
-const listed = (key: string, amount: number) => ((key === "water" || key === "tubig") && amount < BOTTLE ? "food" : KNOWN.get(key))
+const listed = (model: CategoryModel, key: string, amount: number) => model.named.get(key) ?? ((key === "water" || key === "tubig") && amount < BOTTLE ? "food" : KNOWN.get(key))
 
 /** The words' vote. Each one's evidence is the list's entries plus yours; the surer it is of one category, the louder. */
 function vote(model: CategoryModel, words: Word[], amount: number): Omit<Prediction, "source"> | null {
-  const score = EXPENSES.map(() => 0)
+  const { keys } = model
+  const score = keys.map(() => 0)
   words.forEach(({ key, weight }, i) => {
     const yours = model.words.get(key)
-    const known = listed(key, amount)
+    const known = listed(model, key, amount)
     if (!yours && !known) return
     const n = yours?.entries ?? 0
     // Time weighs your entries against each other, not against the list: a habit doesn't fade because you stopped a while.
     const all = yours?.split.reduce((a, b) => a + b, 0) ?? 1
-    const odds = EXPENSES.map((c, k) => (((yours?.split[k] ?? 0) / all) * n + (known === c ? LIST_WORTH : 0) + DOUBT / EXPENSES.length) / (n + (known ? LIST_WORTH : 0) + DOUBT))
+    const odds = keys.map((c, k) => (((yours?.split[k] ?? 0) / all) * n + (known === c ? LIST_WORTH : 0) + DOUBT / keys.length) / (n + (known ? LIST_WORTH : 0) + DOUBT))
     const top = Math.max(...odds)
-    let say = weight * (top - 1 / EXPENSES.length) * (1 + LATER * i)
+    let say = weight * (top - 1 / keys.length) * (1 + LATER * i)
     // Rice comes with a meal as often as in a sack.
-    if (MERCHANTS.has(key) || MARKETS.has(key) || key === "rice") say *= known === EXPENSES[odds.indexOf(top)] ? PLACE : 1 / PLACE
+    if (MERCHANTS.has(key) || MARKETS.has(key) || key === "rice") say *= known === keys[odds.indexOf(top)] ? PLACE : 1 / PLACE
     odds.forEach((p, k) => (score[k] += p * say))
   })
   const best = Math.max(...score)
-  return best > 0 ? { category: EXPENSES[score.indexOf(best)], confidence: best / score.reduce((a, b) => a + b, 0) } : null
+  return best > 0 ? { category: keys[score.indexOf(best)], confidence: best / score.reduce((a, b) => a + b, 0) } : null
 }
 
 /** One letter added, dropped, changed or swapped with its neighbour, the first letter apart. */
@@ -153,9 +160,9 @@ export function predictCategory(model: CategoryModel, note: string, amount: numb
 
   const words = meaningful(typed)
   const learned = words.some((w) => model.words.has(w.key))
-  const known = words.some((w) => KNOWN.has(w.key))
+  const known = words.some((w) => KNOWN.has(w.key) || model.named.has(w.key))
   const near = (w: Word) => alike(model, w.key).map((key) => ({ key, weight: w.weight * SPELLED_LIKE }))
-  const voters = words.flatMap((w) => (model.words.has(w.key) || KNOWN.has(w.key) ? w : near(w)))
+  const voters = words.flatMap((w) => (model.words.has(w.key) || KNOWN.has(w.key) || model.named.has(w.key) ? w : near(w)))
   if (!voters.length && words.length > 1) voters.push(...near({ key: squash(typed.join(" ")), weight: 1 }))
   const found = vote(model, voters, amount)
   if (!found) return { category: "other", confidence: 0, source: "default" }

@@ -3,7 +3,7 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { bookOf, monthBook } from "../src/lib/book.ts"
+import { bookOf, monthBook, spentOn } from "../src/lib/book.ts"
 import { budgetFor, budgetPlan, carryInto, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow, unlogged } from "../src/lib/cash.ts"
 import { dayLine } from "../src/lib/day.ts"
@@ -122,7 +122,10 @@ test("the Book counts your share, in the right category, once", () => {
   ]
   const m = monthBook(bookOf(entries), "2026-12")
   assert.deepEqual([m.spent, m.income, m.saved], [190000, 2000000, 100000])
-  assert.deepEqual([m.byCategory.groceries, m.byCategory.health, m.byCategory.food, m.byCategory.shopping, m.byCategory.other], [150000, 50000, 40000, -50000, 0])
+  assert.deepEqual(
+    ["groceries", "health", "food", "shopping", "other"].map((c) => spentOn(m, c)),
+    [150000, 50000, 40000, -50000, 0]
+  )
   assert.equal(
     m.daily.reduce((a, b) => a + b, 0),
     m.spent

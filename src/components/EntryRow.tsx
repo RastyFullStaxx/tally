@@ -2,23 +2,26 @@ import type { ReactNode } from "react"
 
 import { CategoryChip } from "@/components/category"
 import { cx } from "@/lib/cx"
+import { keyOf } from "@/lib/categories"
 import { amountOf, detailOf, labelOf } from "@/lib/describe"
 import { isLoan, type Entry } from "@/lib/model"
+import { useCategories } from "@/store/notebook"
 
 const TONE = { ink: "", mint: "text-mint", lime: "text-lime", muted: "text-muted" }
 
 /** One entry, the same in every list: what it was, its category, and what of it was yours. */
 export function EntryRow({ entry, onOpen, lead, amount, note }: { entry: Entry; onOpen: (entry: Entry) => void; lead?: ReactNode; amount?: string; note?: string | null }) {
+  const categories = useCategories()
   const own = amountOf(entry)
-  const label = labelOf(entry)
-  const detail = note === undefined ? detailOf(entry) : note
+  const label = labelOf(entry, categories)
+  const detail = note === undefined ? detailOf(entry, categories) : note
   return (
     <button type="button" onClick={() => onOpen(entry)} className="flex min-h-11 w-full items-center gap-2.5 py-1.5 text-left transition-colors active:bg-press">
       {lead}
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 truncate text-body">{entry.note || label}</span>
-          {entry.note && <CategoryChip category={isLoan(entry) ? "other" : entry.category} label={label} />}
+          {entry.note && <CategoryChip category={isLoan(entry) ? "other" : keyOf(entry)} label={label} />}
         </span>
         {detail && <span className="block truncate text-small text-faint">{detail}</span>}
       </span>

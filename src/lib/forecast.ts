@@ -64,7 +64,7 @@ function everyday(data: Data, today: string, bills: readonly Bill[]): Days {
   const pays = bills.map(paymentOf)
   const seen = new Map<string, { at: number; isNew: boolean }>()
   for (const s of between(book.spends, fromDayNumber(start), today)) {
-    if (s.category === "bills" || pays.some((is) => is(s))) continue
+    if (s.base === "bills" || pays.some((is) => is(s))) continue
     const at = Math.min(dayNumber(s.date) - start, spent.length - 1)
     const before = seen.get(s.item)
     const isNew = !before || (before.at === at ? before.isNew : at - before.at > MONTH)

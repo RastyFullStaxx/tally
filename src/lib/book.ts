@@ -1,12 +1,16 @@
 // The Book: everything that adds up money reads this instead of the raw entries. It's built in one pass, sorted once,
 // and remembered for as long as the entries don't change, so a screen full of figures costs one walk of the notebook.
 // In the Book every spend is already your own share, in its own category (see `spending` in model.ts).
-import { EXPENSES, isIncome, isSaving, mine, spending, type Entry, type ExpenseId } from "./model.ts"
+import { keyOf } from "./categories.ts"
+import { isIncome, isSaving, mine, spending, type Entry, type ExpenseId } from "./model.ts"
 import { daysIn, monthOf } from "./dates.ts"
 import { itemKeys } from "./items.ts"
 
-/** One piece of spending. `amount` is negative for a refund. `item` is what it was, without the details ("grab"). */
-export type Spend = { id: string; date: string; amount: number; category: ExpenseId; note: string; item: string; at: number; whole: boolean }
+/**
+ * One piece of spending. `amount` is negative for a refund. `item` is what it was, without the details ("grab").
+ * `category` is a key, so one of your own is apart from the built-in one it's like, which is `base`.
+ */
+export type Spend = { id: string; date: string; amount: number; category: string; base: ExpenseId; note: string; item: string; at: number; whole: boolean }
 export type Money = { id: string; date: string; amount: number; note: string; item: string; at: number }
 
 export type MonthBook = {
@@ -18,7 +22,8 @@ export type MonthBook = {
   income: number
   saved: number // put into savings minus taken out
   daily: number[] // spending by day, index 0 = the 1st
-  byCategory: Record<ExpenseId, number>
+  byCategory: Map<string, number> // by category key, only the ones with something in them
+  bills: number // spent on bills, your own kinds of bill included
 }
 
 export type Book = {
@@ -31,8 +36,6 @@ export type Book = {
   logged: Set<string> // days with at least one entry
 }
 
-const zeroes = () => Object.fromEntries(EXPENSES.map((c) => [c, 0])) as Record<ExpenseId, number>
-
 export const emptyMonth = (key: string): MonthBook => ({
   key,
   days: daysIn(key),
@@ -42,8 +45,12 @@ export const emptyMonth = (key: string): MonthBook => ({
   income: 0,
   saved: 0,
   daily: new Array<number>(daysIn(key)).fill(0),
-  byCategory: zeroes(),
+  byCategory: new Map(),
+  bills: 0,
 })
+
+/** What a month spent in one category. */
+export const spentOn = (month: MonthBook, key: string) => month.byCategory.get(key) ?? 0
 
 function build(entries: readonly Entry[]): Book {
   const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt))
@@ -72,12 +79,13 @@ function build(entries: readonly Entry[]): Book {
     }
     const pieces = spending(e)
     for (const p of pieces) {
-      const spend: Spend = { ...base, note: p.note ?? e.note, amount: p.amount, category: p.category, whole: pieces.length === 1 }
+      const spend: Spend = { ...base, note: p.note ?? e.note, amount: p.amount, category: keyOf(p), base: p.category, whole: pieces.length === 1 }
       book.spends.push(spend)
       month.spends.push(spend)
       month.spent += p.amount
       month.daily[Number(e.date.slice(8, 10)) - 1] += p.amount
-      month.byCategory[p.category] += p.amount
+      month.byCategory.set(spend.category, spentOn(month, spend.category) + p.amount)
+      if (p.category === "bills") month.bills += p.amount
     }
   })
   return book

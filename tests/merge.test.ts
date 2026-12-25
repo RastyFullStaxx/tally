@@ -23,7 +23,7 @@ import {
   withoutQuiet,
 } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
-import { EXPENSES, type Check, type Data, type Entry, type PlannedBill, type TipVote } from "../src/lib/model.ts"
+import { EXPENSES, type CategorySetting, type Check, type Data, type Entry, type PlannedBill, type TipVote } from "../src/lib/model.ts"
 
 type Random = { chance: (p: number) => boolean; int: (from: number, to: number) => number; pick: <T>(list: readonly T[]) => T }
 
@@ -49,6 +49,7 @@ function someEntry(r: Random, id: string, at: number): Entry {
   const e = entry(id, at, { date: day(r), amount: r.int(500, 5000) * 100, note: r.pick(["lunch", "grab home", "₱ piña", ""]), category: r.pick(EXPENSES) })
   if (r.chance(0.3)) e.people = [{ name: r.pick(["Ana", "Ben", "Carlo", "Mama"]), amount: r.int(1, 200) * 100 }]
   if (r.chance(0.2)) e.parts = [{ category: "health", amount: 10000, ...(r.chance(0.5) ? { note: "vitamins" } : {}) }]
+  if (r.chance(0.3)) e.own = r.pick(["own:x", "own:y"])
   if (r.chance(0.2)) e.updatedAt = at + r.int(0, 3)
   return e
 }
@@ -70,15 +71,28 @@ function anyNotebook(r: Random): Data {
   if (r.chance(0.5))
     data.planned = some(["p1", "p2"], 0.6, (id): PlannedBill => ({ id, name: r.pick(ITEMS), amount: r.int(1, 2) * 1000, category: "bills", every: "month", from: "2026-12-05", at: r.int(1, 4) }))
   if (r.chance(0.5)) data.checks = some(["k1", "k2"], 0.6, (id): Check => ({ id, of: r.pick(["cash", "savings"] as const), date: day(r), at: r.int(1, 4), amount: r.int(-1, 2) * 1000 }))
+  if (r.chance(0.5))
+    data.categories = some(["own:x", "own:y", "food"], 0.6, (id): CategorySetting => ({
+      id,
+      name: r.pick(["Pets", "Coffee"]),
+      ...(id === "food" ? {} : { like: r.pick(["food", "other"] as const) }),
+      at: r.int(1, 4),
+    }))
   if (r.chance(0.5)) data.quiet = some(["2026-12-01", "2026-12-02", "2026-12-03"], 0.5, (d) => d)
-  if (r.chance(0.6)) data.deleted = record(["a", "b", "c", "d", "p1", "k1"], 0.5, () => r.int(1, 8))
+  if (r.chance(0.6)) data.deleted = record(["a", "b", "c", "d", "p1", "k1", "own:x"], 0.5, () => r.int(1, 8))
   return data
 }
 
 /** The same notebook with its lists by id: which copy came first decides the order they're kept in, and nothing else. */
 function sorted(d: Data): Data {
   const byId = <T extends { id: string }>(list: T[]) => [...list].sort((a, b) => (a.id < b.id ? -1 : 1))
-  return { ...d, entries: byId(d.entries), ...(d.planned ? { planned: byId(d.planned) } : {}), ...(d.checks ? { checks: byId(d.checks) } : {}) }
+  return {
+    ...d,
+    entries: byId(d.entries),
+    ...(d.planned ? { planned: byId(d.planned) } : {}),
+    ...(d.checks ? { checks: byId(d.checks) } : {}),
+    ...(d.categories ? { categories: byId(d.categories) } : {}),
+  }
 }
 
 const same = (a: Data, b: Data, message: string) => assert.deepEqual(sorted(a), sorted(b), message)

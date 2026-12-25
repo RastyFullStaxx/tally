@@ -45,6 +45,7 @@ test("three payments a month apart make a bill, with its next date", () => {
     name: "Rent",
     amount: 800000,
     category: "bills",
+    base: "bills",
     every: "month",
     last: "2026-12-05",
     due: "2027-01-05",

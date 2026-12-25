@@ -3,7 +3,9 @@
 // (the second copy, with daily snapshots). A change made in another tab is merged in, never overwritten.
 import { useSyncExternalStore } from "react"
 
+import { categoriesOf } from "@/lib/categories"
 import { localDate } from "@/lib/dates"
+import { settle } from "@/lib/ledger"
 import { merge, readData } from "@/lib/merge"
 import { EMPTY, isEmpty, type Data } from "@/lib/model"
 import { readMirror, writeMirror } from "@/store/mirror"
@@ -64,7 +66,7 @@ export function openNotebook() {
   }
   written = raw
   kept = data
-  state = { ...state, data: data ?? EMPTY, fill: raw ? bytes(raw) / CAPACITY : 0, problem: raw && !data ? "unreadable" : null }
+  state = { ...state, data: data ? settle(data, Date.now()) : EMPTY, fill: raw ? bytes(raw) / CAPACITY : 0, problem: raw && !data ? "unreadable" : null }
   void checkMirror()
   window.addEventListener("storage", (event) => {
     if (event.key === KEY && event.newValue) takeIn(event.newValue)
@@ -91,7 +93,7 @@ async function checkMirror() {
 function takeIn(raw: string) {
   const theirs = parse(raw)
   written = raw
-  if (theirs) set({ data: merge(state.data, theirs) })
+  if (theirs) set({ data: settle(merge(state.data, theirs), Date.now()) })
 }
 
 function save() {
@@ -123,7 +125,7 @@ function flush() {
 
 /** Changes the notebook. The function gets the latest version, so two changes in a row never undo each other. */
 export function change(next: (data: Data) => Data) {
-  const data = next(state.data)
+  const data = settle(next(state.data), Date.now())
   if (data === state.data) return
   set({ data })
   // A timer, not an animation frame: frames stop when the app is in the background.
@@ -139,3 +141,5 @@ const subscribe = (listener: () => void) => {
 }
 
 export const useNotebook = () => useSyncExternalStore(subscribe, () => state)
+/** The categories in use, under the names you gave them. */
+export const useCategories = () => useSyncExternalStore(subscribe, () => categoriesOf(state.data.categories))

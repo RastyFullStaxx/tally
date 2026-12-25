@@ -1,6 +1,21 @@
 // Merging two copies of the notebook: another tab's, a backup's, one day another phone's. Per item, the latest change
 // wins, a delete counts as a change, and the result doesn't depend on which copy came first or how often it's repeated.
-import { CADENCES, isAmountLike, isDay, isExpenseId, isMonth, readEntry, type BudgetRow, type Check, type Data, type Entry, type PlannedBill, type TipVote } from "./model.ts"
+import {
+  CADENCES,
+  isAmountLike,
+  isDay,
+  isExpenseId,
+  isMonth,
+  isOwnId,
+  readEntry,
+  type BudgetRow,
+  type CategorySetting,
+  type Check,
+  type Data,
+  type Entry,
+  type PlannedBill,
+  type TipVote,
+} from "./model.ts"
 import { monthOf } from "./dates.ts"
 import { changedAt } from "./ledger.ts"
 
@@ -72,6 +87,13 @@ export function merge(a: Data, b: Data): Data {
     budgets: filled(budgets),
     carry: pick("carry", a.carry, b.carry),
     goal: pick("goal", a.goal, b.goal),
+    categories: mergeById<CategorySetting>(
+      a.categories,
+      b.categories,
+      (c) => c.id,
+      (c) => c.at,
+      deleted
+    ),
     votes: mergeById<TipVote>(
       a.votes,
       b.votes,
@@ -136,7 +158,7 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
     "budgets",
     records(x.budgets, (row, month) => {
       if (!isMonth(month) || !isRecord(row) || !(isAmountLike(row.amount) || row.amount === 0)) return null
-      const limits = records(row.limits, (n, c) => (isExpenseId(c) && isAmountLike(n) ? n : null)) as BudgetRow["limits"]
+      const limits = records(row.limits, (n, c) => ((isExpenseId(c) || isOwnId(c)) && isAmountLike(n) ? n : null))
       return { amount: row.amount as number, at: time(row.at) ?? 0, ...(limits ? { limits } : {}) }
     })
   )
@@ -145,6 +167,18 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
     data.carry = { auto: x.carry.auto, ...(months ? { months } : {}) }
   }
   if (isRecord(x.goal) && typeof x.goal.name === "string" && isAmountLike(x.goal.amount)) data.goal = { name: x.goal.name, amount: x.goal.amount }
+  put(
+    "categories",
+    list(x.categories).filter(
+      (c): c is CategorySetting =>
+        isRecord(c) &&
+        typeof c.name === "string" &&
+        time(c.at) !== null &&
+        (isExpenseId(c.id) || (isOwnId(c.id) && isExpenseId(c.like) && !!c.name)) &&
+        (c.art === undefined || typeof c.art === "string") &&
+        [c.need, c.hidden].every((b) => b === undefined || typeof b === "boolean")
+    )
+  )
   put(
     "votes",
     list(x.votes).filter(
@@ -171,6 +205,7 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
         typeof p.name === "string" &&
         isAmountLike(p.amount) &&
         isExpenseId(p.category) &&
+        (p.own === undefined || isOwnId(p.own)) &&
         typeof p.every === "string" &&
         Object.hasOwn(CADENCES, p.every) &&
         isDay(p.from) &&

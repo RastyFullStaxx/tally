@@ -1,8 +1,9 @@
 // The look's floors, read from the stylesheet itself: every text colour on every surface it's used on, in both themes, and
 // no colour or size from outside the scales.
 import assert from "node:assert/strict"
-import { readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
+import { KEEPSAKES } from "../src/lib/categories.ts"
 
 const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8")
 const block = (selector: string) => {
@@ -44,10 +45,17 @@ test("text is at least 4.5 to 1 on every surface, in both themes", () => {
 test("marks and category colours are at least 3 to 1 on a card", () => {
   for (const [name, t] of Object.entries(THEMES))
     for (const [token, hex] of Object.entries(t))
-      if (token.startsWith("cat-") || token === "spent") {
+      if (token.startsWith("cat-") || ["spent", "rose", "indigo", "brown", "plum", "cyan"].includes(token)) {
         const ratio = contrast(rgb(hex), rgb(t.card))
         assert.ok(ratio >= 3, `${name}: ${token} is ${ratio.toFixed(2)}`)
       }
+})
+
+test("every picture there is to pick has a file and a colour", () => {
+  for (const art of Object.keys(KEEPSAKES)) {
+    assert.ok(existsSync(new URL(`../public/art/${art}.webp`, import.meta.url)), art)
+    assert.match(css, new RegExp(`--cat-${art}: var\\(--[\\w-]+\\);`), art)
+  }
 })
 
 test("both themes define the same tokens", () => assert.deepEqual(Object.keys(THEMES.paper).sort(), Object.keys(THEMES.night).sort()))

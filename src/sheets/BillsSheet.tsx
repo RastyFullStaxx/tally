@@ -9,11 +9,12 @@ import { cx } from "@/lib/cx"
 import { shortDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import { withBill, withoutPlanned, withPlanned } from "@/lib/ledger"
-import { CADENCES, isDay, notBills, type Cadence, type Data, type ExpenseId } from "@/lib/model"
+import { filedUnder } from "@/lib/categories"
+import { CADENCES, isDay, notBills, type Cadence, type Data } from "@/lib/model"
 import { keywordCategory, parseAmount } from "@/lib/parse"
 import { CategorySelect } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
-import { change } from "@/store/notebook"
+import { change, useCategories } from "@/store/notebook"
 import { hush, say } from "@/store/ui"
 
 const PER_MONTH: Record<Cadence, number> = { week: 52 / 12, fortnight: 26 / 12, halfmonth: 2, month: 1, quarter: 1 / 3, year: 1 / 12 }
@@ -113,12 +114,13 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
 /** Adds a bill, or changes one. Changing one that Tally found makes it yours: from then on it's what you say it is. */
 function BillForm({ data, today, bill, onDone }: { data: Data; today: string; bill?: Bill; onDone: () => void }) {
   const id = useId()
+  const categories = useCategories()
   const plan = bill?.source === "planned" ? data.planned?.find((p) => p.name === bill.name) : undefined
   const [name, setName] = useState(bill ? capitalize(bill.name) : "")
   const [text, setText] = useState(bill ? String(bill.amount / 100) : "")
   const [every, setEvery] = useState<Cadence>(bill?.every ?? "month")
   const [from, setFrom] = useState(plan?.from ?? bill?.due ?? today)
-  const [picked, setPicked] = useState<ExpenseId | null>(bill?.category ?? null)
+  const [picked, setPicked] = useState<string | null>(bill?.category ?? null)
   const [many, setMany] = useState(plan?.times ? String(plan.times) : "")
   const guess = keywordCategory(name)
   const category = picked ?? (guess === "other" ? "bills" : guess)
@@ -131,7 +133,7 @@ function BillForm({ data, today, bill, onDone }: { data: Data; today: string; bi
     event.preventDefault()
     event.stopPropagation()
     if (!ready || !amount) return
-    change((d) => withPlanned(d, { id: plan?.id ?? crypto.randomUUID(), name: name.trim(), amount, category, every, from, ...(times ? { times } : {}), at: Date.now() }))
+    change((d) => withPlanned(d, { id: plan?.id ?? crypto.randomUUID(), name: name.trim(), amount, ...filedUnder(category, categories), every, from, ...(times ? { times } : {}), at: Date.now() }))
     onDone()
   }
   return (

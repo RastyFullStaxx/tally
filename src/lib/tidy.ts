@@ -1,8 +1,9 @@
 // Entries written before Tally knew about lending: "ana borrowed 500" filed as spending. Reading the same words today
 // says what they were, so they can be put right in one go.
 import { changedAt, stamp } from "./ledger.ts"
-import { isExpense, type Data, type Entry } from "./model.ts"
+import { isExpense, isLoan, type Data, type Entry } from "./model.ts"
 import { readLine } from "./parse.ts"
+import { wordsOf } from "./words.ts"
 
 /** Plain expenses in Other whose own words say the money was lent, as they should have been saved. */
 export function oldLoans(entries: readonly Entry[]): Entry[] {
@@ -17,4 +18,19 @@ export function oldLoans(entries: readonly Entry[]): Entry[] {
 export function markLoans(data: Data, now: number): Data {
   const fixed = new Map(oldLoans(data.entries).map((e) => [e.id, e]))
   return fixed.size ? { ...data, entries: data.entries.map((e) => (fixed.has(e.id) ? { ...fixed.get(e.id)!, updatedAt: stamp(now, changedAt(e)) } : e)) } : data
+}
+
+/** Words in a category's name that say too little to go looking with. */
+const VAGUE = new Set("the and my our for stuff things other misc care fund money expenses".split(" "))
+const stem = (w: string) => w.replace(/(?<=..)s$/, "")
+
+/** Past spending whose note says the name of a new category: "coffee" and "iced coffee" for Coffee, "pet food" for Pets. */
+export function alikeIn(entries: readonly Entry[], name: string): string[] {
+  const wanted = new Set(
+    wordsOf(name)
+      .filter((w) => w.length > 2 && !VAGUE.has(w))
+      .map(stem)
+  )
+  if (!wanted.size) return []
+  return entries.filter((e) => isExpense(e) && !e.own && !e.parts && !isLoan(e) && wordsOf(e.note).some((w) => wanted.has(stem(w)))).map((e) => e.id)
 }

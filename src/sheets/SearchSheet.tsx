@@ -6,31 +6,35 @@ import { CloseIcon, HistoryIcon, SearchIcon } from "@/components/icons"
 import { Button } from "@/components/ui/Button"
 import { dayLabel, monthName, monthOf } from "@/lib/dates"
 import { count, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { CATEGORIES, type Data } from "@/lib/model"
+import type { Categories } from "@/lib/categories"
+import type { Data } from "@/lib/model"
 import { search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
 import { Frame } from "@/sheets/Frame"
 import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
+import { useCategories } from "@/store/notebook"
 import { openSheet } from "@/store/ui"
 
 // Kept while the app runs, so opening a result and coming back finds the same list.
 let left: { text: string; tokens: Token[] } = { text: "", tokens: [] }
 const PAGE = 60
 
-const nameOf = (t: Token) =>
-  t.kind === "category" ? CATEGORIES[t.category] : t.kind === "person" ? t.name : t.kind === "type" ? { refund: "Money back", shared: "Shared", split: "Split" }[t.type] : t.label
+const labelOf = (t: Token, categories: Categories) =>
+  t.kind === "category" ? categories.get(t.category).name : t.kind === "person" ? t.name : t.kind === "type" ? { refund: "Money back", shared: "Shared", split: "Split" }[t.type] : t.label
 
 /** Every entry ever logged. Type what you remember of it, or tap a filter; all of them have to fit. */
-export function SearchSheet({ data, today, start }: { data: Data; today: string; start?: string }) {
+export function SearchSheet({ data, today, start, category }: { data: Data; today: string; start?: string; category?: string }) {
+  const categories = useCategories()
+  const nameOf = (t: Token) => labelOf(t, categories)
   const [text, setText] = useState(start ?? left.text)
-  const [tokens, setTokens] = useState<Token[]>(start === undefined ? left.tokens : [])
+  const [tokens, setTokens] = useState<Token[]>(category ? [{ kind: "category", category }] : start === undefined ? left.tokens : [])
   const [shown, setShown] = useState(PAGE)
   const [recent, setRecent] = useState(recentSearches)
   const input = useRef<HTMLInputElement>(null)
   // Typing stays instant on a long history: the list catches up a beat later.
   const typed = useDeferredValue(text)
   const active = typed.trim() !== "" || tokens.length > 0
-  const found = useMemo(() => (active ? search(data.entries, typed, tokens, today) : null), [data.entries, typed, tokens, today, active])
-  const ideas = useMemo(() => suggest(data.entries, typed, today), [data.entries, typed, today])
+  const found = useMemo(() => (active ? search(data.entries, typed, tokens, today, categories) : null), [data.entries, typed, tokens, today, categories, active])
+  const ideas = useMemo(() => suggest(data.entries, typed, today, categories), [data.entries, typed, today, categories])
 
   useEffect(() => {
     left = { text, tokens }
@@ -197,7 +201,7 @@ export function SearchSheet({ data, today, start }: { data: Data; today: string;
                       entry={hit.entry}
                       onOpen={() => open(hit)}
                       lead={<span className="w-12 shrink-0 text-small text-faint money">{dayLabel(hit.entry.date)}</span>}
-                      {...(hit.part ? { amount: formatPeso(hit.amount), note: `${CATEGORIES[hit.part]} part of ${formatPeso(hit.entry.amount)}` } : {})}
+                      {...(hit.part ? { amount: formatPeso(hit.amount), note: `${categories.get(hit.part).name} part of ${formatPeso(hit.entry.amount)}` } : {})}
                     />
                   </li>
                 ))}

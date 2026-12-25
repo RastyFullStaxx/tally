@@ -1,21 +1,23 @@
 // Reading a typed line: "jollibee 245" is ₱245 of Food. A plain line stays plain: the largest number is the amount, the
 // other words are the note. A few exact patterns mean more (splits, people, savings, dates, a real balance), and a line
 // that doesn't fully match one is read as an ordinary line. Pure, so `npm test` runs it under plain Node.
-import { CATEGORIES, EXPENSES, isExpenseId, othersShare, type CategoryId, type Entry, type ExpenseId, type Part } from "./model.ts"
+import { BUILT_IN, filedUnder, type Categories } from "./categories.ts"
+import { othersShare, type Entry, type ExpenseId, type Part } from "./model.ts"
 import { formatPeso } from "./format.ts"
 import { readPeople, takeSplit, type Known } from "./people-line.ts"
 import { readDate, takeDate } from "./when.ts"
 import { KNOWN, canonical, fold, wordsOf } from "./words.ts"
 
-export type Draft = Pick<Entry, "amount" | "income" | "note" | "category" | "parts" | "people">
+export type Draft = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people">
 
 export type Reading =
   | { kind: "entry"; draft: Draft; date: string | null } // date: only when the line names another day
   | { kind: "balance"; of: "cash" | "savings"; amount: number }
   | { kind: "hint"; text: string } // why it can't be saved yet, and what to type instead
 
-export type Guess = (note: string, amount: number) => CategoryId
-export type Context = { today: string; guess?: Guess; people?: Known }
+/** Picks a category for a note, by its key. */
+export type Guess = (note: string, amount: number) => string
+export type Context = { today: string; guess?: Guess; people?: Known; categories?: Categories }
 
 /** The largest amount a line can hold: ₱999,999,999. Past that it's a typo, and money stops being exact. */
 export const MAX_AMOUNT = 99_999_999_900
@@ -77,12 +79,11 @@ export function keywordCategory(note: string): ExpenseId {
 }
 
 /** A category said by name: "food", "bills", "transpo". */
-function namedCategory(label: string): ExpenseId | null {
+function namedCategory(label: string, categories: Categories): string | null {
   const word = fold(label.trim())
-  return EXPENSES.find((c) => c === word || (word.length >= 5 && fold(CATEGORIES[c]).startsWith(word))) ?? null
+  return categories.all.find((c) => c.key === word || fold(c.name) === word || (word.length >= 5 && fold(c.name).startsWith(word)))?.key ?? null
 }
 
-const asExpense = (c: CategoryId): ExpenseId => (isExpenseId(c) ? c : "other")
 const noteOf = (words: string[]) =>
   words
     .join(" ")
@@ -121,7 +122,7 @@ const misread = (words: string[], amount: number) => words.some((w) => /^(-₱?\
  * One receipt over several categories: "puregold 2000: food 1500, health 500". The parts always add up to the total: one
  * part may go without an amount and takes what's left, and anything the parts don't cover belongs to the place itself.
  */
-function readParts(text: string, guess: Guess, today: string): Reading | null {
+function readParts(text: string, guess: Guess, today: string, categories: Categories): Reading | null {
   const m = /^([^:]+):\s+(.+)$/.exec(text)
   if (!m) return null
   // A comma between digits belongs to a number.
@@ -145,22 +146,24 @@ function readParts(text: string, guess: Guess, today: string): Reading | null {
   if (blanks.length && given === amount) return { kind: "hint", text: `Nothing is left of ${formatPeso(amount)} for ${blanks[0].note}` }
   if (blanks.length) blanks[0].amount = amount - given
 
-  const parts = new Map<ExpenseId, Part>()
-  const put = (category: ExpenseId, value: number, label: string) => {
-    const seen = parts.get(category)
+  const parts = new Map<string, Part>()
+  const put = (key: string, value: number, label: string) => {
+    const seen = parts.get(key)
     const note = [seen?.note, label].filter(Boolean).join(", ")
-    parts.set(category, { category, amount: (seen?.amount ?? 0) + value, ...(note ? { note } : {}) })
+    parts.set(key, { ...filedUnder(key, categories), amount: (seen?.amount ?? 0) + value, ...(note ? { note } : {}) })
   }
-  const home = asExpense(guess(place, amount))
+  // Money that comes in isn't a part of a receipt.
+  const spent = (key: string) => (key === "income" ? "other" : key)
+  const home = spent(guess(place, amount))
   for (const p of pieces) {
-    const named = namedCategory(p.note)
-    put(named ?? asExpense(guess(p.note, p.amount)), p.amount, named ? "" : p.note)
+    const named = namedCategory(p.note, categories)
+    put(named ?? spent(guess(p.note, p.amount)), p.amount, named ? "" : p.note)
   }
   if (!blanks.length && given < amount) put(home, amount - given, "")
   // The entry's own category holds the rest: the place's own when it has a part, else the biggest one.
-  const own = parts.has(home) ? home : [...parts.values()].reduce((a, b) => (b.amount > a.amount ? b : a)).category
-  const others = [...parts.values()].filter((p) => p.category !== own)
-  return { kind: "entry", date: null, draft: { amount, income: false, note: place, category: own, ...(others.length ? { parts: others } : {}) } }
+  const main = parts.has(home) ? home : [...parts].reduce((a, b) => (b[1].amount > a[1].amount ? b : a))[0]
+  const others = [...parts].filter(([key]) => key !== main).map(([, part]) => part)
+  return { kind: "entry", date: null, draft: { amount, income: false, note: place, ...filedUnder(main, categories), ...(others.length ? { parts: others } : {}) } }
 }
 
 /** "balance 12000", "cash on hand 5000", "savings balance 0": what you really have. Null when the line is about something else. */
@@ -182,7 +185,8 @@ function isEarned(note: string, words: string[]) {
 }
 
 /** Reads one typed line. `guess` picks an expense's category: the learned model in the app, the word list by default. */
-export function readLine(text: string, { today, guess = keywordCategory, people = [] }: Context): Reading {
+export function readLine(text: string, { today, guess = keywordCategory, people = [], categories = BUILT_IN }: Context): Reading {
+  const spentOn = (note: string, amount: number) => filedUnder(guess(note, amount), categories)
   // Words are cut at 200 characters: a long run of dots makes the patterns below crawl, and this runs on every key.
   const typed = text
     .trim()
@@ -197,7 +201,7 @@ export function readLine(text: string, { today, guess = keywordCategory, people 
   const real = readBalance(words)
   if (real) return real
 
-  const parts = readParts(line, guess, today)
+  const parts = readParts(line, guess, today, categories)
   if (parts) return parts.kind === "entry" ? entry(parts.draft) : parts
 
   const split = takeSplit(line, people, parseAmount)
@@ -206,7 +210,7 @@ export function readLine(text: string, { today, guess = keywordCategory, people 
     const shares = split.share(bill.amount)
     if (othersShare({ people: shares }) > bill.amount) return { kind: "hint", text: `Their share is more than ${formatPeso(bill.amount)}` }
     const note = noteOf(bill.rest)
-    return entry({ amount: bill.amount, income: false, note, category: asExpense(guess(note, bill.amount)), ...(shares.length ? { people: shares } : {}) })
+    return entry({ amount: bill.amount, income: false, note, ...spentOn(note, bill.amount), ...(shares.length ? { people: shares } : {}) })
   }
 
   const found = takeAmount(words, today)!
@@ -229,11 +233,11 @@ export function readLine(text: string, { today, guess = keywordCategory, people 
   }
   if (lower.some((w) => REFUND_WORDS.has(w))) {
     const about = lower.filter((w) => !REFUND_WORDS.has(w)).join(" ")
-    return entry({ amount, income: true, note, category: about ? asExpense(guess(about, amount)) : "other" })
+    return entry({ amount, income: true, note, ...(about ? spentOn(about, amount) : { category: "other" as const }) })
   }
   // The learned guess can say income too, for a note that was income last time.
-  const category = plus || isEarned(note, lower) ? "income" : guess(note, amount)
-  return entry({ amount, income: category === "income", note, category })
+  const income = plus || isEarned(note, lower) || guess(note, amount) === "income"
+  return entry({ amount, income, note, ...(income ? { category: "income" as const } : spentOn(note, amount)) })
 }
 
 type EntryReading = Extract<Reading, { kind: "entry" }>

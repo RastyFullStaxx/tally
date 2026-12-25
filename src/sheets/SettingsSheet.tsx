@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { exportAll } from "@/app/actions"
 import { checkForUpdate, install, installWay, useUpdates } from "@/app/updates"
 import { Cat } from "@/components/Cat"
-import { DownloadIcon, HistoryIcon, PhoneIcon, QuestionIcon, ReceiptIcon, RefreshIcon, RightIcon, TableIcon, UploadIcon, WalletIcon } from "@/components/icons"
+import { DownloadIcon, HistoryIcon, PhoneIcon, QuestionIcon, ReceiptIcon, RefreshIcon, RightIcon, TableIcon, TagIcon, UploadIcon, WalletIcon } from "@/components/icons"
 import { Button } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { bringBack, summarize, type Restore } from "@/lib/backup"
@@ -112,6 +112,7 @@ export function SettingsSheet({ data }: { data: Data }) {
       <Group title="Budget">
         <Item icon={WalletIcon} label="This month's budget" detail="The amount, limits, and what carries over" onClick={() => openSheet({ kind: "budget", month: monthOf(localDate()) })} />
         <Item icon={ReceiptIcon} label="Bills" onClick={() => openSheet({ kind: "bills" })} />
+        <Item icon={TagIcon} label="Categories" detail="What goes where, and your own" onClick={() => openSheet({ kind: "categories" })} />
       </Group>
 
       <Group title="Look">
@@ -137,7 +138,6 @@ export function SettingsSheet({ data }: { data: Data }) {
 
       <Group title="Help">
         <Item icon={QuestionIcon} label="How to use Tally" onClick={() => openSheet({ kind: "help" })} />
-        <Item icon={QuestionIcon} label="Which category?" onClick={() => openSheet({ kind: "categories" })} />
         {installWay(updates) && (
           <Item
             icon={PhoneIcon}

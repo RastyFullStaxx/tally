@@ -2,11 +2,11 @@
 // put money aside, then habits. Each card is one headline with one figure, one reason and one thing to do in the app; how
 // it was worked out sits behind "Why?". A rule stays quiet unless the notebook holds what it needs. No service is asked
 // and nothing leaves the phone.
-import { between, total } from "../book.ts"
+import { between, spentOn, total } from "../book.ts"
 import { fromTomorrow } from "../budget.ts"
 import { dayOf, daysBetween, longDate, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
 import { capitalize, formatPeso, formatPesoWhole as pesos, roundDown } from "../format.ts"
-import { CADENCES, CATEGORIES, type BudgetRow, type ExpenseId, type TipVote } from "../model.ts"
+import { CADENCES, type BudgetRow, type TipVote } from "../model.ts"
 import { oldLoans } from "../tidy.ts"
 import { againstUsual, median, topItems, type Facts } from "./facts.ts"
 
@@ -16,7 +16,7 @@ export type Action =
   | { type: "goal" }
   | { type: "calendar" }
   | { type: "person"; key: string }
-  | { type: "search"; text: string }
+  | { type: "search"; text: string; category?: string }
   | { type: "write"; text: string } // puts a line in the entry field, ready to save
   | { type: "loans" } // marks old lines as money lent
 
@@ -33,7 +33,12 @@ export type Card = {
 /** The most a card may hold. Longer isn't clearer. Held by tests over many notebooks. */
 export const LIMITS = { headline: 48, reason: 120, label: 24 }
 
-const lower = (c: ExpenseId) => CATEGORIES[c].toLowerCase()
+const nameOf = (f: Facts, category: string) => f.categories.get(category).name
+/** A category inside a sentence: the built-in ones in small letters, yours as you wrote them. */
+const label = (f: Facts, category: string) => {
+  const { own, name } = f.categories.get(category)
+  return own ? short(name) : name.toLowerCase()
+}
 const up = (centavos: number, to: number) => Math.ceil(centavos / (to * 100)) * to * 100
 const down = (centavos: number, to: number) => Math.floor(centavos / (to * 100)) * to * 100
 /** A typed line: "save 1850". */
@@ -45,8 +50,8 @@ const list = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${name
 
 /** Meals and fares are needs, so "have them half as often" isn't advice. */
 const NEEDS = new Set("lunch dinner breakfast rice food ulam baon water almusal tanghalian hapunan".split(" "))
-/** What a person can choose to spend less on. */
-const FLEXIBLE: readonly ExpenseId[] = ["shopping", "leisure", "food"]
+/** What a person can choose to spend less on. Other isn't one thing, so there's nothing to say about it. */
+const isChoice = (f: Facts, category: string) => category !== "other" && !f.categories.get(category).need
 /** Bills that are easy to stop. */
 const SUBSCRIPTION = /\b(netflix|spotify|youtube|icloud|disney|hbo|max|prime|viu|apple|chatgpt|claude|canva|adobe|xbox|playstation|notion|dropbox|google one|gym)\b/i
 
@@ -133,16 +138,19 @@ const doesntFit = (f: Facts, amount: number, group: Card["group"]): Omit<Card, "
 const likelyTotal = (f: Facts) => (f.forecast.trust === "range" ? `${pesos(up(f.forecast.low, 500))} to ${pesos(up(f.forecast.high, 500))}` : `about ${pesos(f.forecast.total)}`)
 
 /** The category to look at first: furthest above its usual, or simply the biggest one a person can change. */
-function mainCause(f: Facts): { category: ExpenseId; headline: string; reason: string } | null {
+function mainCause(f: Facts): { category: string; headline: string; reason: string } | null {
   const above = againstUsual(f)
-    .filter((c) => FLEXIBLE.includes(c.category) && c.spent - c.usual >= 50000)
+    .filter((c) => isChoice(f, c.category) && c.spent - c.usual >= 50000)
     .sort((a, b) => b.spent - b.usual - (a.spent - a.usual))[0]
   if (above)
-    return { category: above.category, headline: `${CATEGORIES[above.category]} is what's pushing it`, reason: `It's ${pesos(above.spent - above.usual)} above your usual by this day of the month.` }
-  const biggest = [...FLEXIBLE].sort((a, b) => f.now.byCategory[b] - f.now.byCategory[a])[0]
-  const spent = f.now.byCategory[biggest]
+    return {
+      category: above.category,
+      headline: `${short(nameOf(f, above.category))} is what's pushing it`,
+      reason: `It's ${pesos(above.spent - above.usual)} above your usual by this day of the month.`,
+    }
+  const [biggest, spent] = [...f.now.byCategory].filter(([c]) => isChoice(f, c)).reduce((a, b) => (b[1] > a[1] ? b : a), ["", 0])
   return spent >= 100000 && dayOf(f.today) >= 7
-    ? { category: biggest, headline: `Start with ${lower(biggest)}`, reason: `At ${pesos(spent)}, it's the biggest part of this month you can still change.` }
+    ? { category: biggest, headline: `Start with ${label(f, biggest)}`, reason: `At ${pesos(spent)}, it's the biggest part of this month you can still change.` }
     : null
 }
 
@@ -156,7 +164,7 @@ const budgetOver: Rule = (f) => {
     group: "now",
     headline: cause?.headline ?? "Basics only until the 1st",
     reason: cause?.reason ?? "The budget is used up. Holding everything else keeps the gap from growing.",
-    action: cause ? { label: `See ${lower(cause.category)}`, do: { type: "search", text: `${lower(cause.category)} this month` } } : null,
+    action: cause ? { label: `See ${label(f, cause.category)}`, do: { type: "search", text: "this month", category: cause.category } } : null,
     why: [
       ["Budget", f.plan.carried ? `${pesos(f.plan.amount)} ${f.plan.carried > 0 ? "+" : "-"} ${pesos(Math.abs(f.plan.carried))} carried` : pesos(f.plan.amount)],
       ["Spent", pesos(f.plan.spent)],
@@ -176,7 +184,7 @@ const budgetHeading: Rule = (f) => {
   const next = fromTomorrow(f.plan)
   const each = roundDown(next ?? Math.max(0, f.plan.left - f.plan.due))
   // The month's cost of that category if it takes the whole cut. A cut past half isn't a plan.
-  const spent = cause ? f.now.byCategory[cause.category] : 0
+  const spent = cause ? spentOn(f.now, cause.category) : 0
   const pace = (spent / dayOf(f.today)) * f.now.days
   const limit = down(pace - over, 100)
   const doable = cause && limit > spent && limit >= pace / 2
@@ -186,9 +194,9 @@ const budgetHeading: Rule = (f) => {
     headline: each > 0 ? `${pesos(each)} ${next === null ? "today" : "a day from tomorrow"} keeps you inside` : "Bills will use up what's left",
     reason: cause ? `${cause.headline}. ${cause.reason}` : "That's for everything but the bills, which are already set aside.",
     action: doable
-      ? { label: `Limit ${lower(cause.category)}`, do: { type: "budget", limits: { [cause.category]: limit } } }
+      ? { label: `Limit ${label(f, cause.category)}`, do: { type: "budget", limits: { [cause.category]: limit } } }
       : cause
-        ? { label: `See ${lower(cause.category)}`, do: { type: "search", text: `${lower(cause.category)} this month` } }
+        ? { label: `See ${label(f, cause.category)}`, do: { type: "search", text: "this month", category: cause.category } }
         : null,
     why: [
       ["Spent so far", pesos(f.forecast.spent)],
@@ -363,7 +371,7 @@ const cushion: Rule = (f) => {
 const aboveUsual: Rule = (f) => {
   if (f.complete.share < 0.5) return null
   const c = againstUsual(f)
-    .filter((x) => FLEXIBLE.includes(x.category) && x.spent - x.usual >= 50000 && x.spent >= x.usual * 1.25)
+    .filter((x) => isChoice(f, x.category) && x.spent - x.usual >= 50000 && x.spent >= x.usual * 1.25)
     .sort((a, b) => b.spent - b.usual - (a.spent - a.usual))[0]
   if (!c) return null
   const mostly = topItems(
@@ -373,9 +381,9 @@ const aboveUsual: Rule = (f) => {
   return {
     id: `above-usual:${c.category}:${f.month}`,
     group: "look",
-    headline: `${CATEGORIES[c.category]} is ${pesos(c.spent - c.usual)} above your usual`,
+    headline: `${short(nameOf(f, c.category))} is ${pesos(c.spent - c.usual)} above your usual`,
     reason: `Mostly ${list(mostly.map((i) => short(i.item)))}, by this day of the month.`,
-    action: { label: `See ${lower(c.category)}`, do: { type: "search", text: `${lower(c.category)} this month` } },
+    action: { label: `See ${label(f, c.category)}`, do: { type: "search", text: "this month", category: c.category } },
     why: [
       [`This month to ${shortDate(f.today)}`, pesos(c.spent)],
       ["Usually by now", c.usual ? pesos(c.usual) : "Nothing"],
@@ -387,7 +395,7 @@ const aboveUsual: Rule = (f) => {
 const bigDay: Rule = (f) => {
   if (f.complete.share < 0.6) return null
   const yesterday = shiftDay(f.today, -1)
-  const everyday = between(f.book.spends, shiftDay(f.today, -29), yesterday).filter((s) => s.category !== "bills")
+  const everyday = between(f.book.spends, shiftDay(f.today, -29), yesterday).filter((s) => s.base !== "bills")
   if (!f.book.first || f.book.first > shiftDay(f.today, -28)) return null
   const then = everyday.filter((s) => s.date === yesterday)
   const spent = total(then)
@@ -409,7 +417,7 @@ const habit: Rule = (f) => {
   const from = shiftDay(f.today, -27)
   if (!f.book.first || f.book.first > from) return null
   const top = topItems(
-    between(f.book.spends, from, f.today).filter((s) => FLEXIBLE.includes(s.category) && !NEEDS.has(s.item) && s.amount > 0),
+    between(f.book.spends, from, f.today).filter((s) => isChoice(f, s.category) && !NEEDS.has(s.item) && s.amount > 0),
     20
   ).find((i) => i.count >= 6 && i.total >= 60000)
   if (!top) return null
@@ -496,13 +504,13 @@ const paidOff: Rule = (f) => {
 const calmer: Rule = (f) => {
   if (f.complete.share < 0.8 || dayOf(f.today) < 10) return null
   const c = againstUsual(f)
-    .filter((x) => FLEXIBLE.includes(x.category) && x.usual - x.spent >= 50000 && x.spent <= x.usual * 0.7)
+    .filter((x) => isChoice(f, x.category) && x.usual - x.spent >= 50000 && x.spent <= x.usual * 0.7)
     .sort((a, b) => b.usual - b.spent - (a.usual - a.spent))[0]
   return c
     ? {
         id: `calmer:${c.category}:${f.month}`,
         group: "good",
-        headline: `${CATEGORIES[c.category]} is ${pesos(c.usual - c.spent)} below your usual`,
+        headline: `${short(nameOf(f, c.category))} is ${pesos(c.usual - c.spent)} below your usual`,
         reason: "By this day of the month, and most days were logged, so it's real.",
         action: null,
         why: [

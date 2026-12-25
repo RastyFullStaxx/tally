@@ -125,6 +125,33 @@
   --cat-other: #8d9bb8;
   --cat-income: #6fd3a8;
   --cat-savings: #d4ec5c;
+
+  --rose: #e0697a;
+  --indigo: #7c8cf0;
+  --brown: #b98a64;
+  --plum: #c574cf;
+  --cyan: #3fb0d6;
+
+  /* A category of your own, or something you're saving for, wears the colour of its picture. Its name is always beside
+     it, so sharing a hue with a built-in category costs nothing. */
+  --cat-pets: var(--cyan);
+  --cat-baby: var(--rose);
+  --cat-school: var(--indigo);
+  --cat-home: var(--brown);
+  --cat-giving: var(--rose);
+  --cat-care: var(--plum);
+  --cat-coffee: var(--brown);
+  --cat-travel: var(--cat-health);
+  --cat-fitness: var(--rose);
+  --cat-phone: var(--indigo);
+  --cat-laptop: var(--cyan);
+  --cat-clothes: var(--cat-transport);
+  --cat-music: var(--cat-bills);
+  --cat-work: var(--brown);
+  --cat-plant: var(--cat-groceries);
+  --cat-cake: var(--cat-shopping);
+  --cat-umbrella: var(--rose);
+  --cat-car: var(--cat-food);
 }
 
 :root.light {
@@ -158,6 +185,12 @@
   --cat-other: #646d80;
   --cat-income: #0b6b49;
   --cat-savings: #536d00;
+
+  --rose: #b8384c;
+  --indigo: #4a56c4;
+  --brown: #8a5d38;
+  --plum: #96409f;
+  --cyan: #0f7597;
 }
 
 @layer base {

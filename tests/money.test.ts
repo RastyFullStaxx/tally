@@ -14,7 +14,7 @@ import { daysIn, fromDayNumber, dayNumber, monthOf } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
 import { advise, LIMITS, shortlist, verdict } from "../src/lib/advice/rules.ts"
 import { factsOf } from "../src/lib/advice/facts.ts"
-import { EXPENSES, isIncome, isSaving, mine, othersShare, readEntry, type Data, type Entry } from "../src/lib/model.ts"
+import { EXPENSES, isExpenseId, isIncome, isSaving, mine, othersShare, readEntry, type Data, type Entry } from "../src/lib/model.ts"
 import { MAX_AMOUNT, readLine, readLines, readMany } from "../src/lib/parse.ts"
 import { peopleOf } from "../src/lib/people.ts"
 
@@ -26,6 +26,9 @@ const amounts = fc.oneof(fc.integer({ min: 1, max: 50 }), fc.integer({ min: 100,
 const notes = fc.oneof(fc.constantFrom("grab home", "rent", "netflix", "salary", "constructor", "__proto__", "", "☕", "=1+1", 'say "hi", ok'), fc.string({ maxLength: 12 }))
 const names = fc.constantFrom("Ana", "ana", "Ben", "", "constructor", "Ñino")
 const category = fc.constantFrom(...EXPENSES)
+/** A category as an entry stores it, now and then one of your own. */
+const PETS = "own:pets"
+const filed = fc.record({ category, own: fc.constantFrom(undefined, undefined, PETS, "own:gone") }).map(({ category, own }) => (own ? { category, own } : { category }))
 
 /** Any entry the app could hold: plain, split, shared, lent, borrowed, paid back, refunded, earned or saved. */
 const entries = fc
@@ -34,17 +37,17 @@ const entries = fc
       day: fc.integer({ min: 0, max: 96 }),
       amount: amounts,
       note: notes,
-      category,
+      filed,
       kind: fc.constantFrom("plain", "plain", "shared", "parts", "both", "lent", "borrowed", "income", "owed", "refund", "save", "unsave"),
       names: fc.array(names, { minLength: 1, maxLength: 3 }),
-      parts: fc.array(category, { minLength: 1, maxLength: 3 }),
+      parts: fc.array(filed, { minLength: 1, maxLength: 3 }),
       share: fc.double({ min: 0, max: 0.99, noNaN: true }),
     }),
     { maxLength: 40 }
   )
   .map((list) =>
     list.map((x, i): Entry => {
-      const e: Entry = { id: `e${i}`, date: fromDayNumber(START + x.day), amount: x.amount, income: false, note: x.note, category: x.category, createdAt: i + 1 }
+      const e: Entry = { id: `e${i}`, date: fromDayNumber(START + x.day), amount: x.amount, income: false, note: x.note, ...x.filed, createdAt: i + 1 }
       const people = (most: number) => {
         const each = Math.floor((most * x.share) / x.names.length)
         return each > 0 ? { people: x.names.map((name) => ({ name, amount: each })) } : {}
@@ -52,13 +55,14 @@ const entries = fc
       if (x.kind === "shared" || x.kind === "both") Object.assign(e, people(x.amount))
       if (x.kind === "parts" || x.kind === "both") {
         const each = Math.floor((mine(e) * x.share) / x.parts.length)
-        if (each > 0) e.parts = x.parts.map((c) => ({ category: c, amount: each }))
+        if (each > 0) e.parts = x.parts.map((where) => ({ ...where, amount: each }))
       }
       if (x.kind === "lent") e.people = [{ name: x.names[0], amount: x.amount }]
       if (x.kind === "borrowed") Object.assign(e, { income: true, category: "income", people: [{ name: x.names[0], amount: x.amount }] })
       if (x.kind === "income" || x.kind === "owed") Object.assign(e, { income: true, category: "income" }, x.kind === "owed" ? people(x.amount) : {})
       if (x.kind === "refund") e.income = true
       if (x.kind === "save" || x.kind === "unsave") Object.assign(e, { category: "savings", income: x.kind === "unsave" })
+      if (!isExpenseId(e.category)) delete e.own
       return e
     })
   )
@@ -76,7 +80,7 @@ test("every month adds up the same three ways: by entry, by category and by day"
       const spent = sum(here.map((e) => (isSaving(e) || isIncome(e) ? 0 : e.income ? -e.amount : mine(e))))
       assert.equal(m.spent, spent)
       assert.equal(total(m.spends), spent)
-      assert.equal(sum(EXPENSES.map((c) => m.byCategory[c])), spent)
+      assert.equal(sum([...m.byCategory.values()]), spent)
       assert.equal(sum(m.daily), spent)
       assert.equal(m.daily.length, daysIn(key))
       assert.equal(m.income, sum(here.filter(isIncome).map(mine)))

@@ -6,7 +6,6 @@ import { AddSquareIcon, ShareIcon } from "@/components/icons"
 import { Button } from "@/components/ui/Button"
 import { count } from "@/lib/format"
 import type { Data } from "@/lib/model"
-import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { closeSheet, writeLine } from "@/store/ui"
 
@@ -62,16 +61,6 @@ export function HelpSheet() {
       <Button full size="large" className="mt-4" onClick={closeSheet}>
         Start writing
       </Button>
-    </Frame>
-  )
-}
-
-/** The whole category guide. */
-export function CategoriesSheet() {
-  return (
-    <Frame title="Which category?">
-      <p className="mb-1 text-center text-small text-muted">Go down the list and stop at the first one that fits. Tally learns from every correction.</p>
-      <CategoryList />
     </Frame>
   )
 }

@@ -77,7 +77,8 @@ Modelled in Blender from `scripts/art`, rendered to WebP by `npm run art`. One c
 - One cat per screen, plus the small face in the header. None beside a routine figure.
 - Moments, not decoration: an empty page, a month closed, a goal, a search with no result, a backup.
 - The cat is never sad or judging. When money is tight it's kind.
-- Category objects stand for categories only. Their name is always beside them.
+- Objects stand for a category or a savings goal, and their name is always beside them. The 18 to choose from for your own
+  are in `scripts/art/keepsakes.py`; each brings its colour (`--cat-*` in `src/index.css`).
 
 ## Targets and reach
 

@@ -16,11 +16,11 @@ export type Sheet =
   | { kind: "bills"; add?: boolean }
   | { kind: "goal" }
   | { kind: "person"; who: string }
-  | { kind: "search"; text?: string }
+  | { kind: "search"; text?: string; category?: string }
   | { kind: "settings" }
   | { kind: "help" }
   | { kind: "install" }
-  | { kind: "categories" }
+  | { kind: "categories"; add?: boolean }
   | { kind: "restore"; file: Restore; from: string }
 
 export type Notice = { text: string; action?: { label: string; run: () => void } }

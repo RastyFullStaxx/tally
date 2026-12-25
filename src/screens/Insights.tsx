@@ -2,7 +2,7 @@ import { useMemo, useState } from "react"
 
 import { AdviceCards } from "@/components/AdviceCards"
 import { Cat } from "@/components/Cat"
-import { CategoryArt } from "@/components/category"
+import { artColor, CategoryArt } from "@/components/category"
 import { Heatmap } from "@/components/Heatmap"
 import { PaceChart } from "@/components/PaceChart"
 import { ScreenHeader } from "@/components/ScreenHeader"
@@ -12,15 +12,15 @@ import { PesoField } from "@/components/ui/Field"
 import { canAfford } from "@/lib/advice/afford"
 import { againstUsual, factsOf, type Facts } from "@/lib/advice/facts"
 import { advise, shortlist, verdict, type Card as Advice } from "@/lib/advice/rules"
-import { monthBook, type Book, type MonthBook } from "@/lib/book"
+import { monthBook, spentOn, type Book, type MonthBook } from "@/lib/book"
 import { budgetPlan } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } from "@/lib/dates"
 import { count, formatPesoWhole as pesos } from "@/lib/format"
 import { withVote } from "@/lib/ledger"
-import { CATEGORIES, EXPENSES, type Data } from "@/lib/model"
+import type { Data } from "@/lib/model"
 import { parseAmount } from "@/lib/parse"
-import { change } from "@/store/notebook"
+import { change, useCategories } from "@/store/notebook"
 import { goTo, openSheet, say, showDay } from "@/store/ui"
 
 export function Insights({ data, today }: { data: Data; today: string }) {
@@ -168,27 +168,28 @@ function Afford({ facts }: { facts: Facts }) {
 
 function Where({ month, facts }: { month: MonthBook; facts: Facts | null }) {
   const usual = useMemo(() => new Map((facts ? againstUsual(facts) : []).map((c) => [c.category, c.usual])), [facts])
-  const rows = EXPENSES.map((category) => ({ category, total: month.byCategory[category] }))
+  const rows = useCategories()
+    .all.map((c) => ({ ...c, total: spentOn(month, c.key) }))
     .filter((r) => r.total !== 0)
     .sort((a, b) => b.total - a.total)
   const most = Math.max(...rows.map((r) => r.total), 1)
   return (
     <Card>
       <CardTitle>Where it went</CardTitle>
-      {rows.map(({ category, total }) => {
+      {rows.map(({ key: category, name, art, total }) => {
         const before = usual.get(category)
         const gap = before === undefined ? 0 : total - before
         return (
-          <RowButton key={category} onClick={() => openSheet({ kind: "search", text: `${category} ${monthName(month.key).toLowerCase()} ${month.key.slice(0, 4)}` })} className="min-h-13">
+          <RowButton key={category} onClick={() => openSheet({ kind: "search", category, text: `${monthName(month.key).toLowerCase()} ${month.key.slice(0, 4)}` })} className="min-h-13">
             <CategoryArt category={category} size={34} />
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-2">
-                <span className="truncate">{CATEGORIES[category]}</span>
+                <span className="truncate">{name}</span>
                 <span className="shrink-0 font-medium money">{pesos(total)}</span>
               </span>
               <span className="mt-1.5 flex items-center gap-2">
                 <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-track">
-                  <span className="block h-full rounded-full" style={{ width: `${Math.max(0, (total / most) * 100)}%`, background: `var(--cat-${category})` }} />
+                  <span className="block h-full rounded-full" style={{ width: `${Math.max(0, (total / most) * 100)}%`, background: artColor(art) }} />
                 </span>
                 <span className="w-28 shrink-0 text-right text-small text-faint money">
                   {before === undefined

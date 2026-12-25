@@ -3,6 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ClipboardE
 import { saveMany, saveReading } from "@/app/actions"
 import { CategoryChip } from "@/components/category"
 import { DownIcon, ReturnIcon } from "@/components/icons"
+import { keyOf } from "@/lib/categories"
 import { predictCategory, trainCategoryModel } from "@/lib/classifier"
 import { cx } from "@/lib/cx"
 import { fullDate, longDate } from "@/lib/dates"
@@ -12,10 +13,12 @@ import { isExpense, isLoan, type Entry } from "@/lib/model"
 import { BIG_AMOUNT, parseAmount, readLine, readLines, readMany, type Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { usualLines } from "@/lib/usuals"
+import { useCategories } from "@/store/notebook"
 import { openSheet, useUi } from "@/store/ui"
 
 /** What the line will become, said before it's saved. */
 function Preview({ reading, date, today }: { reading: Exclude<Reading, { kind: "hint" }>; date: string; today: string }) {
+  const categories = useCategories()
   if (reading.kind === "balance")
     return (
       <p className="truncate text-small text-muted">
@@ -25,15 +28,15 @@ function Preview({ reading, date, today }: { reading: Exclude<Reading, { kind: "
   const { draft } = reading
   const on = reading.date ?? date
   const amount = amountOf(draft)
-  const chip = <CategoryChip category={isLoan(draft) ? "other" : draft.category} label={labelOf(draft)} />
-  const more = previewOf(draft)
+  const chip = <CategoryChip category={isLoan(draft) ? "other" : keyOf(draft)} label={labelOf(draft, categories)} />
+  const more = previewOf(draft, categories)
   return (
     <>
       {isExpense(draft) && !isLoan(draft) ? (
         // A guessed category: tap it to pick the right one. The target reaches past the small chip.
         <button
           type="button"
-          aria-label={`${labelOf(draft)}. Change the category`}
+          aria-label={`${labelOf(draft, categories)}. Change the category`}
           onClick={() => openSheet({ kind: "category", draft, date: on })}
           className="relative -my-1 flex shrink-0 items-center gap-0.5 py-1 text-faint after:absolute after:-inset-2.5"
         >
@@ -60,9 +63,10 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   const input = useRef<HTMLInputElement>(null)
   // Relearned whenever entries change, just after a saved line shows, so every save and correction teaches the next guess.
   const learned = useDeferredValue(entries)
-  const model = useMemo(() => trainCategoryModel(learned), [learned])
+  const categories = useCategories()
+  const model = useMemo(() => trainCategoryModel(learned, categories), [learned, categories])
   const people = useMemo(() => peopleOf(entries), [entries])
-  const context = { today, people, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
+  const context = { today, people, categories, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
 
   const reading = text.trim() ? readLine(text, context) : null
   const many = text.trim() ? readMany(text, context) : null

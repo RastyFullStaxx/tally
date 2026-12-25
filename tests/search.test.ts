@@ -3,7 +3,7 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { bookOf } from "../src/lib/book.ts"
+import { bookOf, spentOn } from "../src/lib/book.ts"
 import { dayInMonth, shiftDay } from "../src/lib/dates.ts"
 import { CATEGORIES, EXPENSES, type CategoryId, type Entry } from "../src/lib/model.ts"
 import { readQuery, search, suggest, type Token } from "../src/lib/search.ts"
@@ -380,7 +380,7 @@ test("the totals agree with the Book, whatever is in the notebook", () => {
     const during: Token = { kind: "date", from: `${key}-01`, to: dayInMonth(key, 31), label: key }
     const all = find("", [during], entries)
     assert.deepEqual([all.spent, all.income, all.saved], [month.spent, month.income, month.saved], key)
-    for (const c of EXPENSES) assert.equal(find("", [during, category(c)], entries).spent, month.byCategory[c], `${key} ${c}`)
+    for (const c of EXPENSES) assert.equal(find("", [during, category(c)], entries).spent, spentOn(month, c), `${key} ${c}`)
     // Each entry comes up once, however many of its parts match.
     assert.equal(new Set(all.hits.map((h) => h.entry.id)).size, all.hits.length)
   }

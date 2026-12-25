@@ -2,6 +2,7 @@
 // dates: one due date is fitted per cadence, and every payment has to sit close to it. Measured with
 // `npm run eval:bills`.
 import { between, bookOf, type Spend } from "./book.ts"
+import { keyOf } from "./categories.ts"
 import { dayInMonth, dayNumber, dayOf, daysBetween, daysIn, fromDayNumber, monthOf, shiftDay, shiftMonth } from "./dates.ts"
 import { capitalize } from "./format.ts"
 import type { Cadence, Data, ExpenseId, PlannedBill } from "./model.ts"
@@ -12,7 +13,8 @@ export type Bill = {
   key: string // the item for a found bill, the folded name for a planned one
   name: string
   amount: number
-  category: ExpenseId
+  category: string // its key
+  base: ExpenseId
   every: Cadence
   last: string | null // the day of the latest payment
   due: string // the first date that isn't paid yet
@@ -201,7 +203,8 @@ function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bi
     key,
     name: plan.name,
     amount: plan.amount,
-    category: plan.category,
+    category: keyOf(plan),
+    base: plan.category,
     every: plan.every,
     last,
     due,
@@ -245,10 +248,10 @@ function paymentsByItem(spends: readonly Spend[], end: string): Map<string, Paym
  */
 function readBill(item: string, all: readonly Payment[], today: string, answered: boolean): { bill: Bill; strength: number } | null {
   const latest = all[all.length - 1]
-  const { category } = latest.spend
-  const everyday = EVERYDAY.has(category)
+  const { category, base } = latest.spend
+  const everyday = EVERYDAY.has(base)
   const biller = isBiller(item)
-  const named = category === "bills" || biller
+  const named = base === "bills" || biller
   if (all.length === 1 && !answered && (!biller || everyday)) return null
 
   const days = all.slice(-8).map((p) => dayNumber(p.date))
@@ -283,6 +286,7 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
     name: capitalize(item),
     amount: middle(prices),
     category,
+    base,
     every,
     last: latest.date,
     due,

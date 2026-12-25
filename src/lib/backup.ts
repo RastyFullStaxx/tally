@@ -1,5 +1,6 @@
 // Getting data out and back in: the JSON backup (and restoring it) and the CSV for spreadsheets.
-import { CATEGORIES, isEmpty, isExpense, isIncome, isLoan, isSaving, spending, type Data, type Entry } from "./model.ts"
+import { isEmpty, isExpense, isIncome, isLoan, isSaving, spending, type Data, type Entry } from "./model.ts"
+import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { pad } from "./dates.ts"
 import { changedAt, restoreEntries } from "./ledger.ts"
 import { merge, readData } from "./merge.ts"
@@ -68,14 +69,14 @@ function csvField(value: string) {
 const pesos = (centavos: number) => `${Math.floor(centavos / 100)}.${pad(centavos % 100)}`
 
 /** The rows of one entry: a split receipt gives one per category, and other people's shares get rows of their own. */
-function rowsOf(e: Entry): [type: string, category: string, note: string, amount: number][] {
+function rowsOf(e: Entry, categories: Categories): [type: string, category: string, note: string, amount: number][] {
   const rows: [string, string, string, number][] = []
   if (isSaving(e)) rows.push([e.income ? "From savings" : "To savings", "Savings", e.note, e.amount])
   else {
     if (isIncome(e)) {
       const own = e.amount - (e.people ?? []).reduce((n, p) => n + p.amount, 0)
       if (own) rows.push(["Income", "Income", e.note, own])
-    } else for (const s of spending(e)) rows.push([s.amount < 0 ? "Refund" : "Expense", CATEGORIES[s.category], s.note ?? e.note, Math.abs(s.amount)])
+    } else for (const s of spending(e)) rows.push([s.amount < 0 ? "Refund" : "Expense", categories.get(keyOf(s)).name, s.note ?? e.note, Math.abs(s.amount)])
     for (const p of e.people ?? []) rows.push([`${isExpense(e) ? "To" : "From"} ${p.name || "others"}`, isLoan(e) ? "Lent and borrowed" : "Shared", e.note, p.amount])
   }
   return rows
@@ -85,9 +86,9 @@ function rowsOf(e: Entry): [type: string, category: string, note: string, amount
  * Every entry as a spreadsheet, oldest first. Amounts are plain numbers ("1250.50") so they add up: all the Expense rows
  * together are what Tally says you spent, before refunds. Starts with a byte-order mark so Excel reads ₱ and ñ as UTF-8.
  */
-export function toCsv(entries: Entry[]) {
+export function toCsv(entries: Entry[], categories: Categories = BUILT_IN) {
   const rows = [...entries]
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
-    .flatMap((e) => rowsOf(e).map(([type, category, note, amount]) => [e.date, type, category, note, pesos(amount), pesos(e.amount), e.id].map(csvField).join(",")))
+    .flatMap((e) => rowsOf(e, categories).map(([type, category, note, amount]) => [e.date, type, category, note, pesos(amount), pesos(e.amount), e.id].map(csvField).join(",")))
   return "\uFEFF" + ["Date,Type,Category,Note,Amount,Full amount,Entry", ...rows].join("\r\n") + "\r\n"
 }

@@ -25,8 +25,14 @@ export const EXPENSES: readonly ExpenseId[] = ["food", "bills", "groceries", "tr
 
 export const isExpenseId = (x: unknown): x is ExpenseId => typeof x === "string" && x !== "income" && x !== "savings" && Object.hasOwn(CATEGORIES, x)
 
+/**
+ * What you changed about a category: a name for a built-in one ("Leisure" is "Gala"), whether you use it, whether it's a
+ * need. Or one of your own, whose id starts with "own:". Each of those is `like` a built-in one (see categories.ts).
+ */
+export type CategorySetting = { id: string; name: string; like?: ExpenseId; art?: string; need?: boolean; hidden?: boolean; at: number }
+
 /** A piece of one expense that belongs to another category: the ₱500 of medicine on a ₱2,000 grocery receipt. */
-export type Part = { category: ExpenseId; amount: number; note?: string }
+export type Part = { category: ExpenseId; own?: string; amount: number; note?: string }
 
 /** Someone else's share of the money that moved. An empty name is "the others" on a bill split without names. */
 export type Share = { name: string; amount: number }
@@ -48,6 +54,7 @@ export type Entry = {
   income: boolean
   note: string
   category: CategoryId
+  own?: string // the category of your own it's in. `category` then says what that one is like
   createdAt: number
   updatedAt?: number // last saved edit: the category learner counts it as fresh, and a merge keeps the newest
   parts?: Part[]
@@ -69,10 +76,10 @@ export type Cadence = keyof typeof CADENCES
  * A bill you added yourself: what, how much, how often, and one date it falls on. An installment also has how many payments
  * there are, counted from that date; without it the bill goes on.
  */
-export type PlannedBill = { id: string; name: string; amount: number; category: ExpenseId; every: Cadence; from: string; times?: number; at: number }
+export type PlannedBill = { id: string; name: string; amount: number; category: ExpenseId; own?: string; every: Cadence; from: string; times?: number; at: number }
 
-/** A month's budget, and optional limits for some categories inside it. It holds until a later month sets another. */
-export type BudgetRow = { amount: number; limits?: Partial<Record<ExpenseId, number>>; at: number }
+/** A month's budget, and optional limits for some categories (by key) inside it. It holds until a later month sets another. */
+export type BudgetRow = { amount: number; limits?: Record<string, number>; at: number }
 
 /** What happens to a month's leftover: `auto` for every month, and an answer for single months. */
 export type Carry = { auto: boolean; months?: Record<string, "carry" | "fresh"> }
@@ -86,6 +93,7 @@ export type Data = {
   budgets?: Record<string, BudgetRow> // by the month it starts (YYYY-MM)
   carry?: Carry
   goal?: Goal
+  categories?: CategorySetting[]
   votes?: TipVote[]
   bills?: Record<string, BillDecision>
   planned?: PlannedBill[]
@@ -119,18 +127,21 @@ export const mine = (e: Pick<Entry, "amount" | "people">) => e.amount - othersSh
 export const isLoan = (e: Pick<Entry, "amount" | "people">) => !!e.people?.length && mine(e) === 0
 
 /** Your spending on this entry, one piece per category. Refunds are negative; loans and savings give nothing. */
-export function spending(e: Entry): { category: ExpenseId; amount: number; note?: string }[] {
+export function spending(e: Pick<Entry, "amount" | "income" | "category" | "own" | "parts" | "people">): Part[] {
   if (!isExpenseId(e.category)) return []
-  const own = mine(e)
-  if (e.income) return own ? [{ category: e.category, amount: -own }] : []
+  const yours = mine(e)
+  const piece = (amount: number): Part => (e.own ? { category: e.category as ExpenseId, own: e.own, amount } : { category: e.category as ExpenseId, amount })
+  if (e.income) return yours ? [piece(-yours)] : []
   const parts = e.parts ?? []
-  const rest = own - parts.reduce((n, p) => n + p.amount, 0)
-  return rest > 0 ? [{ category: e.category, amount: rest }, ...parts] : [...parts]
+  const rest = yours - parts.reduce((n, p) => n + p.amount, 0)
+  return rest > 0 ? [piece(rest), ...parts] : [...parts]
 }
 
 export const isAmountLike = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0
 /** A date a notebook can have. A damaged one from year 1 or 9999 would break every sum that walks the calendar. */
 export const isDay = (x: unknown): x is string => typeof x === "string" && x > "1970" && x < "2200" && isRealDay(x)
+/** An id of one of your own categories. */
+export const isOwnId = (x: unknown): x is string => typeof x === "string" && /^own:./.test(x)
 const isTime = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x)
 export const isMonth = (x: unknown): x is string => typeof x === "string" && isDay(`${x}-01`)
 
@@ -146,6 +157,7 @@ export function readEntry(x: unknown): Entry | null {
   const entry: Entry = { id: e.id, date: e.date, amount: e.amount, income: e.income, note: e.note, category: e.category as CategoryId, createdAt: e.createdAt }
   if (isTime(e.updatedAt)) entry.updatedAt = e.updatedAt
   if (isSaving(entry)) return entry
+  if (isOwnId(e.own) && isExpenseId(entry.category)) entry.own = e.own
   if (Array.isArray(e.people)) {
     const people = e.people.filter((p): p is Share => !!p && typeof p.name === "string" && isAmountLike(p.amount)).map(({ name, amount }) => ({ name, amount }))
     if (people.length && people.length === e.people.length && othersShare({ people }) <= entry.amount) entry.people = people
@@ -153,7 +165,7 @@ export function readEntry(x: unknown): Entry | null {
   if (Array.isArray(e.parts) && isExpense(entry)) {
     const parts = e.parts
       .filter((p): p is Part => !!p && isExpenseId(p.category) && isAmountLike(p.amount))
-      .map(({ category, amount, note }) => ({ category, amount, ...(typeof note === "string" && note ? { note } : {}) }))
+      .map(({ category, own, amount, note }) => ({ category, ...(isOwnId(own) ? { own } : {}), amount, ...(typeof note === "string" && note ? { note } : {}) }))
     if (parts.length && parts.length === e.parts.length && parts.reduce((n, p) => n + p.amount, 0) < mine(entry)) entry.parts = parts
   }
   return entry

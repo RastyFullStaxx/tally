@@ -6,7 +6,8 @@ import { BudgetSheet } from "@/sheets/BudgetSheet"
 import { CalendarSheet, CategorySheet } from "@/sheets/PickSheets"
 import { EntrySheet } from "@/sheets/EntrySheet"
 import { GoalSheet, PersonSheet } from "@/sheets/MoneySheets"
-import { CategoriesSheet, HelpSheet, InstallSheet } from "@/sheets/HelpSheets"
+import { CategoriesSheet } from "@/sheets/CategoriesSheet"
+import { HelpSheet, InstallSheet } from "@/sheets/HelpSheets"
 import { SearchSheet } from "@/sheets/SearchSheet"
 import { RestoreSheet, SettingsSheet } from "@/sheets/SettingsSheet"
 import type { Data } from "@/lib/model"
@@ -29,7 +30,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "person":
       return <PersonSheet data={data} personKey={sheet.who} />
     case "search":
-      return <SearchSheet data={data} today={today} start={sheet.text} />
+      return <SearchSheet data={data} today={today} start={sheet.text} category={sheet.category} />
     case "settings":
       return <SettingsSheet data={data} />
     case "help":
@@ -37,7 +38,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "install":
       return <InstallSheet data={data} />
     case "categories":
-      return <CategoriesSheet />
+      return <CategoriesSheet data={data} add={sheet.add} />
     case "restore":
       return <RestoreSheet restore={sheet.file} from={sheet.from} />
   }

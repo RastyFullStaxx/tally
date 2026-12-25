@@ -63,7 +63,7 @@ test("over budget: names the cause, or offers a budget that fits when this one n
   assert.match(verdict(factsOf(book(steady, { budget: 1000000 }), "2026-12-20")).headline, /₱2,000 over budget/)
   assert.match(near.headline, /Shopping is what's pushing it/)
   assert.match(near.reason, /₱6,000 above your usual/)
-  assert.deepEqual(near.action?.do, { type: "search", text: "shopping this month" })
+  assert.deepEqual(near.action?.do, { type: "search", text: "this month", category: "shopping" })
   const tiny = kind(book(steady, { budget: 200000 }), "2026-12-20", "budget-over")!
   assert.equal(tiny.action?.do.type, "budget")
   assert.match(tiny.headline, /₱2,000 doesn't fit your months/)

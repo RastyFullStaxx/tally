@@ -1,7 +1,7 @@
 // Changing the notebook. Every change is a pure function from one `Data` to the next, stamped with the time, so two
 // copies of the notebook (another tab, a backup, one day another phone) can always be merged without losing anything.
 import type { Draft } from "./parse.ts"
-import { type BillDecision, type Carry, type Check, type Data, type Entry, type Goal, type PlannedBill, type TipVote } from "./model.ts"
+import { type BillDecision, type Carry, type CategorySetting, type Check, type Data, type Entry, type Goal, type PlannedBill, type TipVote } from "./model.ts"
 
 /** The time of a change, always later than the change it replaces: a phone with a slow clock still gets the last word. */
 export const stamp = (now: number, before = 0) => Math.max(now, before + 1)
@@ -74,6 +74,56 @@ export const withoutPlanned = (data: Data, id: string, now: number): Data => ({
   planned: (data.planned ?? []).filter((b) => b.id !== id),
   deleted: { ...data.deleted, [id]: stamp(now, known(data, data.planned, id)) },
 })
+
+/** Adds a category of your own, or changes how one is set up. */
+export const withCategory = (data: Data, category: CategorySetting): Data => ({ ...data, categories: placed(data, data.categories, category) })
+
+/** Files entries under a category, whole ones: a split receipt keeps its parts. */
+export function fileUnder(data: Data, ids: readonly string[], { category, own }: Pick<Entry, "category" | "own">, now: number): Data {
+  if (!ids.length) return data
+  const move = new Set(ids)
+  const filed = (e: Entry): Entry => {
+    const { own: _, ...rest } = e
+    return { ...rest, category, ...(own ? { own } : {}), updatedAt: stamp(now, changedAt(e)) }
+  }
+  return { ...data, entries: data.entries.map((e) => (move.has(e.id) ? filed(e) : e)) }
+}
+
+/**
+ * Puts entries whose own category is gone back in the built-in one it was like. Another phone can file one there before it
+ * hears that the category was removed. It counts as an edit, so every copy ends up agreeing.
+ */
+export function settle(data: Data, now: number): Data {
+  const known = new Set((data.categories ?? []).map((c) => c.id))
+  const lost = (x: { own?: string }) => x.own !== undefined && !known.has(x.own)
+  if (!data.entries.some((e) => lost(e) || e.parts?.some(lost))) return data
+  const home = <T extends { own?: string }>(x: T): T => {
+    if (!lost(x)) return x
+    const { own: _, ...rest } = x
+    return rest as T
+  }
+  return {
+    ...data,
+    entries: data.entries.map((e) => (lost(e) || e.parts?.some(lost) ? { ...home(e), ...(e.parts ? { parts: e.parts.map(home) } : {}), updatedAt: stamp(now, changedAt(e)) } : e)),
+  }
+}
+
+/** Removes one of your own. What was in it goes back to the built-in category it was like, and its limits go with it. */
+export function withoutCategory(data: Data, id: string, now: number): Data {
+  const budgets = Object.entries(data.budgets ?? {}).map(([month, row]) => {
+    if (!row.limits?.[id]) return [month, row] as const
+    const { [id]: _, ...limits } = row.limits
+    return [month, { ...row, limits, at: stamp(now, row.at) }] as const
+  })
+  const without = {
+    ...data,
+    ...(data.budgets ? { budgets: Object.fromEntries(budgets) } : {}),
+    ...(data.planned ? { planned: data.planned.map(({ own, ...p }) => (own === id ? { ...p, at: stamp(now, p.at) } : { ...p, ...(own ? { own } : {}) })) } : {}),
+    categories: (data.categories ?? []).filter((c) => c.id !== id),
+    deleted: { ...data.deleted, [id]: stamp(now, known(data, data.categories, id)) },
+  }
+  return settle(without, now)
+}
 
 export const withCheck = (data: Data, check: Check): Data => ({ ...data, checks: placed(data, data.checks, check) })
 export const withoutCheck = (data: Data, id: string, now: number): Data => ({

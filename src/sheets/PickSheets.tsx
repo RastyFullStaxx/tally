@@ -7,25 +7,29 @@ import { IconButton } from "@/components/ui/Button"
 import { bookOf, monthBook } from "@/lib/book"
 import { monthName, monthOf, shiftMonth } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { CATEGORIES, isExpenseId, type Data } from "@/lib/model"
+import { filedUnder, keyOf } from "@/lib/categories"
+import { isExpenseId, type Data } from "@/lib/model"
 import type { Draft } from "@/lib/parse"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
+import { useCategories } from "@/store/notebook"
 import { closeSheet, showDay, useUi, writeLine } from "@/store/ui"
 
 /** Opened from the guess on the entry line: tapping a category saves the line with it, and Tally learns it. */
 export function CategorySheet({ draft, date }: { draft: Draft; date: string }) {
+  const categories = useCategories()
   return (
     <Frame title={draft.note ? `What is “${draft.note}”?` : "Which category?"}>
       <p className="mb-2 text-center text-small text-muted">
-        Tally guessed {CATEGORIES[draft.category]}. Tap the right one to save {formatPeso(draft.amount)}.
+        Tally guessed {categories.get(keyOf(draft)).name}. Tap the right one to save {formatPeso(draft.amount)}.
       </p>
       <CategoryList
-        value={isExpenseId(draft.category) ? draft.category : undefined}
-        onPick={(category) => {
+        value={isExpenseId(draft.category) ? keyOf(draft) : undefined}
+        onPick={(key) => {
+          const { own: _, ...rest } = draft
           writeLine("")
           closeSheet()
-          saveReading({ kind: "entry", date, draft: { ...draft, category, parts: undefined } }, date)
+          saveReading({ kind: "entry", date, draft: { ...rest, ...filedUnder(key, categories), parts: undefined } }, date)
         }}
       />
     </Frame>

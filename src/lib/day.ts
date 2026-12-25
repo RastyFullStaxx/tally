@@ -15,7 +15,7 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
   if (date !== today) {
     // A past day against your usual one: the middle of the 28 days before it, bills apart.
     const before = new Map<string, number>()
-    for (const s of between(book.spends, shiftDay(date, -28), shiftDay(date, -1))) if (s.category !== "bills") before.set(s.date, (before.get(s.date) ?? 0) + s.amount)
+    for (const s of between(book.spends, shiftDay(date, -28), shiftDay(date, -1))) if (s.base !== "bills") before.set(s.date, (before.get(s.date) ?? 0) + s.amount)
     const days = [...before.values()].sort((a, b) => a - b)
     const usual = days.length >= 7 ? days[days.length >> 1] : 0
     const detail = !spent
@@ -34,7 +34,7 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
   if (!plan) return { main: `spent in ${month}`, amount: pesos(book.months.get(monthOf(today))?.spent ?? 0), detail: "Set a budget to see what's safe each day", tone: "plain" }
   const rest = `${pesos(Math.abs(plan.left))} ${plan.left < 0 ? "over" : "left"} in ${month}`
   if (plan.left < 0) return { main: `over ${month}'s budget`, amount: pesos(-plan.left), detail: `${count(plan.daysLeft, "day")} to go. Basics only keeps it from growing`, tone: "over" }
-  const left = plan.perDay - total(between(book.spends, date, date).filter((s) => s.category !== "bills"))
+  const left = plan.perDay - total(between(book.spends, date, date).filter((s) => s.base !== "bills"))
   const due = plan.due ? `, ${pesos(plan.due)} of it for bills` : ""
   if (left >= 0) return { main: "left for today", amount: pesos(roundDown(left)), detail: `${rest}${due}`, tone: "good" }
   // The big figure always means what's left. Over the day's share isn't over the budget, so it says what tomorrow looks like.

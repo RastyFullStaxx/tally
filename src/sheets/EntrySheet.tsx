@@ -6,11 +6,13 @@ import { Button, IconButton } from "@/components/ui/Button"
 import { Segments } from "@/components/ui/Choice"
 import { BigPeso, Field, PesoField } from "@/components/ui/Field"
 import { formatPeso } from "@/lib/format"
-import { CATEGORIES, EXPENSES, isDay, isExpenseId, isRefund, isSaving, type Data, type Entry, type ExpenseId } from "@/lib/model"
+import { filedUnder, keyOf } from "@/lib/categories"
+import { isDay, isExpenseId, isRefund, isSaving, type Data, type Entry } from "@/lib/model"
 import { parseAmount } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { CategoryList, CategorySelect } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
+import { useCategories } from "@/store/notebook"
 import { closeSheet } from "@/store/ui"
 
 type Kind = "expense" | "income" | "savings"
@@ -20,7 +22,7 @@ const KINDS = [
   { value: "savings", label: "Savings" },
 ] as const
 
-type PartRow = { key: number; category: ExpenseId; text: string }
+type PartRow = { key: number; category: string; text: string; note?: string }
 type ShareRow = { key: number; name: string; text: string }
 let keys = 0
 const pesosText = (centavos: number) => String(centavos / 100)
@@ -28,14 +30,16 @@ const pesosText = (centavos: number) => String(centavos / 100)
 /** Everything about one entry. The category holds what the parts and the shares leave, so it always adds up. */
 export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; today: string }) {
   const form = useId()
+  const categories = useCategories()
+  const nameOf = (key: string) => categories.get(key).name
   const names = useMemo(() => peopleOf(data.entries).map((p) => p.name).filter(Boolean), [data.entries]) // prettier-ignore
   const [text, setText] = useState(pesosText(entry.amount))
   const [note, setNote] = useState(entry.note)
   const [kind, setKind] = useState<Kind>(isSaving(entry) ? "savings" : entry.category === "income" ? "income" : "expense")
   const [back, setBack] = useState(isRefund(entry) || (isSaving(entry) && entry.income)) // a refund, or taken out of savings
-  const [category, setCategory] = useState<ExpenseId>(isExpenseId(entry.category) ? entry.category : "other")
+  const [category, setCategory] = useState(isExpenseId(entry.category) ? keyOf(entry) : "other")
   const [date, setDate] = useState(entry.date)
-  const [parts, setParts] = useState<PartRow[]>(() => (entry.parts ?? []).map((p) => ({ key: keys++, category: p.category, text: pesosText(p.amount) })))
+  const [parts, setParts] = useState<PartRow[]>(() => (entry.parts ?? []).map((p) => ({ key: keys++, category: keyOf(p), text: pesosText(p.amount), note: p.note })))
   const [people, setPeople] = useState<ShareRow[]>(() => (entry.people ?? []).map((p) => ({ key: keys++, name: p.name, text: pesosText(p.amount) })))
 
   const amount = parseAmount(text)
@@ -54,7 +58,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
         : rest < 0
           ? `The parts are ${formatPeso(-rest)} more than ${formatPeso(amount)}`
           : splits.length && rest === 0
-            ? `Leave something for ${CATEGORIES[category]}`
+            ? `Leave something for ${nameOf(category)}`
             : null
 
   function save(event: FormEvent) {
@@ -67,14 +71,14 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
       note: note.trim(),
       date,
       income: kind === "income" || back,
-      category: kind === "expense" ? category : kind,
-      ...(splits.length ? { parts: splits.map((p) => ({ category: p.category, amount: parseAmount(p.text)! })) } : {}),
+      ...(kind === "expense" ? filedUnder(category, categories) : { category: kind }),
+      ...(splits.length ? { parts: splits.map((p) => ({ ...filedUnder(p.category, categories), amount: parseAmount(p.text)!, ...(p.note ? { note: p.note } : {}) })) } : {}),
       ...(shares.length ? { people: shares.map((p) => ({ name: p.name.trim(), amount: parseAmount(p.text)! })) } : {}),
     })
     closeSheet()
   }
 
-  const free = EXPENSES.filter((c) => c !== category && !parts.some((p) => p.category === c))
+  const free = categories.shown.map((c) => c.key).filter((c) => c !== category && !parts.some((p) => p.category === c))
   const evenly = () => amount && setPeople(people.map((p) => ({ ...p, text: pesosText(Math.floor(amount / (people.length + 1))) })))
 
   return (
@@ -112,7 +116,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
             {splits.length > 0 && (
               <div className="mt-3 space-y-2">
                 <p className="flex justify-between text-row money">
-                  <span className="text-muted">{CATEGORIES[category]} keeps</span>
+                  <span className="text-muted">{nameOf(category)} keeps</span>
                   <span className="font-medium">{formatPeso(Math.max(0, rest))}</span>
                 </p>
                 {splits.map((p) => (
@@ -121,15 +125,15 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
                       label="Category of this part"
                       value={p.category}
                       options={[p.category, ...free]}
-                      onChange={(c) => setParts(parts.map((x) => (x.key === p.key ? { ...x, category: c } : x)))}
+                      onChange={(c) => setParts(parts.map((x) => (x.key === p.key ? { ...x, category: c, note: undefined } : x)))}
                     />
                     <PesoField
-                      label={`Amount for ${CATEGORIES[p.category]}`}
+                      label={`Amount for ${nameOf(p.category)}`}
                       value={p.text}
                       onChange={(e) => setParts(parts.map((x) => (x.key === p.key ? { ...x, text: e.target.value } : x)))}
                       className="w-32 min-w-0"
                     />
-                    <IconButton label={`Remove the ${CATEGORIES[p.category]} part`} onClick={() => setParts(parts.filter((x) => x.key !== p.key))} className="-mx-1.5">
+                    <IconButton label={`Remove the ${nameOf(p.category)} part`} onClick={() => setParts(parts.filter((x) => x.key !== p.key))} className="-mx-1.5">
                       <CloseIcon />
                     </IconButton>
                   </div>

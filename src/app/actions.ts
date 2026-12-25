@@ -88,8 +88,8 @@ function removeMany(entries: Entry[]) {
 }
 
 /** The same thing again, today. */
-export function repeatEntry({ amount, income, note, category, parts, people }: Entry) {
-  const entry = make({ amount, income, note, category, ...(parts ? { parts } : {}), ...(people ? { people } : {}) }, localDate())
+export function repeatEntry({ amount, income, note, category, own, parts, people }: Entry) {
+  const entry = make({ amount, income, note, category, ...(own ? { own } : {}), ...(parts ? { parts } : {}), ...(people ? { people } : {}) }, localDate())
   change((d) => addEntries(d, [entry]))
   say(`Logged ${note || "it"} again today, ${formatPeso(amount)}.`, { label: "Undo", run: () => removeMany([entry]) })
 }
@@ -102,7 +102,7 @@ export function act(action: Action) {
     case "write":
       return writeLine(action.text)
     case "search":
-      return openSheet({ kind: "search", text: action.text })
+      return openSheet({ kind: "search", text: action.text, category: action.category })
     case "person":
       return openSheet({ kind: "person", who: action.key })
     case "loans": {
