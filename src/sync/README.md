@@ -14,6 +14,7 @@ Steps 1 to 4 are done in Supabase's dashboard and need no code.
 1. **Make a project** at supabase.com, in the Southeast Asia (Singapore) region. The free plan is enough. Save the
    database password in a password manager: the app never needs it.
 2. **Make the table.** Open the SQL Editor, paste all of `supabase/migrations/0001_vaults.sql`, and run it once.
+   `npm run check:vault` tries its rules on this computer first, as another account and signed out.
 3. **Send codes, not links.** In the [email templates](https://supabase.com/dashboard/project/_/auth/templates), put
    `{{ .Token }}` in both "Magic link or OTP" and "Confirm sign up", and take the link out. Set the code to expire after
    600 seconds, under Authentication, Sign In / Providers, Email. Leave anonymous sign-ins off.

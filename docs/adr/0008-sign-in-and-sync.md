@@ -88,7 +88,8 @@ unnoticed. A copy that was deleted isn't made again by the next phone that syncs
 
 Checked: the engine, encryption and requests in `tests/sync.test.ts` under Node and in desktop Chromium, against a
 stand-in server; the merge on thousands of random notebooks in `tests/merge.test.ts`; the SQL on a plain PostgreSQL 16
-with stand-ins for Supabase's roles, including two saves at the same moment.
+with stand-ins for Supabase's roles, by `npm run check:vault`: 30 checks, among them reading, changing and taking over another
+account's copy, and three saves at the same moment.
 
 **Not checked: nothing here has run against a real Supabase project, and nothing has run on an iPhone.** In particular:
 

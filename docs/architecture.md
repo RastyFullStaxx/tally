@@ -61,6 +61,7 @@ src/
 | `npm run e2e` | The main flows in a browser, with real storage |
 | `npm run eval:classifier`, `eval:forecast`, `eval:bills` | How good the guesses are, on made-up people |
 | `npm run bench` | Search at 40,000 entries |
+| `npm run check:vault` | The account's database rules on a throwaway Postgres, tried as another account. Run it after any change in `supabase/` |
 
 `node scripts/sample-notebook.ts > sample.json` makes twelve weeks of a made-up life to try things on. Real notebooks never go in this
 repository.

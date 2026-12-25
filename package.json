@@ -18,6 +18,7 @@
     "bench": "node scripts/bench-search.ts",
     "sizes": "node scripts/sizes.mjs",
     "e2e": "node scripts/e2e.mjs",
+    "check:vault": "node scripts/vault-rules.mjs",
     "icons": "node scripts/icons.mjs",
     "art": "node scripts/art/build.mjs"
   },
