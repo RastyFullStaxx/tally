@@ -23,7 +23,7 @@ export type Bill = {
   source: "planned" | "found"
   sure: boolean
   fixed: boolean // the same price every time, unlike electricity
-  change: { from: number; to: number } | null // a new price, once it's been paid twice
+  change: { from: number; to: number } | null // a new price, from its first payment
   times: number | null // how many payments there are, for one that ends
   left: number | null // how many of those are still to come, `due` included. 0 once it's over
 }
@@ -132,12 +132,20 @@ function guess(days: readonly number[]): Fit {
   return { every, due: dateAt(every, fromDayNumber(last), 1), miss: 0 }
 }
 
-/** A price change: the last two payments agree on a price that a steady one before them didn't have. */
+const same = (a: number, b: number) => Math.abs(a - b) <= a * 0.01
+
+/**
+ * A price change: at least two payments of one price, then one or two of another. Electricity never keeps a price, so it
+ * never has a new one. Twice the price is two months at once, and half of it is half.
+ */
 function changeIn(amounts: readonly number[]): Bill["change"] {
-  const before = amounts.slice(-5, -2)
-  const [a, to] = amounts.slice(-2)
-  if (!before.length || Math.abs(to - a) > a * 0.01 || spread(before) > 0.075) return null
+  const to = amounts[amounts.length - 1]
+  let start = amounts.length - 1
+  while (start > 0 && same(to, amounts[start - 1])) start--
+  const before = amounts.slice(Math.max(0, start - 3), start)
+  if (amounts.length - start > 2 || before.length < 2 || !before.every((x) => same(before[0], x))) return null
   const from = middle(before)
+  if (same(from * 2, to) || same(from, to * 2)) return null
   return Math.abs(to - from) > from * 0.02 && Math.abs(to - from) >= 1000 ? { from, to } : null
 }
 
@@ -270,8 +278,11 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
   const prices = amounts.slice(-3)
   const [a, b] = prices.slice(-2)
   const fixed = all.length > 1 && (spread(prices) <= 0.075 || (prices.length === 3 && Math.abs(b - a) <= a * 0.01))
-  if (!answered && !fixed && spread(prices) > (every === "week" || every === "fortnight" ? 0.25 : 0.4)) return null
+  // Two equal payments before the last one make a price, whatever was paid this time.
+  const priced = prices.length === 3 && same(prices[0], prices[1])
+  if (!answered && !fixed && !priced && spread(prices) > (every === "week" || every === "fortnight" ? 0.25 : 0.4)) return null
 
+  const change = changeIn(amounts)
   const count = recent(every).length
   const long = isLong(every)
   // Without a bill's name, two buys a year apart are chance, and a price that moves needs one payment more.
@@ -284,7 +295,8 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
   const bill: Bill = {
     key: item,
     name: capitalize(item),
-    amount: middle(prices),
+    // After a new price the last payment says more than the ones before it.
+    amount: change ? change.to : middle(prices),
     category,
     base,
     every,
@@ -295,7 +307,7 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
     source: "found",
     sure,
     fixed,
-    change: changeIn(amounts),
+    change,
     times: null,
     left: null,
   }
@@ -313,8 +325,12 @@ function answerFor(data: Data, item: string, payments: readonly Payment[]) {
   return name === undefined ? null : answers[name]
 }
 
-/** Every item that looks like a bill and isn't one you added or turned down, strongest first. */
+const looked = new WeakMap<Data, { today: string; bills: Bill[] }>()
+
+/** Every item that looks like a bill and isn't one you added or turned down, strongest first. Remembered for the day. */
 function look(data: Data, plans: readonly Bill[], today: string): Bill[] {
+  const known = looked.get(data)
+  if (known?.today === today) return known.bills
   const paysPlan = plans.map(paymentOf)
   const found: { bill: Bill; strength: number }[] = []
   for (const [item, payments] of paymentsByItem(bookOf(data.entries).spends, monthEnd(today))) {
@@ -322,7 +338,9 @@ function look(data: Data, plans: readonly Bill[], today: string): Bill[] {
     const read = answer === "not" ? null : readBill(item, payments, today, answer === "bill")
     if (read && !paysPlan.some((pays) => pays(payments[payments.length - 1].spend))) found.push(read)
   }
-  return found.sort((a, b) => b.strength - a.strength || b.bill.amount - a.bill.amount).map((f) => f.bill)
+  const bills = found.sort((a, b) => b.strength - a.strength || b.bill.amount - a.bill.amount).map((f) => f.bill)
+  looked.set(data, { today, bills })
+  return bills
 }
 
 const plansOf = (data: Data, today: string) => (data.planned ?? []).map((p) => planned(p, bookOf(data.entries).spends, today))
@@ -340,10 +358,18 @@ export const maybeBills = (data: Data, today: string): Bill[] =>
     .filter((b) => !b.sure)
     .slice(0, 3)
 
-/** Every payment still to come this month, today included. A date that has passed unpaid is due today, once. */
-export function dueThisMonth(bills: readonly Bill[], today: string): { bill: Bill; date: string; amount: number }[] {
-  const end = monthEnd(today)
-  const list: { bill: Bill; date: string; amount: number }[] = []
+/**
+ * Bills Tally has only seen once or twice, filed under Bills and expected about now. They're counted in what a month will
+ * come to, because leaving out the rent is worse than guessing it. Five days after its date one is dropped: whoever forgot
+ * to log it paid it.
+ */
+export const likelyBills = (data: Data, today: string): Bill[] => look(data, plansOf(data, today), today).filter((b) => !b.sure && b.base === "bills" && b.due >= shiftDay(today, -5))
+
+export type Due = { bill: Bill; date: string; amount: number }
+
+/** Every payment from today to `end`. A date that has passed unpaid is due today, once. */
+export function dueBetween(bills: readonly Bill[], today: string, end: string): Due[] {
+  const list: Due[] = []
   for (const bill of bills) {
     let left = bill.left ?? Infinity
     const owe = (date: string) => left-- > 0 && list.push({ bill, date, amount: bill.amount })
@@ -352,5 +378,8 @@ export function dueThisMonth(bills: readonly Bill[], today: string): { bill: Bil
   }
   return list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount))
 }
+
+/** The same for the rest of this month. */
+export const dueThisMonth = (bills: readonly Bill[], today: string): Due[] => dueBetween(bills, today, monthEnd(today))
 
 export const dueTotal = (bills: readonly Bill[], today: string): number => dueThisMonth(bills, today).reduce((n, d) => n + d.amount, 0)

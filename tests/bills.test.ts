@@ -184,10 +184,13 @@ test("late the day after it's due, gone half a period later", () => {
   assert.deepEqual(at("2026-12-10"), [], "it stopped")
 })
 
-test("a price change shows once it's been paid twice, and not for electricity", () => {
+test("a new price shows from its first payment, and never for electricity", () => {
   const paid = (pesos: number[], note = "spotify") => book(pesos.map((p, i) => entry(`2026-${String(13 - pesos.length + i).padStart(2, "0")}-08`, p, note)))
   assert.deepEqual(one(paid([149, 149, 149, 169, 169]), TODAY).change, { from: 14900, to: 16900 })
-  assert.equal(one(paid([149, 149, 149, 169]), TODAY).change, null, "once could be a slip")
+  assert.deepEqual(one(paid([149, 149, 149, 169]), TODAY).change, { from: 14900, to: 16900 })
+  assert.equal(one(paid([149, 149, 149, 169]), TODAY).amount, 16900, "the next one is set aside at the new price")
+  assert.equal(one(paid([149, 149, 169, 169, 169]), TODAY).change, null, "by the third payment it's simply the price")
+  assert.equal(one(paid([1129, 1202, 1202], "meralco"), TODAY).change, null, "one payment before it isn't a price")
   assert.equal(one(paid([149, 149, 154, 154]), TODAY).change, null, "under ten pesos")
   assert.equal(one(paid([8000, 8000, 8100, 8100], "rent"), TODAY).change, null, "under 2%")
   assert.equal(one(paid([2300, 2900, 2500, 2100, 2100], "meralco"), TODAY).change, null)
