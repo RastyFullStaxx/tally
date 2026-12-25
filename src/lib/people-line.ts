@@ -32,7 +32,8 @@ const loan = (amount: number, income: boolean, names: string[], note: string): M
   income,
   note,
   category: income ? "income" : "other",
-  people: names.map((name, i) => ({ name, amount: Math.floor(amount / names.length) + (i < amount % names.length ? 1 : 0) })),
+  // A centavo can't be split: whoever it doesn't reach isn't part of it.
+  people: names.map((name, i) => ({ name, amount: Math.floor(amount / names.length) + (i < amount % names.length ? 1 : 0) })).filter((p) => p.amount > 0),
 })
 
 /**

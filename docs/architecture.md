@@ -56,6 +56,7 @@ src/
 | Command | Checks |
 | --- | --- |
 | `npm test` | Everything in `lib/` and `sync/`, the design floors |
+| `FUZZ=1 npm test` | The same, with new and many more random notebooks and lines in `tests/money.test.ts` |
 | `npm run build && npm run sizes` | Types, and what a first visit downloads |
 | `npm run e2e` | The main flows in a browser, with real storage |
 | `npm run eval:classifier`, `eval:forecast`, `eval:bills` | How good the guesses are, on made-up people |

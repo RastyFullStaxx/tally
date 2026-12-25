@@ -301,6 +301,7 @@ test("who owes whom, however it's said", () => {
   }
   assert.deepEqual(says("ana and ben borrowed 500"), ["out", "Ana 250", "Ben 250"])
   assert.deepEqual(says("lent 100.01 to ana, ben and carlo"), ["out", "Ana 33.34", "Ben 33.34", "Carlo 33.33"])
+  assert.deepEqual(says("ana and ben borrowed 0.01"), ["out", "Ana 0.01"], "nobody owes nothing")
   assert.deepEqual(says("may borrowed 500"), ["out", "May 500"], "May is also a name")
 
   const owed: People = [{ name: "Ana", balance: -50000 }]
