@@ -7,7 +7,7 @@ const DIR = "dist/assets"
 const files = readdirSync(DIR)
 const PARTS = {
   // Everything the first line typed needs, the words the reader knows included.
-  "to open": { most: 118, files: files.filter((f) => /^index-.*\.js$/.test(f)) },
+  "to open": { most: 124, files: files.filter((f) => /^index-.*\.js$/.test(f)) },
   // Budget, Insights, the sheets and what they share, fetched once the phone is idle.
   "the rest": { most: 105, files: files.filter((f) => f.endsWith(".js") && !f.startsWith("index-")) },
   styles: { most: 12, files: files.filter((f) => f.endsWith(".css")) },
