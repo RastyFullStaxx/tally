@@ -3,6 +3,7 @@
 // it was worked out sits behind "Why?". A rule stays quiet unless the notebook holds what it needs. No service is asked
 // and nothing leaves the phone.
 import { between, total } from "../book.ts"
+import { fromTomorrow } from "../budget.ts"
 import { dayOf, daysBetween, longDate, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
 import { capitalize, formatPeso, formatPesoWhole as pesos, roundDown } from "../format.ts"
 import { CATEGORIES, type BudgetRow, type ExpenseId, type TipVote } from "../model.ts"
@@ -172,7 +173,8 @@ const budgetHeading: Rule = (f) => {
   const fits = betterBudget(f)
   if (fits) return doesntFit(f, fits, "now")
   const cause = mainCause(f)
-  const each = roundDown(Math.max(0, f.plan.perDay))
+  const next = fromTomorrow(f.plan)
+  const each = roundDown(next ?? Math.max(0, f.plan.left - f.plan.due))
   // The month's cost of that category if it takes the whole cut. A cut past half isn't a plan.
   const spent = cause ? f.now.byCategory[cause.category] : 0
   const pace = (spent / dayOf(f.today)) * f.now.days
@@ -181,7 +183,7 @@ const budgetHeading: Rule = (f) => {
   return {
     id: `budget-heading:${f.month}`,
     group: "now",
-    headline: each > 0 ? `${pesos(each)} a day keeps you inside` : "Bills will use up what's left",
+    headline: each > 0 ? `${pesos(each)} ${next === null ? "today" : "a day from tomorrow"} keeps you inside` : "Bills will use up what's left",
     reason: cause ? `${cause.headline}. ${cause.reason}` : "That's for everything but the bills, which are already set aside.",
     action: doable
       ? { label: `Limit ${lower(cause.category)}`, do: { type: "budget", limits: { [cause.category]: limit } } }
@@ -265,19 +267,20 @@ const thirteenth: Rule = (f) => {
   const salary = f.pay?.salary
   const day = f.today.slice(5)
   if (!salary || salary.months < 2 || day < "11-15" || f.book.incomes.some((m) => m.date >= `${f.today.slice(0, 4)}-11-01` && /13th|thirteenth/i.test(m.note))) return null
-  // Take-home pay is a little under the basic pay the law counts, so this is a floor.
-  const amount = down(salary.thisYear / 12, 50)
+  // A notebook that began later in the year hasn't seen the earlier pay, so it goes by a usual month instead.
+  const whole = !!f.book.first && f.book.first <= `${f.today.slice(0, 4)}-01-31`
+  const amount = whole ? down(salary.thisYear / 12, 50) : down(salary.month, 500)
   if (amount < 50000) return null
   const late = day > THIRTEENTH
   return {
     id: `thirteenth:${f.today.slice(0, 4)}`,
     group: "look",
     headline: late ? "Has your 13th month pay arrived?" : "Decide on your 13th month pay now",
-    reason: late ? `Employers had until 24 December. Yours would be at least about ${pesos(amount)}.` : `At least about ${pesos(amount)} by 24 December. People who decide early keep more of it.`,
-    action: late ? { label: "Log it", do: { type: "write", text: `+${Math.round(amount / 100)} 13th month` } } : { label: f.data.goal ? "See your goal" : "Set a savings goal", do: { type: "goal" } },
+    reason: `${late ? "Employers had until 24 December. Yours would be" : "Due by 24 December:"} about ${pesos(amount)}${whole ? "" : " if you've worked there since January"}.`,
+    action: late ? { label: "Log it", do: { type: "write", text: `+${Math.round(amount / 100)} 13th month` } } : { label: f.data.goal ? "Edit your goal" : "Set a savings goal", do: { type: "goal" } },
     why: [
-      ["Salary logged this year", `${pesos(salary.thisYear)} over ${salary.months} months`],
-      ["The rule", "A twelfth of the basic salary earned in the year"],
+      whole ? ["Salary logged this year", pesos(salary.thisYear)] : ["A usual month's salary here", pesos(salary.month)],
+      ["The rule", "A twelfth of the basic salary earned in the year, so a part year gets a part"],
       ["Who gets it", "Employees in private companies who worked at least a month"],
     ],
   }
@@ -557,10 +560,12 @@ export function verdict(f: Facts): { headline: string; detail: string; tone: "ov
   if (f.plan.left < 0)
     return { headline: `${pesos(-f.plan.left)} over budget`, detail: `${pesos(f.plan.spent)} spent of ${pesos(f.plan.available)}, with ${days(f.plan.daysLeft)} to go.`, tone: "over" }
   if (f.forecast.trust === "none") return { headline: `${pesos(f.plan.left)} left for ${days(f.plan.daysLeft)}`, detail: "A forecast shows up once there's enough to go on.", tone: "plain" }
-  const under = f.plan.available - f.forecast.total
+  const { trust, low, high, total } = f.forecast
+  const under = Math.round((f.plan.available - total) / 10000) * 10000
   return {
-    headline: `Likely to finish ${pesos(Math.abs(under))} ${under >= 0 ? "under" : "over"}`,
-    detail: `Likely total ${likelyTotal(f)}, of ${pesos(f.plan.available)}.`,
-    tone: under >= 0 ? "good" : "over",
+    headline: under ? `Heading for ${pesos(Math.abs(under))} ${under > 0 ? "under" : "over"}` : "Heading for right on budget",
+    detail: `${trust === "range" ? `Anywhere from ${pesos(up(low, 500))} to ${pesos(up(high, 500))}` : `About ${pesos(total)} in all`}. The budget is ${pesos(f.plan.available)}.`,
+    // Coral is for what's really over: here, when even the low end is.
+    tone: (trust === "range" ? low : total) > f.plan.available ? "over" : under >= 0 ? "good" : "plain",
   }
 }

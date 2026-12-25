@@ -89,6 +89,9 @@ export type BudgetPlan = {
   limits: LimitRow[]
 }
 
+/** What each day after today can take, bills set aside. Null on the last day of the month. */
+export const fromTomorrow = (plan: BudgetPlan) => (plan.daysLeft > 1 ? Math.max(0, (plan.left - plan.due) / (plan.daysLeft - 1)) : null)
+
 /** Everything the Budget screen and the advisor need about one month's budget. Null without a budget. */
 export function budgetPlan(data: Data, month: string, today: string, due = 0): BudgetPlan | null {
   const row = budgetFor(data, month)

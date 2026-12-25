@@ -24,7 +24,7 @@ export type Pay = {
   gap: number | null // usual days between payments, from 3 payments on
   usual: number | null // the middle-sized payment of the last half year, from 3 payments on
   expected: number // still to come this month from sources that come back
-  salary: { item: string; thisYear: number; months: number } | null // a source called salary, for 13th month pay
+  salary: { item: string; thisYear: number; months: number; month: number } | null // a source called salary, for 13th month pay
 }
 
 export type Window = { days: number; income: number; spent: number; saved: number }
@@ -95,7 +95,10 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
     if (lately.length >= 2 && each.length >= 2) expected += Math.max(0, median(each) - total(month.incomes.filter((i) => i.item === item)))
   }
   const year = between(incomes, `${today.slice(0, 4)}-01-01`, today).filter((m) => /\b(salary|sweldo|payroll|sahod)\b/i.test(m.note) && !/13th/i.test(m.note))
-  const salary = year.length ? { item: year.at(-1)!.item, thisYear: total(year), months: new Set(year.map((m) => monthOf(m.date))).size } : null
+  // By month, finished ones first: this month's pay may still be coming.
+  const byMonth = [...new Set(year.map((m) => monthOf(m.date)))].map((key) => ({ key, sum: total(year.filter((m) => monthOf(m.date) === key)) }))
+  const done = byMonth.filter((m) => m.key < monthOf(today))
+  const salary = year.length ? { item: year.at(-1)!.item, thisYear: total(year), months: byMonth.length, month: Math.round(median((done.length ? done : byMonth).map((m) => m.sum))) } : null
   return {
     last,
     sinceDays: daysBetween(last.date, today),

@@ -45,9 +45,9 @@ export function amountOf(e: Line): { text: string; tone: "ink" | "mint" | "lime"
 
 /** What a line that means more than it looks will do, before it's saved. Null for a plain one: its chip says enough. */
 export function previewOf(d: Draft): string | null {
-  const people = (d.people ?? []).map((p) => `${p.name || "The others"} ${formatPeso(p.amount)}`).join(", ")
-  if (isLoan(d)) return d.income ? `From ${people}. It doesn't count as income` : `To ${people}. It doesn't count as spending`
-  if (people) return isExpense(d) ? `Your share ${formatPeso(mine(d))}. To get back: ${people}` : `${formatPeso(mine(d))} is income, ${people} was owed to you`
+  const people = d.people?.length ? names(d) : ""
+  if (isLoan(d)) return d.income ? `From ${people}, not income` : `To ${people}, not spending`
+  if (people) return isExpense(d) ? `Your share of ${formatPeso(d.amount)}, with ${people}` : `The rest of ${formatPeso(d.amount)} was owed to you by ${people}`
   if (d.parts?.length)
     return spending(d as Entry)
       .map((s) => `${CATEGORIES[s.category]} ${formatPeso(s.amount)}`)

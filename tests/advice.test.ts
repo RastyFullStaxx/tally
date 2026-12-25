@@ -72,7 +72,7 @@ test("over budget: names the cause, or offers a budget that fits when this one n
 test("a forecast over budget offers a limit, and says nothing while the log is too thin", () => {
   const data = book([...daily("2026-10-01", "2026-12-15", 500), ...daily("2026-12-01", "2026-12-15", 100, "movie", { category: "leisure" })], { budget: 1550000 })
   const card = kind(data, "2026-12-15", "budget-heading")!
-  assert.match(card.headline, /₱\d+ a day keeps you inside/)
+  assert.match(card.headline, /₱\d+ a day from tomorrow keeps you inside/)
   assert.match(card.reason, /leisure|Leisure/)
   // Three days into a month nobody gets told to live on a hundred pesos.
   const early = kind(book(daily("2026-10-01", "2026-12-03", 500), { budget: 500000 }), "2026-12-03", "budget-heading")!
@@ -105,7 +105,9 @@ test("13th month pay: only for a salary, only in season, and quiet once it's log
   assert.match(kind(data, "2026-12-10", "thirteenth")!.headline, /Decide/)
   const late = kind(data, "2026-12-26", "thirteenth")!
   assert.match(late.headline, /arrived/)
-  assert.match(late.reason, /₱8,000/, "a twelfth of the 96,000 logged")
+  assert.match(late.reason, /₱24,000 if you've worked there since January/, "a usual month, not a twelfth of the four that were logged")
+  const all = Array.from({ length: 11 }, (_, i) => pay(`2026-${String(i + 1).padStart(2, "0")}-15`, i < 6 ? 12000 : 24000))
+  assert.match(kind(book([...daily("2026-01-02", "2026-12-26", 200), ...all]), "2026-12-26", "thirteenth")!.reason, /₱16,000\.$/, "192,000 over the whole year")
   assert.equal(kind(data, "2026-10-30", "thirteenth"), undefined)
   assert.equal(kind(book([...data.entries, pay("2026-12-20", 8000, "13th month")]), "2026-12-26", "thirteenth"), undefined)
   assert.equal(kind(book([...daily("2026-08-01", "2026-12-26", 200), pay("2026-11-15", 9000, "freelance")]), "2026-12-26", "thirteenth"), undefined)
@@ -211,4 +213,12 @@ test("every card, on every day of every life, is short, whole and true to its li
     }
   }
   assert.ok(seen > 1000 && kinds.size >= 11, `${seen} cards of ${kinds.size} kinds: ${[...kinds]}`)
+})
+
+test("a forecast is said as one, and turns red only when even its low end is over", () => {
+  const said = (budget: number) => verdict(factsOf(book(daily("2026-10-01", "2026-12-15", 300), { budget: budget * 100 }), "2026-12-15"))
+  assert.match(said(12000).headline, /^Heading for ₱[\d,]+ under$/)
+  assert.match(said(12000).detail, /^Anywhere from ₱[\d,]+ to ₱[\d,]+\. The budget is ₱12,000\.$/)
+  assert.equal(said(12000).tone, "good")
+  assert.equal(said(5000).tone, "over")
 })

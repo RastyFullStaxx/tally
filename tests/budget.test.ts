@@ -6,6 +6,7 @@ import test from "node:test"
 import { bookOf, monthBook } from "../src/lib/book.ts"
 import { budgetFor, budgetPlan, carryInto, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow, unlogged } from "../src/lib/cash.ts"
+import { dayLine } from "../src/lib/day.ts"
 import { peopleOf, payback } from "../src/lib/people.ts"
 import type { Data, Entry } from "../src/lib/model.ts"
 
@@ -161,4 +162,12 @@ test("cash in hand starts from the balance you typed, and says what the log miss
   assert.deepEqual(cashNow(later, "2026-12-04"), { amount: 1770000, known: true, since: "2026-12-03" }, "a late entry for an earlier day was already in the balance")
   assert.equal(unlogged(later, { ...check, id: "c2", at: 5000, date: "2026-12-04", amount: 1750000 }, "2026-12-04"), 20000)
   assert.equal(savingsNow(data, "2026-12-03").amount, 100000)
+})
+
+test("the figure on Today always means what's left for today", () => {
+  const spent = (pesos: number) => dayLine(book([entry("2026-12-01", 100), entry("2026-12-12", pesos)], { budget: 1010000 }), "2026-12-12", "2026-12-12")
+  assert.deepEqual([spent(200).main, spent(200).amount], ["left for today", "₱300"])
+  const past = spent(1450)
+  assert.deepEqual([past.main, past.amount, past.tone], ["left for today", "₱0", "plain"])
+  assert.equal(past.detail, "₱950 past it. ₱450 a day from tomorrow still works")
 })
