@@ -7,7 +7,7 @@ import { dayInMonth, dayNumber, dayOf, daysBetween, daysIn, fromDayNumber, month
 import { capitalize } from "./format.ts"
 import { goalNamed, savingsOf } from "./goals.ts"
 import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "./model.ts"
-import { nameWords } from "./items.ts"
+import { itemKeys, nameWords } from "./items.ts"
 import { isMonthName } from "./when.ts"
 import { MARKETS, alsoCalled, fold, wordsOf } from "./words.ts"
 
@@ -179,29 +179,35 @@ const ENOUGH = 0.4
 /** With other words in the note, the amount has to be this close: "renta kay aling nena" is the rent, "van rent" isn't. */
 const CLOSE = 0.2
 
-type Payable = Pick<Bill, "source" | "key" | "amount" | "item" | "since"> & Partial<Pick<Bill, "due" | "last">>
+/** How a note names a bill: nothing else is in it, and it's in the bill's own words. */
+type Match = { whole: boolean; named: boolean }
+type Payable = Pick<Bill, "source" | "key" | "amount" | "base" | "item" | "since"> & Partial<Pick<Bill, "due" | "last">>
 /** How far from its date a payment may be, as a part of the time between two. */
 const nearDays = (every: Cadence) => Math.floor(TIMING[every].days / 3)
 /** How long a planned bill waits for a payment that never came. A yearly one isn't due again every month until next year. */
 const LATE_DAYS = 31
 
-/** Tells whether a spend is a payment of this bill, by all that was paid: a bill you split is paid by the whole of it. */
-export function paymentOf(bill: Payable): (spend: Pick<Spend, "item" | "note" | "amount" | "date" | "at"> & { moved?: number }) => boolean {
-  const { key, since, due = "", last } = bill
+/**
+ * Tells whether a spend is a payment of this bill, by all that was paid: a bill you split is paid by the whole of it. Money
+ * put aside has no category, so only the bill's own name says so.
+ */
+export function paymentOf(bill: Payable): (spend: Pick<Spend, "item" | "note" | "amount" | "date" | "at"> & Partial<Pick<Spend, "base">> & { moved?: number }) => boolean {
+  const { key, base, since, due = "", last } = bill
   if (bill.source === "found") return (s) => s.item === key
   // How much of the bill a note has to be for: none of it when the note has nothing to do with it. A notebook repeats its
   // notes, so each different one is compared once.
-  const known = new Map<string, "no" | "enough" | "close">()
+  const known = new Map<string, Match | null>()
   const wanted = about(key)
-  const compare = (note: string, item: string) => {
+  const compare = (note: string, item: string): Match | null => {
     const text = nameKey(note)
-    // "netflix" pays "Netflix Premium" too, but "water" doesn't pay the "Water bill".
-    if (key && (begins(text, key) || begins(item, key) || (BILLERS.has(text) && begins(key, text)))) return "enough"
+    // "netflix" pays "Netflix Premium" too.
+    if (key && (begins(text, key) || begins(item, key) || (BILLERS.has(text) && begins(key, text)))) return { whole: true, named: true }
     const said = about(text)
-    if (!wanted.size || ![...wanted].every((w) => said.has(w))) return "no"
-    return said.size === wanted.size ? "enough" : "close"
+    if (!wanted.size || ![...wanted].every((w) => said.has(w))) return null
+    const words = new Set(text.split(" "))
+    return { whole: said.size === wanted.size, named: key.split(" ").every((w) => words.has(w)) }
   }
-  return ({ item, note, amount, moved = amount, date, at }) => {
+  return ({ item, note, amount, moved = amount, date, at, base: filed }) => {
     const same = !!bill.item && item === bill.item
     // Something kept for one day is paid once: from that day on, or early if it was already written down. The same thing
     // bought last week, or again next week, isn't it.
@@ -210,8 +216,9 @@ export function paymentOf(bill: Payable): (spend: Pick<Spend, "item" | "note" | 
     if (moved < bill.amount * ENOUGH) return false
     if (!known.has(note)) known.set(note, compare(note, item))
     const is = known.get(note)
-    // What you added can be the whole bill or only your share.
-    return is === "enough" || (is === "close" && [amount, moved].some((n) => Math.abs(n - bill.amount) <= bill.amount * CLOSE))
+    // By another name it's only the bill in the bill's own category: "water" as a drink doesn't pay the "Water bill", nor
+    // "electric fan" the "Electric bill". What you added can be the whole bill or only your share.
+    return !!is && (is.named || filed === base) && (is.whole || [amount, moved].some((n) => Math.abs(n - bill.amount) <= bill.amount * CLOSE))
   }
 }
 
@@ -228,7 +235,7 @@ function planned(plan: PlannedBill, book: Pick<Book, "payments" | "savings">, to
   const { days } = TIMING[plan.every]
   const key = nameKey(plan.name)
   const own = { ...(plan.item ? { item: plan.item } : {}), ...(plan.times === 1 ? { since: plan.at } : {}) }
-  const pays = paymentOf({ source: "planned", key, amount: plan.amount, due: plan.from, ...own })
+  const pays = paymentOf({ source: "planned", key, amount: plan.amount, base: plan.category, due: plan.from, ...own })
   const at = (k: number) => dateAt(plan.every, plan.from, k)
   let now = Math.floor(daysBetween(plan.from, today) / days)
   while (at(now + 1) <= today) now++
@@ -416,11 +423,12 @@ export function keptFor(data: Data, draft: Pick<Entry, "note" | "amount" | "cate
 }
 
 /** The bill you already have that something typed for a day ahead would count a second time. */
-export const alreadyDue = (data: Data, { note, amount }: Pick<Entry, "note" | "amount">, date: string, today: string): Bill | undefined =>
-  billsOf(data, today).find(
-    // Two things kept for two days are two things, however alike.
-    (b) => b.left !== 0 && Math.abs(daysBetween(b.due, date)) <= (b.since === undefined ? nearDays(b.every) : 0) && paymentOf(b)({ item: nameWords(note).join(" "), note, amount, date, at: Infinity })
-  )
+export function alreadyDue(data: Data, { note, amount, category }: Pick<Entry, "note" | "amount" | "category">, date: string, today: string): Bill | undefined {
+  // The item it would get as an entry, which is what a found bill goes by: "meralco bill" is Meralco.
+  const spend = { item: itemKeys([...data.entries, { note, category }]).at(-1)!, note, amount, date, at: Infinity, base: category as ExpenseId }
+  // Two things kept for two days are two things, however alike.
+  return billsOf(data, today).find((b) => b.left !== 0 && Math.abs(daysBetween(b.due, date)) <= (b.since === undefined ? nearDays(b.every) : 0) && paymentOf(b)(spend))
+}
 
 /**
  * A planned bill that an entry of exactly its amount may have paid under a name Tally doesn't connect with it. Worth

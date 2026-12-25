@@ -110,6 +110,17 @@ await flow("two prices on one line are saved as two entries, and Undo takes both
   assert.equal((await stored(page)).entries.length, 0)
 })
 
+await flow("several entries are saved from a line that would be refused as one", null, async (page) => {
+  await type(page, "suweldo 18500, paid rent dec 15 6500")
+  assert.deepEqual(
+    (await stored(page)).entries.map((e) => [e.note, e.amount, e.income]),
+    [
+      ["suweldo", 1850000, true],
+      ["paid rent dec 15", 650000, false],
+    ]
+  )
+})
+
 await flow("typing a line saves it, and it's there after a restart", null, async (page) => {
   await type(page, "jollibee 245")
   await page.getByRole("listitem").getByText("jollibee").waitFor()

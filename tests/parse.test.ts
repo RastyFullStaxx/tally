@@ -344,6 +344,25 @@ test("a pasted list keeps its days and leaves out its totals", () => {
   assert.equal(skipped, 1)
 })
 
+test("a pasted line with several prices is several entries", () => {
+  const { readings, skipped } = readLines("lunch 150, coffee 90, total 240\njeep 13 tricycle 20\nload 50\nshopee 599, voucher 50\nDec 23\nlunch 120, sukli 30\ncoffee 90, grab 180 dec 22", { today })
+  assert.deepEqual(
+    readings.map((r) => [r.date, r.draft.note, r.draft.amount / 100]),
+    [
+      [null, "lunch", 150],
+      [null, "coffee", 90],
+      [null, "jeep", 13],
+      [null, "tricycle", 20],
+      [null, "load", 50],
+      [null, "shopee voucher 50", 599],
+      ["2026-12-23", "lunch sukli 30", 120],
+      ["2026-12-22", "coffee", 90],
+      ["2026-12-22", "grab", 180],
+    ]
+  )
+  assert.equal(skipped, 0)
+})
+
 test("two prices on one line are two entries, and one thing with a number isn't", () => {
   const several = (text: string) => readMany(text, { today })?.map((r) => [r.draft.note, r.draft.amount / 100, r.date])
   assert.deepEqual(several("lunch 150, coffee 90"), [

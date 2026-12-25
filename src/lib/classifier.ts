@@ -27,9 +27,9 @@ const EXPLAINED = 0.1
 /** Under ₱100, water is a bottle; above it, a bill. */
 const BOTTLE = 100_00
 
-const LEADS = new Set("to for from with w sa kay ni kina para pang papunta at in on via ng of".split(" "))
+const LEADS = new Set("to for from with w sa kay ni kina para pang papunta at in on via ng of galing".split(" "))
 // Words that say nothing about the category, forms of address among them: "aling" and "kuya" come before any name.
-const EMPTY = new Set("the a an my ko ang mga si na and pa lang po muna i aling mang ate kuya tita tito manang manong".split(" "))
+const EMPTY = new Set("the a an my ko ang mga si na and pa lang po muna i tulong bangko aling mang ate kuya tita tito manang manong".split(" "))
 const REFUND = new Set("refund refunded cashback".split(" "))
 
 /** What your entries say about one word: how many had it, and how they split between categories, recent ones counting more. */

@@ -55,6 +55,8 @@ const PHRASES: { pattern: RegExp; sure?: true; read: (m: RegExpExecArray, today:
   { pattern: /^(\d{1,2}) (?:days?|araw) ago$/, sure: true, read: (m, t) => shiftDay(t, -Number(m[1])) },
   { pattern: new RegExp(`^(?:last|nakaraang|noong|nung) ${DAY}$`), sure: true, read: (m, t) => shiftDay(t, -((weekday(t) - dayOfWeek(m[1]) + 6) % 7) - 1) },
   { pattern: /^(?:noong|nung) linggo$/, sure: true, read: (_, t) => shiftDay(t, -(weekday(t) || 7)) },
+  // "The other day". On its own, "makalawa" is still to come.
+  { pattern: /^(?:(?:noong|nung) makalawa|kamakalawa)$/, sure: true, read: (_, t) => shiftDay(t, -2) },
   { pattern: /^(?:tomorrow|tmrw|tmr|bukas)$/, sure: true, read: (_, t) => shiftDay(t, 1) },
   { pattern: /^(?:day after tomorrow|makalawa)$/, sure: true, read: (_, t) => shiftDay(t, 2) },
   { pattern: /^in (\d{1,2}) days?$/, sure: true, read: (m, t) => shiftDay(t, Number(m[1])) },
@@ -91,16 +93,35 @@ export const readDate = (phrase: string, today: string, ahead = false): string |
 const PURPOSE = /(?:^|\s)(?:for|para|pang)(?: sa)?$/i
 /** How every phrase above begins, so a long line isn't tried at each of its words. */
 const BEGINS =
-  /^(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|today|ngayon|yesterday|kahapon|kagabi|last|nakaraang|n(?:oo|u)ng|tomorrow|tmr|bukas|day|makalawa|in$|next|this|itong|on$|sa$|due$|by$)/i
-/** An eighth of an inch is a size, not a day: "tubo 3/8 120". */
-const INCHES = /^\d\/8$/
+  /^(?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|today|ngayon|yesterday|kahapon|kagabi|kamakalawa|last|nakaraang|n(?:oo|u)ng|tomorrow|tmr|bukas|day|makalawa|in$|next|this|itong|on$|sa$|due$|by$)/i
+/** How many months ago one was, by its number: 0 for this month, 11 for the next. */
+const monthsAgo = (month: number, today: string) => (Number(today.slice(5, 7)) - month + 12) % 12
+/** Part of an inch is a size, not a day: "tubo 3/8 120". A sixteenth is one only by something that comes in it: "bolt 5/16", but "rent 5/16". */
+const isSize = (phrase: string, rest: string) =>
+  /^\d\/8$/.test(phrase) || (/^\d\/16$/.test(phrase) && /\b(?:bit|bolt|nut|screw|turnilyo|drill|pipe|tubo|hose|wrench|socket|plywood|bakal)s?\b/i.test(rest))
+/** Paid in turns: beside one of these, "4/6" is the fourth payment of six. */
+const TURNS = /\b(?:hulog|hulugan|installments?|loan|ggives|home credit|spaylater|billease|gloan|sloan)\b/i
+const isTurn = (phrase: string, rest: string, today: string) => {
+  const m = /^(\d{1,2})\/(\d{1,2})$/.exec(phrase)
+  if (!m || Number(m[1]) > Number(m[2])) return false
+  // With this month's number or the last one's, it's more likely the day. A "payment" may be for any bill, so there next
+  // month's is one too.
+  const ago = monthsAgo(Number(m[1]), today)
+  return ago > 1 && (TURNS.test(rest) || (ago < 11 && /\bpayment\b/i.test(rest)))
+}
+/** Between two days: "nov 20 to dec 20" is what a bill covers, not when it was paid. */
+const UP_TO = /^(?:to|until|till|hanggang|-|–)$/i
 
 /**
  * Takes a date phrase out of a line: at the start or the end, right beside the amount ("dentist dec 18 1500"), or anywhere
  * when it can't be anything else ("lunch kahapon with ana 150"). "Black friday shoes" keeps its Friday, and a date only
- * counts when an amount is still left, so "oct 3" alone is ₱3. With `ends` only the start and the end are looked at.
+ * counts when an amount is still left, so "oct 3" alone is ₱3. With `ends` only the start and the end are looked at. `said`
+ * is the phrase it took.
  */
-export function takeDate(words: string[], today: string, isAmount: (word: string) => boolean, ends = false): { words: string[]; date: string | null } {
+export function takeDate(words: string[], today: string, isAmount: (word: string) => boolean, ends = false): { words: string[]; date: string | null; said: string } {
+  const isDay = (from: number, to: number) => from >= 0 && !!find(words.slice(from, to).join(" "), today, true)
+  /** Whether the day from `at` up to `end` is one end of a period. */
+  const inPeriod = (at: number, end: number) => [1, 2, 3].some((k) => (UP_TO.test(words[at - 1] ?? "") && isDay(at - 1 - k, at - 1)) || (UP_TO.test(words[end] ?? "") && isDay(end + 1, end + 1 + k)))
   for (const n of [5, 4, 3, 2, 1]) {
     const last = words.length - n
     if (last < 1) continue
@@ -109,11 +130,12 @@ export function takeDate(words: string[], today: string, isAmount: (word: string
       if (PURPOSE.test(words.slice(Math.max(0, at - 2), at).join(" "))) continue
       const rest = words.toSpliced(at, n)
       const phrase = words.slice(at, at + n).join(" ")
+      if (isTurn(phrase, rest.join(" "), today)) continue
       const found = rest.some(isAmount) ? find(phrase, today, true) : null
       if (!found) continue
-      const beside = at === 0 || at === last || ((isAmount(words[at - 1]) || isAmount(words[at + n])) && !INCHES.test(phrase))
-      if (beside || found.sure) return { words: rest, date: found.date }
+      const beside = at === 0 || at === last || ((isAmount(words[at - 1]) || isAmount(words[at + n])) && !isSize(phrase, rest.join(" ")))
+      if (beside || found.sure) return inPeriod(at, at + n) ? { words, date: null, said: "" } : { words: rest, date: found.date, said: phrase }
     }
   }
-  return { words, date: null }
+  return { words, date: null, said: "" }
 }

@@ -323,6 +323,36 @@ test("a question works in Tagalog, and a thing is found by its other names", () 
   assert.deepEqual(readQuery("ngayong taon", today).tokens, readQuery("this year", today).tokens)
 })
 
+test("another name for a thing doesn't find what only has it in its name", () => {
+  const list: [string, CategoryId][] = [
+    ["meralco", "bills"],
+    ["electric fan", "shopping"],
+    ["gasolina", "transport"],
+    ["gas stove", "shopping"],
+    ["tubig", "bills"],
+    ["water bottle", "shopping"],
+    ["bottled water", "food"],
+    ["gatas", "groceries"],
+    ["milk tea and milk", "food"],
+    ["milk teas", "food"],
+    ["water refill", "groceries"],
+    ["water bill", "bills"],
+    ["coffee beans", "groceries"],
+  ]
+  const entries = list.map(([note, category]) => entry("2026-12-10", 100, note, category))
+  for (const [text, want] of Object.entries({
+    kuryente: ["meralco"],
+    electricity: ["meralco"],
+    meralco: ["meralco"],
+    gasolina: ["gasolina"],
+    tubig: ["tubig", "bottled water", "water refill", "water bill"], // the last word names the thing, and a refill is water
+    kape: ["coffee beans"],
+    gatas: ["gatas", "milk tea and milk"],
+    electric: ["meralco", "electric fan"], // typed as it's written, it's found
+  }))
+    assert.deepEqual(notes(text, [], entries).sort(), want.sort(), text)
+})
+
 test("a word nobody wrote is left out when the rest says enough, and named", () => {
   const ignored = (text: string, tokens: Token[] = []) => [notes(text, tokens).length, find(text, tokens).ignored]
   assert.deepEqual(ignored("grab xylophone october"), [2, ["xylophone"]])

@@ -350,6 +350,22 @@ test("a payment typed the way people talk settles the bill", () => {
   assert.ok(!paid("Phone", 1000, "phone case", 300))
 })
 
+test("another thing that shares a word leaves the bill due", () => {
+  const paid = (name: string, pesos: number, note: string, amount: number, category: ExpenseId) =>
+    billsOf(book([entry("2026-12-08", amount, note, category)], { planned: [plan(name, pesos, "2026-12-15")], bills: { [note]: "not" } }), TODAY)[0].paid
+  const others: [string, number, string, number, ExpenseId][] = [
+    ["Electric bill", 1000, "electric fan", 900, "shopping"],
+    ["Gas", 1000, "gasolina", 500, "transport"],
+    ["Phone bill", 500, "phone", 400, "shopping"],
+    ["Water bill", 300, "water", 150, "food"],
+  ]
+  for (const args of others) assert.ok(!paid(...args), `${args[2]} doesn't pay ${args[0]}`)
+  assert.ok(paid("Water bill", 300, "water", 150, "bills"), "filed under Bills it does")
+  assert.ok(paid("Kuryente", 2000, "meralco", 2900, "bills"))
+  assert.ok(paid("Gym", 1500, "bayad gym", 1500, "health"), "its own name is enough, whatever the category")
+  assert.ok(paid("Gym", 1500, "bayad gym kay coach", 1500, "health"))
+})
+
 test("a found bill you rename stays one bill, and its old name still pays it", () => {
   const meralco = on(["2026-09-08", "2026-10-08", "2026-11-08", "2026-12-08"], 1700, "meralco")
   const renamed: Partial<Data> = { planned: [{ ...plan("Ilaw sa bahay", 1700, "2026-12-08"), item: "meralco" }] }
@@ -401,11 +417,16 @@ test("a second thing kept under the same name gets a number, and one payment set
 
 test("what's typed for a day ahead isn't added to a bill that already covers it", () => {
   const rent = book([], { planned: [plan("Rent", 6500, "2026-12-05")] })
-  assert.equal(alreadyDue(rent, { note: "renta", amount: 650000 }, "2026-12-15", TODAY)?.name, "Rent")
-  assert.equal(alreadyDue(rent, { note: "dentist", amount: 150000 }, "2026-12-15", TODAY), undefined)
+  assert.equal(alreadyDue(rent, { note: "renta", amount: 650000, category: "bills" }, "2026-12-15", TODAY)?.name, "Rent")
+  assert.equal(alreadyDue(rent, { note: "dentist", amount: 150000, category: "health" }, "2026-12-15", TODAY), undefined)
   const kept = book([], { planned: [keptFor(rent, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", "k", 1)] })
-  assert.ok(alreadyDue(kept, { note: "grab", amount: 20000 }, "2026-12-11", TODAY), "the same line twice")
-  assert.equal(alreadyDue(kept, { note: "grab", amount: 20000 }, "2026-12-12", TODAY), undefined, "another day")
+  assert.ok(alreadyDue(kept, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", TODAY), "the same line twice")
+  assert.equal(alreadyDue(kept, { note: "grab", amount: 20000, category: "transport" }, "2026-12-12", TODAY), undefined, "another day")
+  // A bill Tally found goes by its place, whatever else the note says.
+  const found = book([...on(["2026-08-20", "2026-09-20", "2026-10-20", "2026-11-20"], 2300, "meralco bill"), ...on(["2026-09-18", "2026-10-18", "2026-11-18"], 999, "globe")])
+  const due = (note: string, pesos: number) => alreadyDue(found, { note, amount: pesos * 100, category: "bills" }, "2026-12-20", TODAY)?.name
+  for (const note of ["meralco", "meralco bill", "bayad meralco"]) assert.equal(due(note, 2300), "Meralco", note)
+  assert.deepEqual([due("globe postpaid", 999), due("maynilad", 450)], ["Globe", undefined])
 })
 
 test("an entry of a due bill's exact amount under another name asks once, and the answer pays it", () => {
