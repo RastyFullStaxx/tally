@@ -42,6 +42,13 @@ test("text is at least 4.5 to 1 on every surface, in both themes", () => {
   }
 })
 
+test("the chosen option of a few stands out from its track, and carries its label", () => {
+  const { night, paper } = THEMES
+  const track = over(WHITE, 0.06, rgb(night.card))
+  assert.ok(contrast(rgb(night.chosen), track) >= 1.6, `${contrast(rgb(night.chosen), track).toFixed(2)} on the night track`)
+  for (const [name, t] of Object.entries({ night, paper })) assert.ok(contrast(rgb(t.ink), rgb(t.chosen)) >= 4.5, name)
+})
+
 test("marks and category colours are at least 3 to 1 on a card", () => {
   for (const [name, t] of Object.entries(THEMES))
     for (const [token, hex] of Object.entries(t))
@@ -75,6 +82,7 @@ test("screens use the scales: no loose colours, text sizes, corners or shadows",
       [/\bshadow-\[/, "a loose shadow"],
       [/\buppercase\b/, "all caps"],
       [/\bduration-\[/, "a loose duration"],
+      [/\bbackdrop-blur/, "glass"],
     ] as const)
       assert.doesNotMatch(text, pattern, `${file} has ${what}`)
   }

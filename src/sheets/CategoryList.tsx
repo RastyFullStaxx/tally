@@ -1,5 +1,6 @@
 import { CategoryArt } from "@/components/category"
 import { CheckIcon, RightIcon } from "@/components/icons"
+import { Select } from "@/components/ui/Field"
 import type { Category } from "@/lib/categories"
 import { cx } from "@/lib/cx"
 import type { ExpenseId } from "@/lib/model"
@@ -50,12 +51,12 @@ export function CategorySelect({ label, value, onChange, options }: { label: str
   const { shown, get } = useCategories()
   const keys = options ?? [...new Set([...shown.map((c) => c.key), value])]
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="h-11 min-w-0 flex-1 appearance-none truncate rounded-control bg-press px-3 text-ink">
+    <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="flex-[1_1_6rem]">
       {keys.map((key) => (
         <option key={key} value={key}>
           {get(key).name}
         </option>
       ))}
-    </select>
+    </Select>
   )
 }

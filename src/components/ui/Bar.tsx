@@ -35,7 +35,7 @@ export function Bar({ label, text, value, max, ahead = 0, mark, color = "var(--s
           <div className="absolute inset-y-0 rounded-r-full border border-l-0 border-spent/70" style={{ left: percent(share), width: percent(Math.min(ahead / max, 1 - share)) }} />
         )}
         <div
-          className={cx("h-full origin-left rounded-full transition-transform duration-300", over && "over-stripes")}
+          className={cx("h-full animate-fill rounded-full transition-transform duration-300", over && "over-stripes")}
           style={{ transform: `translateX(calc(${percent(share)} - 100%))`, background: over ? undefined : color }}
         />
       </div>

@@ -106,8 +106,8 @@ export function SettingsSheet({ data }: { data: Data }) {
         <Item icon={DownloadIcon} label="Restore a backup" detail="Adds what's missing. Nothing here is lost" onClick={() => file.current?.click()} />
         {snapshots.length > 0 && <Snapshots all={snapshots} data={data} />}
         <Item icon={TableIcon} label="Export for spreadsheets" onClick={() => void exportCsv(data)} />
-        <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ""))} />
       </Group>
+      <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ""))} />
 
       <Group title="Budget">
         <Item icon={WalletIcon} label="This month's budget" detail="The amount, limits, and what carries over" onClick={() => openSheet({ kind: "budget", month: monthOf(localDate()) })} />

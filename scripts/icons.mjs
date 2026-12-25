@@ -10,6 +10,7 @@ const ICONS = {
   WalletFillIcon: "wallet-4-fill",
   ChartIcon: "chart-bar-line",
   ChartFillIcon: "chart-bar-fill",
+  PencilIcon: "pencil-fill",
   LeftIcon: "left-line",
   RightIcon: "right-line",
   DownIcon: "down-line",

@@ -67,7 +67,7 @@ export function App() {
   useEffect(() => {
     if (!notebook.ready || helpSeen()) return
     markHelpSeen()
-    if (!data.entries.length && !notebook.problem) openSheet({ kind: "help" })
+    if (!data.entries.length && !notebook.problem) openSheet({ kind: "help", first: true })
   }, [notebook.ready, notebook.problem, data.entries.length])
 
   return (

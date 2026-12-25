@@ -3,12 +3,12 @@ import { useId, useMemo, useState, type FormEvent } from "react"
 import { CategoryArt } from "@/components/category"
 import { CloseIcon, PlusIcon } from "@/components/icons"
 import { Button, IconButton } from "@/components/ui/Button"
-import { Switch } from "@/components/ui/Choice"
+import { Segments, Switch } from "@/components/ui/Choice"
 import { BigPeso, PesoField } from "@/components/ui/Field"
 import { fullMonths, median } from "@/lib/advice/facts"
 import { bookOf, spentOn } from "@/lib/book"
-import { budgetFor, setBudget } from "@/lib/budget"
-import { monthName, monthOf } from "@/lib/dates"
+import { budgetFor, carryInto, setBudget } from "@/lib/budget"
+import { monthName, monthOf, shiftMonth } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import { withCarry } from "@/lib/ledger"
 import type { BudgetRow, Data } from "@/lib/model"
@@ -16,13 +16,15 @@ import { parseAmount } from "@/lib/parse"
 import { CategorySelect } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { change, useCategories } from "@/store/notebook"
-import { closeSheet, say } from "@/store/ui"
+import { closeSheet, hush, say } from "@/store/ui"
 
 type Row = { category: string; text: string }
 /** What a limit helps with most, first: spending that's a choice, before spending that isn't. */
 const WORTH_LIMITING: readonly string[] = ["food", "shopping", "leisure", "transport", "groceries", "health", "other", "bills"]
 const textOf = (centavos: number) => String(centavos / 100)
 const round = (centavos: number) => Math.round(centavos / 10000) * 10000
+/** Somewhere to start when there's no usual month to go by. */
+const STARTS = [1000000, 2000000, 3000000]
 
 /** The month's budget, and limits for some categories inside it. The limits can never add up to more than the budget. */
 export function BudgetSheet({ data, today, month, amount, limits }: { data: Data; today: string; month: string; amount?: number; limits?: BudgetRow["limits"] }) {
@@ -35,6 +37,11 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
     return categories.all.flatMap(({ key }) => (set[key] ? [{ category: key, text: textOf(set[key]) }] : []))
   })
   const [auto, setAuto] = useState(!!data.carry?.auto)
+  const name = monthName(month)
+  // A budget holds until another month sets its own. When there was one before this, a change may be meant for this month alone.
+  const after = shiftMonth(month, 1)
+  const asks = !!budgetFor(data, shiftMonth(month, -1)) && !data.budgets?.[after]
+  const [only, setOnly] = useState(false)
 
   // What you usually spend, to start from: the middle of the last full months, all together and per category.
   const usual = useMemo(() => {
@@ -51,44 +58,75 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
     .map((c) => c.key)
     .filter((c) => !rows.some((r) => r.category === c))
     .sort((a, b) => worth(a) - worth(b))
+  // What the month before left or took is in what everything else shares. Next month's isn't known yet.
+  const carried = total && month <= monthOf(today) ? carryInto({ ...setBudget(data, month, total, undefined, 0), carry: { ...data.carry, auto } }, month) : 0
   const problem = total && rest < 0 ? `The limits are ${formatPeso(-rest)} more than the budget` : null
 
   const save = (event: FormEvent) => {
     event.preventDefault()
     if (!total || problem || empty) return
+    const set = Object.fromEntries(rows.map((r) => [r.category, parseAmount(r.text)!]))
     change((d) => {
-      const next = setBudget(d, month, total, Object.fromEntries(rows.map((r) => [r.category, parseAmount(r.text)!])), Date.now())
+      const later = budgetFor(d, after)
+      const changed = setBudget(d, month, total, set, Date.now())
+      const next = asks && only ? setBudget(changed, after, later?.amount ?? 0, later?.limits, Date.now()) : changed
       return auto === !!d.carry?.auto ? next : withCarry(next, { ...d.carry, auto }, Date.now())
     })
     closeSheet()
-    say(`${monthName(month)}'s budget is ${pesos(total)}.`)
+    // Says what changed, and for how long, so a one-off never turns into a habit unnoticed.
+    const changes = [
+      ...(total === now?.amount ? [] : [`budget ${pesos(total)}`]),
+      ...categories.all.flatMap(({ key, name }) => (set[key] === now?.limits?.[key] ? [] : [set[key] ? `${name} ${pesos(set[key])}` : `no limit for ${name}`])),
+    ]
+    say(now && changes.length ? `${asks ? (only ? `Only ${name}` : `${name} and after`) : name}: ${changes.join(", ")}.` : `${name}'s budget is ${pesos(total)}.`)
   }
 
   return (
-    <Frame title={`${monthName(month)}'s budget`} action={{ label: "Save", form, off: !total || !!problem || empty }} tall>
+    <Frame title={`${name}'s budget`} action={{ label: "Save", form, off: !total || !!problem || empty }} tall>
       <form id={form} onSubmit={save}>
-        <BigPeso label="Budget for the month in pesos" value={text} placeholder="20,000" onText={setText} />
-        <p className="text-center text-small text-muted">What you plan to spend in a month. Savings don't count against it.</p>
-        {usual && (
-          <p className="mt-2 flex justify-center">
-            <Button kind="soft" size="small" onClick={() => setText(textOf(round(usual.spent)))} className="money">
-              Your usual month: {pesos(round(usual.spent))}
-            </Button>
+        {!now && <p className="text-center text-small text-muted">What you plan to spend in a month. Savings don't count against it.</p>}
+        <BigPeso label="Budget for the month in pesos" value={text} onText={setText} />
+        {(usual || !text) && (
+          <p className="mt-2.5 flex flex-wrap justify-center gap-2 money">
+            {usual ? (
+              <Button kind="soft" size="small" onClick={() => setText(textOf(round(usual.spent)))}>
+                Your usual month: {pesos(round(usual.spent))}
+              </Button>
+            ) : (
+              STARTS.map((n) => (
+                <Button key={n} kind="quiet" size="small" onClick={() => setText(textOf(n))}>
+                  {pesos(n)}
+                </Button>
+              ))
+            )}
           </p>
         )}
+        {asks && (
+          <div className="mt-4">
+            <Segments
+              label="How long it holds"
+              value={only ? "only" : "after"}
+              options={[
+                { value: "only", label: `Only ${name}` },
+                { value: "after", label: `${name} and after` },
+              ]}
+              onChange={(v) => setOnly(v === "only")}
+            />
+          </div>
+        )}
 
-        <h3 className="mt-6 text-row font-semibold">Limits</h3>
-        <p className="mb-2 text-small text-muted">Optional. One to three is plenty: the ones you'd like to watch.</p>
+        <h3 className="mt-6 mb-2 text-row font-semibold">Limits</h3>
+        {!rows.length && <p className="-mt-1.5 mb-2 text-small text-muted">Optional. One to three is plenty: the ones you'd like to watch.</p>}
         <div className="space-y-2">
           {rows.map((r) => (
-            <div key={r.category} className="flex items-center gap-2">
-              <CategoryArt category={r.category} size={34} />
+            <div key={r.category} className="flex flex-wrap items-center gap-2">
+              <CategoryArt category={r.category} size={34} className="max-[359px]:hidden" />
               <CategorySelect label="Category with a limit" value={r.category} options={[r.category, ...free]} onChange={(c) => setRows(rows.map((x) => (x === r ? { ...x, category: c } : x)))} />
               <PesoField
                 label={`Limit for ${categories.get(r.category).name}`}
                 value={r.text}
                 onChange={(e) => setRows(rows.map((x) => (x === r ? { ...x, text: e.target.value } : x)))}
-                className="w-32 min-w-0"
+                className="flex-[1_1_5rem]"
               />
               <IconButton label={`Remove the ${categories.get(r.category).name} limit`} onClick={() => setRows(rows.filter((x) => x !== r))} className="-mx-1.5">
                 <CloseIcon />
@@ -98,7 +136,10 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
         </div>
         {rows.length > 0 && (
           <p aria-live="polite" className={problem ? "mt-2 text-small text-coral money" : "mt-2 text-small text-muted money"}>
-            {problem ?? `Everything else shares ${pesos(rest)}.`}
+            {problem ??
+              (carried
+                ? `Everything else shares ${pesos(Math.max(0, rest + carried))} this month, ${carried > 0 ? `with ${pesos(carried)}` : `after ${pesos(-carried)} taken back`} from ${monthName(shiftMonth(month, -1))}.`
+                : `Everything else shares ${pesos(rest)}.`)}
           </p>
         )}
         {free.length > 0 && (
@@ -125,6 +166,7 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
             onClick={() => {
               change((d) => setBudget(d, month, 0, undefined, Date.now()))
               closeSheet()
+              say(`${name}'s budget removed.`, { label: "Undo", run: () => (change((d) => setBudget(d, month, now.amount, now.limits, Date.now())), hush()) })
             }}
           >
             Remove the budget

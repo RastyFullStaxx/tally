@@ -13,9 +13,19 @@ says what's worth knowing. Calm first: one main thing per screen, plain words, a
 | Screen | Job | Leads with |
 | --- | --- | --- |
 | Today | Write a line | What's left for today, then the entry line |
-| Budget | See what's left and change the plan | One number: left this month |
-| Insights | Learn one useful thing | One sentence: how the month is likely to end |
+| Budget | See what's left and change the plan | One number: free to spend, with the bills to come already out of it |
+| Insights | Learn one useful thing | One sentence: how the month is likely to end, then the first thing to do about it |
 | Search | Find an entry and come back | The field, already focused |
+
+The lead sits on the page itself: the figure or the sentence, what it means, one line of detail. Cards come after it, so
+there's never a question of what to read first. One job has one place: the calendar is a sheet, and Insights has a row that
+opens it.
+
+With today's page open, the Today tab turns into a pencil and starts a line. From anywhere else the first tap goes to Today
+and the second one writes.
+
+The header's buttons never move, so the way back through the months stays under the finger. The way back to now is on the
+small line above the title. Budget goes one month ahead, to plan it.
 
 Search is a button beside the tabs, not a tab: it's for finding one thing and returning. Settings is the cat's face, top
 right, where phones keep the account picture. Everything else opens in one sheet at a time.
@@ -24,18 +34,27 @@ right, where phones keep the account picture. Everything else opens in one sheet
 
 Tailwind's own colours, sizes, corners and shadows are switched off, so a value outside these doesn't exist.
 
+- **Depth.** The page, then cards a little above it: light along the top edge at night, a soft shadow on paper (`--lift`). What
+  floats has the one bigger shadow. No borders around cards, no glass, no gradient that isn't doing something: the one there
+  is lets the page fade out under the tab bar.
 - **Type.** hero 34, title 22, body 17, row 15, small 13, tiny 11 (px at the default size; in rem, so they scale). Tiny is
-  for captions and labels on marks, never for anything that has to be read. Money uses tabular figures.
+  for captions and labels on marks, never for anything that has to be read. Money uses tabular figures. On a hero the peso
+  sign steps back, so the digits are what's read.
 - **Font.** The system font: SF Pro on iPhone. Inter elsewhere, bundled in its Latin subsets (₱ is in Latin Extended).
 - **Corners.** chip 8, control 12, card 18, sheet 24, full. Continuous corners where the browser has them.
-- **Space.** 16 px at the sides, 12 px between cards.
+- **Space.** 16 px at the sides, 12 px between cards, a little more after the lead.
 - **Buttons.** `primary` for the one main action, `soft` (gold text) for another action, `quiet` for a choice, `plain` in
   a title or header, `danger` to remove. Pick a kind; a colour passed in a class loses to the kind's own.
 - **Large text.** Rows, titles and buttons wrap, and `Hero` figures shrink to one line. Everything fits at 320 px, and at
   390 px with text at 200%.
+- **Fields.** A picker has an arrow, so it isn't taken for a text field. A tap on an amount selects it, so typing replaces it.
+  An empty amount shows a 0 with a gold line under it and says what to do.
+- **Lists of dates.** A bill starts with its date as a small calendar leaf (`DateTile`): eight bills are eight days, not eight
+  of the same picture.
 - **Motion.** 160 ms for feedback, 200 to 300 ms for things that arrive, one curve. Sheets follow the finger and settle
-  with its speed. Saving a line gets a short fade and nothing more, because it happens many times a day. With reduced
-  motion only fades remain.
+  with its speed. Another month slides in from its own side, bars grow once when their screen opens, and the tab bar's
+  highlight glides to where you went. Saving a line gets a short fade and nothing more, because it happens many times a day.
+  With reduced motion only fades remain.
 
 ## Colour
 
@@ -47,6 +66,12 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
 | `mint` | Money in, money back, under budget | Decoration |
 | `lime` | Savings | Anything else |
 | `cat-*` | A category | Status |
+
+`chosen` is the picked option of a few, and has to stand out from its track at a glance: it decides whether money counts as
+spending.
+
+A bar on a track is a part of a whole, so its length and the share beside it always agree. A bar that only compares has no
+track. The gold tick is an even pace, and only for spending that can have one: bills come when they come.
 
 Over a limit is striped as well as coral, and says "over": colour never carries meaning alone. Text is at least 4.5:1 on
 every surface in both themes, marks at least 3:1.
@@ -60,6 +85,9 @@ surface. Change a hue or the order and check again: neighbours need to stay apar
 - Plain words: carried over, share, put aside. Not rollover, allocation, variance.
 - Exact amounts for what was typed, whole pesos and "about" for what was worked out.
 - A figure keeps its meaning. The big one on Today is what's left for today, down to ₱0; going past it is said underneath.
+  Once the month's budget is gone there's nothing to share out, so it's what is left of one of your own light days.
+- Money that isn't settled isn't called short. What a month left over is said once it's finished.
+- Say what changed and for how long: "Only December: Food ₱9,000".
 - Compare like with like: ten days of this month against the same ten of the last one, never against all of it.
 - Never scold. No "too much", "failed" or "bad", and no exclamation marks.
 - Titles have no full stop. No all caps.
@@ -74,7 +102,8 @@ amounts at most) are held by `tests/advice.test.ts` over several hundred made-up
 
 Modelled in Blender from `scripts/art`, rendered to WebP by `npm run art`. One character, one set of lights.
 
-- One cat per screen, plus the small face in the header. None beside a routine figure.
+- One cat per screen, plus the small face in the header. None beside a routine figure. On Insights it's the one saying the
+  sentence.
 - Moments, not decoration: an empty page, a month closed, a goal, a search with no result, a backup.
 - The cat is never sad or judging. When money is tight it's kind.
 - Objects stand for a category or a savings goal, and their name is always beside them. The 18 to choose from for your own
@@ -83,4 +112,5 @@ Modelled in Blender from `scripts/art`, rendered to WebP by `npm run art`. One c
 ## Targets and reach
 
 Anything pressable is at least 44 px, or reaches past its edges to 44. The main action of a sheet is in its header, where
-the keyboard can't cover it. Fields are at least 16 px, so iPhone doesn't zoom in.
+the keyboard can't cover it. The first-launch sheet keeps its button at the foot, in view on the shortest phone. Fields are
+at least 16 px, so iPhone doesn't zoom in.

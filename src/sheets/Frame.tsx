@@ -14,19 +14,22 @@ type Props = {
   back?: () => void
   /** As tall as the screen from the start, so the sheet doesn't jump as its contents change. */
   tall?: boolean
+  /** Stays in reach under what scrolls, however short the phone. */
+  foot?: ReactNode
   children: ReactNode
 }
 
 /** The inside of every sheet: a grip, a title between Close and the one main action, and a body that scrolls. */
-export function Frame({ title, action, back, tall, children }: Props) {
+export function Frame({ title, action, back, tall, foot, children }: Props) {
   return (
     <div className={cx("flex min-h-0 flex-col", tall && "h-dvh")}>
       <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-track" />
-      <header className="grid shrink-0 grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)_minmax(4.5rem,auto)] items-center px-3 pt-1 pb-1.5">
-        <IconButton label={back ? "Back" : "Close"} onClick={back ?? closeSheet}>
-          {back ? <LeftIcon /> : <CloseIcon />}
+      <header className="grid shrink-0 grid-cols-[minmax(3.75rem,auto)_minmax(0,1fr)_minmax(3.75rem,auto)] items-center gap-x-1.5 px-4 pt-1 pb-2">
+        {/* The circle lines up with what's under it, and its target reaches past it. */}
+        <IconButton label={back ? "Back" : "Close"} onClick={back ?? closeSheet} className="group -ml-1.5 active:bg-transparent">
+          <span className="flex size-8 items-center justify-center rounded-full bg-press text-body group-active:opacity-70">{back ? <LeftIcon /> : <CloseIcon />}</span>
         </IconButton>
-        <Drawer.Title className="truncate text-center text-body font-semibold">{title}</Drawer.Title>
+        <Drawer.Title className="truncate text-center text-body font-semibold max-[359px]:text-row">{title}</Drawer.Title>
         <span className="flex justify-end">
           {action && (
             <Button size="small" type={action.form ? "submit" : "button"} form={action.form} onClick={action.run} disabled={action.off}>
@@ -36,6 +39,7 @@ export function Frame({ title, action, back, tall, children }: Props) {
         </span>
       </header>
       <Drawer.Content className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.5rem))]">{children}</Drawer.Content>
+      {foot && <div className="shrink-0 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{foot}</div>}
     </div>
   )
 }

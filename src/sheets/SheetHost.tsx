@@ -20,7 +20,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "category":
       return <CategorySheet draft={sheet.draft} date={sheet.date} />
     case "calendar":
-      return <CalendarSheet data={data} today={today} />
+      return <CalendarSheet data={data} today={today} start={sheet.month} />
     case "budget":
       return <BudgetSheet data={data} today={today} month={sheet.month} amount={sheet.amount} limits={sheet.limits} />
     case "bills":
@@ -34,7 +34,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "settings":
       return <SettingsSheet data={data} />
     case "help":
-      return <HelpSheet />
+      return <HelpSheet first={sheet.first} />
     case "install":
       return <InstallSheet data={data} />
     case "categories":

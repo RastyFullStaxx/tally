@@ -36,10 +36,10 @@ export function CategorySheet({ draft, date }: { draft: Draft; date: string }) {
   )
 }
 
-/** A month at a glance, opened from the date on Today: what each day cost, and a tap to go there. */
-export function CalendarSheet({ data, today }: { data: Data; today: string }) {
+/** A month at a glance, opened from the date on Today or from a month on Insights: what each day cost, and a tap to go there. */
+export function CalendarSheet({ data, today, start }: { data: Data; today: string; start?: string }) {
   const day = useUi((ui) => ui.day) ?? today
-  const [month, setMonth] = useState(monthOf(day))
+  const [month, setMonth] = useState(start ?? monthOf(day))
   const m = monthBook(bookOf(data.entries), month)
   const pick = (date: string) => {
     showDay(date >= today ? null : date)
@@ -62,6 +62,7 @@ export function CalendarSheet({ data, today }: { data: Data; today: string }) {
         </IconButton>
       </div>
       <Heatmap month={m} today={today} selected={day} quiet={data.quiet} onPick={pick} />
+      <p className="mt-2 text-center text-small text-faint">A stronger shade means more spent, bills apart.</p>
     </Frame>
   )
 }

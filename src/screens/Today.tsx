@@ -6,16 +6,15 @@ import { DownIcon } from "@/components/icons"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Button } from "@/components/ui/Button"
 import { Hero } from "@/components/ui/Hero"
-import { dayName, longDate, shiftDay } from "@/lib/dates"
+import { budgetFor } from "@/lib/budget"
+import { dayName, dayOf, longDate, monthName, monthOf, shiftDay } from "@/lib/dates"
 import { dayLine } from "@/lib/day"
 import { count, formatPeso } from "@/lib/format"
 import { withoutQuiet, withQuiet } from "@/lib/ledger"
 import { spending, type Data } from "@/lib/model"
 import { EntryLine } from "@/screens/EntryLine"
 import { change } from "@/store/notebook"
-import { goTo, openSheet, showDay, useUi } from "@/store/ui"
-
-const TONE = { good: "text-ink", plain: "text-ink", over: "text-coral" }
+import { goTo, openSheet, showDay, startLine, useUi } from "@/store/ui"
 
 /** The launch screen: one ruled page per day, and the first line is where you type. */
 export function Today({ data, today, typing, catMoves }: { data: Data; today: string; typing: boolean; catMoves: boolean }) {
@@ -33,18 +32,19 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
       <ScreenHeader
         over={`${dayName(date)}${date.slice(0, 4) === today.slice(0, 4) ? "" : `, ${date.slice(0, 4)}`}`}
         title={
-          <h1 className="text-title font-semibold">
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-label={`${longDate(date)}. Pick another day`}
-              onClick={() => openSheet({ kind: "calendar" })}
-              className="-my-2 flex max-w-full items-center gap-1 py-2 whitespace-nowrap active:opacity-70"
-            >
-              <span className="truncate">{longDate(date)}</span>
-              <DownIcon className="size-4 shrink-0 text-faint" />
-            </button>
-          </h1>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={`${longDate(date)}. Pick another day`}
+            onClick={() => openSheet({ kind: "calendar" })}
+            className="-my-2 max-w-full py-2 text-left active:opacity-70"
+          >
+            {dayOf(date)}{" "}
+            <span className="whitespace-nowrap">
+              {monthName(date)}
+              <DownIcon className="ml-1 inline size-[16px] align-[-0.05em] text-faint" />
+            </span>
+          </button>
         }
         previous={{ label: "Previous day", go: () => show(shiftDay(date, -1)) }}
         next={{ label: "Next day", go: date === today ? null : () => show(shiftDay(date, 1)) }}
@@ -55,16 +55,15 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
         {/* What's left, in one glance. The rest of the budget is one tap away. */}
         <button
           type="button"
-          onClick={() => (data.budget ? goTo("budget") : openSheet({ kind: "budget", month: today.slice(0, 7) }))}
+          onClick={() => (budgetFor(data, monthOf(today)) ? goTo("budget") : openSheet({ kind: "budget", month: monthOf(today) }))}
           className="min-w-0 flex-1 rounded-control py-2 text-left active:opacity-70"
         >
-          {line.amount && (
-            <Hero room="62vw" className={TONE[line.tone]}>
-              {line.amount}
-            </Hero>
-          )}
+          {line.amount && <Hero room="62vw">{line.amount}</Hero>}
           {line.main && <span className="block text-row">{line.main}</span>}
-          <span className="block text-small text-muted">{line.detail}</span>
+          <span className="block text-small text-muted money">
+            {line.over && <span className="font-medium text-coral">{line.over} </span>}
+            {line.detail}
+          </span>
         </button>
         <LiveCat still={typing || covered} moves={catMoves} />
       </div>
@@ -103,7 +102,7 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
           </div>
         )}
         {/* The empty page is what the thumb reaches: a tap anywhere on it starts a line. */}
-        <div aria-hidden onClick={() => document.getElementById("entry-line")?.focus()} className="ruled min-h-44 flex-1" />
+        <div aria-hidden onClick={startLine} className="ruled min-h-44 flex-1" />
       </div>
     </div>
   )
