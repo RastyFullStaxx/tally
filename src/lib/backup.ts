@@ -39,6 +39,17 @@ export type Restore = {
  */
 function asAnAddition(here: Data, file: Data): Data {
   const newer = (key: string) => (file.stamps?.[key] ?? 0) > (here.stamps?.[key] ?? 0)
+  /** The things in a list that aren't here yet, or are newer than what is. */
+  const fresh = <T extends { id: string }>(theirs: readonly T[] | undefined, ours: readonly T[] | undefined, at: (x: T) => number) => {
+    const had = new Map(ours?.map((x) => [x.id, at(x)]))
+    return theirs?.filter((x) => at(x) > (had.get(x.id) ?? -Infinity))
+  }
+  const at = (x: { at: number }) => x.at
+  // Something the file doesn't have isn't an answer to put back, however late it was cleared.
+  const has = (d: Data, key: string) =>
+    key.startsWith("bill:") ? Object.hasOwn(d.bills ?? {}, key.slice(5)) : key.startsWith("quiet:") ? !!d.quiet?.includes(key.slice(6)) : (d as unknown as Record<string, unknown>)[key] !== undefined
+  const stamps = Object.fromEntries(Object.entries(file.stamps ?? {}).filter(([key]) => has(file, key) || !has(here, key)))
+  const kept = (key: "carry" | "aside" | "muted") => here[key] !== undefined && !(newer(key) && has(file, key))
   const answers = Object.entries(here.bills ?? {}).filter(([item]) => !newer(`bill:${item}`))
   // One budget for every month, filed under the file's first one, holds from there: any budget here from then on is kept.
   const set = (month: string) => (here.budgets ? Object.keys(here.budgets).some((m) => m <= month) : here.budget > 0)
@@ -46,13 +57,18 @@ function asAnAddition(here: Data, file: Data): Data {
   const ids = new Set([here.entries, here.goals ?? [], here.planned ?? [], here.checks ?? [], here.categories ?? [], (here.unread ?? []) as { id: string }[]].flat().map((x: { id: string }) => x.id))
   return {
     ...file,
+    entries: fresh(file.entries, here.entries, changedAt)!,
+    planned: fresh(file.planned, here.planned, at),
+    checks: fresh(file.checks, here.checks, at),
+    categories: fresh(file.categories, here.categories, at),
+    // A goal from a file made before there were several has no time of its own.
+    goals: fresh(file.goals, here.goals, at),
+    stamps,
     budget: here.budget ? 0 : file.budget,
     budgets: Object.keys(budgets).length ? budgets : undefined,
-    // A goal from a file made before there were several has no time of its own.
-    goals: file.goals?.filter((g) => !here.goals?.some((own) => own.id === g.id && own.at >= g.at)),
-    ...(here.carry && !newer("carry") ? { carry: here.carry } : {}),
-    ...(here.aside && !newer("aside") ? { aside: here.aside } : {}),
-    ...(here.muted && !newer("muted") ? { muted: here.muted } : {}),
+    ...(kept("carry") ? { carry: here.carry } : {}),
+    ...(kept("aside") ? { aside: here.aside } : {}),
+    ...(kept("muted") ? { muted: here.muted } : {}),
     bills: { ...file.bills, ...Object.fromEntries(answers) },
     deleted: Object.fromEntries(Object.entries(file.deleted ?? {}).filter(([id]) => !ids.has(id))),
   }

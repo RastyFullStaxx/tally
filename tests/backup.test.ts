@@ -162,6 +162,25 @@ test("the newest version of an entry wins, unreadable lines are counted, and del
   assert.equal(restoreBackup(now, JSON.parse(JSON.stringify(all))).data.entries.length, 2, "and they stay back")
 })
 
+test("a file never changes or clears what's here unless it's newer", () => {
+  const goal = { id: "goal", name: "Laptop", amount: 4500000, at: 5, rest: true }
+  const here: Data = {
+    entries: [entry("a", 120), entry("b", 90)],
+    budget: 0,
+    goals: [goal],
+    bills: { rent: "bill" },
+    quiet: ["2026-12-02"],
+    aside: 10,
+    stamps: { goal: 5, "bill:rent": 5, "quiet:2026-12-02": 5, aside: 5 },
+  }
+  // The same times with other amounts, one new entry, and settings cleared later than they were set here.
+  const other = { ...file({ entries: [entry("a", 999), entry("b", 999, { updatedAt: 500 }), entry("c", 50)], budget: 0 }), stamps: { goal: 9, "bill:rent": 9, "quiet:2026-12-02": 9, aside: 9 } }
+  const r = restoreBackup(here, other)
+  assert.deepEqual([r.added, r.updated, r.also], [1, 1, []])
+  assert.deepEqual(r.data.entries.map((e) => e.amount), [12000, 99900, 5000]) // prettier-ignore
+  assert.deepEqual([r.data.goals, r.data.bills, r.data.quiet, r.data.aside], [[goal], { rent: "bill" }, ["2026-12-02"], 10])
+})
+
 test("the spreadsheet adds up to what Tally says, and can't run a formula", () => {
   const entries = [
     entry("a", 2000, { note: "puregold", category: "groceries", parts: [{ category: "health", amount: 50000, note: "medicine" }] }),

@@ -57,13 +57,15 @@ export const saveLastBackup = (b: LastBackup) => write("tally:last-backup", JSON
 export type Deleted = { at: number; entry: Entry }
 const BIN = 30
 const BIN_DAYS = 14
+const deleted = () => readJson<Deleted[]>("tally:deleted", [])
+/** The ones young enough to show. A time ahead of now was written by a wrong clock, so it counts as just now. */
 export const recentlyDeleted = (now = Date.now()) =>
-  readJson<Deleted[]>("tally:deleted", []).flatMap(({ at, entry }) => {
+  deleted().flatMap(({ at, entry }) => {
     const known = readEntry(entry)
-    return known && at > now - BIN_DAYS * 86_400_000 ? [{ at, entry: known }] : []
+    return known && at > now - BIN_DAYS * 86_400_000 ? [{ at: Math.min(at, now), entry: known }] : []
   })
-export const rememberDeleted = (entry: Entry, now = Date.now()) =>
-  write("tally:deleted", JSON.stringify([{ at: now, entry }, ...recentlyDeleted(now).filter((d) => d.entry.id !== entry.id)].slice(0, BIN)))
+// Old ones only make room for new ones here: going by a clock that's wrong today would empty the list for good.
+export const rememberDeleted = (entry: Entry, now = Date.now()) => write("tally:deleted", JSON.stringify([{ at: now, entry }, ...deleted().filter((d) => d.entry?.id !== entry.id)].slice(0, BIN)))
 
 /** Reminders put off, by name, until a time. */
 export const snoozed = (name: string, now = Date.now()) => (readJson<Record<string, number>>("tally:snoozed", {})[name] ?? 0) > now

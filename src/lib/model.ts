@@ -208,7 +208,8 @@ export const unknownInEntry = (e: Entry) => unknownIn(e, ENTRY)
 export function readEntry(x: unknown): Entry | null {
   if (!x || typeof x !== "object") return null
   const e = x as Record<string, unknown>
-  if (typeof e.id !== "string" || !e.id || !isDay(e.date) || !isAmountLike(e.amount) || typeof e.income !== "boolean" || typeof e.note !== "string") return null
+  // An id that names what every object already has couldn't be marked as deleted.
+  if (typeof e.id !== "string" || !e.id || e.id === "__proto__" || !isDay(e.date) || !isAmountLike(e.amount) || typeof e.income !== "boolean" || typeof e.note !== "string") return null
   if (typeof e.category !== "string" || !Object.hasOwn(CATEGORIES, e.category) || !isTime(e.createdAt)) return null
   const entry: Entry = { ...unknownIn(e, ENTRY), id: e.id, date: e.date, amount: e.amount, income: e.income, note: e.note, category: e.category as CategoryId, createdAt: e.createdAt }
   if (isTime(e.updatedAt)) entry.updatedAt = e.updatedAt

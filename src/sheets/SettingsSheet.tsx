@@ -278,7 +278,12 @@ export function RestoreSheet({ restore, from }: { restore: Restore; from: string
     })
     closeSheet()
     const n = added + (all ? deletedHere.length : 0)
-    const brought = [...(n ? [count(n, "entry", "entries")] : []), ...(updated ? [count(updated, "newer version")] : []), ...also]
+    const brought = [
+      ...(n ? [count(n, "entry", "entries")] : []),
+      ...(updated ? [count(updated, "newer version")] : []),
+      ...also,
+      ...(skipped ? [`${count(skipped, "line")} Tally can't read yet`] : []),
+    ]
     say(brought.length ? `Restored ${listed(brought)}.` : "Everything in it was already here.")
   }
   return (

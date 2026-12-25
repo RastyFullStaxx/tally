@@ -603,10 +603,9 @@ await flow(
 
 // Keeping the notebook safe.
 
-await flow("lines kept only in the second copy come back when the first one was full", coffees, async (page) => {
-  await page.waitForTimeout(400)
-  // Fill the rest of the phone's quick storage, down to the last few bytes.
-  await page.evaluate(() => {
+/** Fills the rest of the phone's quick storage, down to the last few bytes. */
+const fillUp = (page) =>
+  page.evaluate(() => {
     let text = ""
     for (let n = 2 ** 22; n >= 8;) {
       try {
@@ -617,6 +616,10 @@ await flow("lines kept only in the second copy come back when the first one was 
       }
     }
   })
+
+await flow("lines kept only in the second copy come back when the first one was full", coffees, async (page) => {
+  await page.waitForTimeout(400)
+  await fillUp(page)
   await type(page, "taho 50")
   await type(page, "fishball 30")
   await page.getByText(/storage for Tally is full/).waitFor()
@@ -664,6 +667,52 @@ for (const [how, wait] of [
     assert.deepEqual(notes(await stored(page)).sort(), all)
     assert.deepEqual(notes((await second(page)).current).sort(), all)
   })
+
+await flow("with the first copy full, a line typed before the second one answers still gets there", coffees, async (page, context) => {
+  await page.waitForTimeout(400)
+  await fillUp(page)
+  await slowly(context, "late")
+  await page.reload()
+  await type(page, "taho 50")
+  await page.waitForTimeout(3000)
+  assert.deepEqual(notes((await second(page)).current).at(-1), "taho")
+  await page.reload()
+  await page.getByRole("listitem").getByText("taho").waitFor()
+})
+
+await flow("a line only one tab could keep isn't lost when the other one saves", coffees, async (page, context) => {
+  await page.waitForTimeout(400)
+  await fillUp(page)
+  await type(page, "taho 50")
+  await page.waitForTimeout(400)
+  await page.evaluate(() => localStorage.removeItem("junk"))
+  // The other tab was open before that line, and saves without it.
+  await page.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem("tally:v1"))
+    d.entries.push({ ...d.entries[0], id: "other", note: "isaw", createdAt: Date.now() })
+    const frame = document.body.appendChild(document.createElement("iframe"))
+    frame.contentWindow.localStorage.setItem("tally:v1", JSON.stringify(d))
+  })
+  await page.waitForTimeout(600)
+  for (const copy of [await stored(page), (await second(page)).current]) assert.deepEqual(notes(copy).slice(-2).sort(), ["isaw", "taho"])
+})
+
+await flow("a copy that goes bad while the app is open is kept beside the notebook, not written over", coffees, async (page) => {
+  await page.waitForTimeout(400)
+  await page.evaluate(() => localStorage.setItem("tally:v1", '{"entries":[{"id":"half'))
+  await type(page, "taho 50")
+  assert.equal((await stored(page)).entries.length, 6)
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => localStorage[k] === '{"entries":[{"id":"half').length), 1)
+})
+
+await flow("a file too deep to be a backup is refused", coffees, async (page) => {
+  await settings(page)
+  const deep = `{"app":"tally","version":2,"budget":0,"entries":${JSON.stringify(coffees.entries)},"extra":${"[".repeat(5000)}${"]".repeat(5000)}}`
+  await page.locator('input[type="file"]').setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(deep) })
+  await notice(page)
+    .getByText(/isn't a Tally backup/)
+    .waitFor()
+})
 
 await flow("a notebook from a newer version keeps what this one doesn't know", null, async (page, context) => {
   const goals = [{ id: "g1", name: "Laptop", amount: 4500000, at: 3 }]

@@ -59,17 +59,20 @@ const parse = (raw: string) => {
 
 const asideKeys = () => Object.keys(localStorage).filter((key) => key.startsWith(ASIDE))
 
-/** Moves a copy that can't be read out of the way of the next save. Moved, not copied: another launch finds it once. */
+/** Keeps a copy that can't be read out of the way of the next save. The first copy is moved, so another launch finds it once. */
 function setAside(raw: string) {
+  const first = readRaw() === raw
   // With no room for the longer name, it goes back where it was.
-  for (const key of [`${ASIDE}${Date.now()}`, KEY]) {
+  for (const key of [`${ASIDE}${Date.now()}`, ...(first ? [KEY] : [])]) {
     try {
-      localStorage.removeItem(KEY)
-      return localStorage.setItem(key, raw)
+      if (first) localStorage.removeItem(KEY)
+      localStorage.setItem(key, raw)
+      break
     } catch {
       // Full.
     }
   }
+  if (state.ready) set({ aside: readAside() })
 }
 
 function readAside(): string | null {
@@ -84,6 +87,8 @@ function readAside(): string | null {
 export function dropAside() {
   for (const key of asideKeys()) localStorage.removeItem(key)
   set({ aside: null })
+  // They may have taken the room the first copy needs.
+  if (!isEmpty(state.data)) queue()
 }
 
 /** Reads the saved notebook. Called once, before the first render, so the app opens on your entries, not on a loader. */
@@ -119,14 +124,18 @@ async function checkMirror() {
   }
   set({ ready: true })
   // Entries set aside just now are saved that way, so they're mentioned once.
-  if ((!same || state.skipped) && !isEmpty(state.data)) queue()
+  // What the first copy had no room for goes to the second one now.
+  if ((!same || state.full || state.skipped) && !isEmpty(state.data)) queue()
 }
 
 /** Puts what the second copy holds together with the notebook here, and gives the result. */
 function meet(there: unknown): Data {
   met = true
   const theirs = readData(there)
-  if (!theirs) return state.data
+  if (!theirs) {
+    if (there !== undefined) setAside(JSON.stringify(there))
+    return state.data
+  }
   if (before) before = { ...before, data: merge(before.data, theirs.data) }
   const had = new Set(state.data.entries.map((e) => e.id))
   const data = settle(merge(state.data, theirs.data), Date.now())
@@ -142,7 +151,11 @@ function meet(there: unknown): Data {
 function takeIn(raw: string) {
   const theirs = parse(raw)
   written = raw
-  if (theirs) set({ data: settle(merge(state.data, theirs.data), Date.now()) })
+  if (!theirs) return setAside(raw)
+  const data = settle(merge(state.data, theirs.data), Date.now())
+  set({ data })
+  // The other tab didn't have everything this one does.
+  if (changed(theirs.data, data)) queue()
 }
 
 function save() {
@@ -150,16 +163,17 @@ function save() {
   const raw = readRaw()
   if (raw !== null && raw !== written) takeIn(raw)
   const { data } = state
-  const json = JSON.stringify(data)
+  let json = ""
   let first = false
   try {
+    json = JSON.stringify(data)
     localStorage.setItem(KEY, json)
     written = json
     first = true
   } catch {
     // Full or blocked: the second copy is all there is now.
   }
-  set({ fill: bytes(json) / CAPACITY, full: !first, saved: first || state.saved })
+  set({ fill: bytes(json + (state.aside ?? "")) / CAPACITY, full: !first, saved: first || state.saved })
   if (!state.ready) return // checkMirror saves again, once it knows what's there
   // Two tabs that both can't write the first copy still replace each other's second one. Telling those apart would take a
   // version number in it.

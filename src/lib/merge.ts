@@ -36,12 +36,16 @@ const canonical = (x: unknown): string =>
           .join()}}`
     : JSON.stringify(x)
 
-/** The newer of two; at the same instant, whichever reads later as text, so both sides pick the same one. */
+/**
+ * The newer of two. At the same instant it's the one with more in it, because an older version of the app leaves out what it
+ * doesn't know, and then whichever reads later as text, so both sides pick the same one.
+ */
 function newer<T>(a: T, b: T, at: (x: T) => number): T {
   if (at(a) !== at(b)) return at(a) > at(b) ? a : b
   // Nearly every pair is the same entry twice, which the cheap comparison settles.
   if (a === b || JSON.stringify(a) === JSON.stringify(b)) return a
-  return canonical(a) >= canonical(b) ? a : b
+  const [p, q] = [canonical(a), canonical(b)]
+  return (p.length === q.length ? p >= q : p.length > q.length) ? a : b
 }
 
 /** A record's own value: a bill called "constructor" isn't what every object has under that name. */
@@ -112,8 +116,9 @@ export function merge(a: Data, b: Data): Data {
   const [inA, inB] = [unknownIn(a, TOP), unknownIn(b, TOP)]
   const unknown = [...new Set([...Object.keys(inA), ...Object.keys(inB)])].sort().map((key): [string, unknown] => {
     const [x, y] = [own(inA, key), own(inB, key)]
-    const lists = [x, y].filter((v) => v !== undefined).every(Array.isArray)
-    return [key, lists ? mergeUnknown(list(x), list(y), deleted) : pick(key, x, y)]
+    // Only things with an id of their own can be put together one by one. Any other list keeps its order and its doubles.
+    const items = [x, y].every((v) => v === undefined || (Array.isArray(v) && v.every((item) => isRecord(item) && typeof item.id === "string")))
+    return [key, items && own(stamps, key) === undefined ? mergeUnknown(list(x), list(y), deleted) : pick(key, x, y)]
   })
 
   const merged: Data = {

@@ -23,8 +23,9 @@ How that can happen on an iPhone:
   is never written before it has been read. If it doesn't answer, the first write reads it in the same step.
 - **A first copy that can't be written is said at once**, because the second one is then all there is.
 - **Nothing that can't be read is thrown away.** A notebook that can't be opened is moved aside, once, and Settings hands it over as a
-  file before it can be removed. In one that opens, fields this version doesn't know are carried along untouched, and items it
-  can't read are kept in `unread`, out of every figure, until a version that knows them reads them.
+  file before it can be removed. In one that opens, fields this version doesn't know are carried along untouched, and entries,
+  bills, goals and balances it can't read are kept in `unread`, out of every figure, until a version that knows them reads them.
+  Inside one of those, a split or a limit that makes no sense is left out: the money that moved is certain, how it was split isn't.
 - **Writing merges.** If the stored text isn't what this tab last wrote, it's merged in first, so two tabs can't erase each
   other. The merge (`src/lib/merge.ts`) is the one sync will use: per entry, the latest change wins, and a delete is a change.
 - **Changes are functions of the latest data** (`change(d => next)`), so two in a row can't undo each other, and what's waiting is

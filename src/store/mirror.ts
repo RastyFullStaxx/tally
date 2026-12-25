@@ -29,7 +29,10 @@ function open() {
     settle(request).then((db) => {
       // A closed or replaced connection is opened again next time.
       db.onclose = () => (opening = null)
-      db.onversionchange = () => db.close()
+      db.onversionchange = () => {
+        opening = null // closing it here doesn't count as closed
+        db.close()
+      }
       resolve(db)
     }, reject)
   }).catch((error: unknown) => {

@@ -318,6 +318,25 @@ test("a list this version doesn't know is put together item by item, and what wa
   assert.deepEqual(merge(trips([baguio, cebu]), trips([sagada])), trips([cebu, sagada]))
   assert.deepEqual(merge(trips([sagada]), trips([baguio, cebu])), trips([cebu, sagada]))
   assert.deepEqual(merge(trips([baguio, cebu]), { ...EMPTY, deleted: { t1: 9 } }), trips([cebu], { deleted: { t1: 9 } }))
+  // A list of anything else is one value: its order means something, and so does what's no longer in it.
+  const pinned = (list: string[], at?: number) => ({ ...EMPTY, ...(at ? { stamps: { pinned: at } } : {}), pinned: list }) as unknown as Data
+  const same = pinned(["transport", "food", "bills", "food"])
+  assert.deepEqual(merge(same, same), same)
+  assert.deepEqual(merge(pinned(["food", "bills"], 1), pinned(["food"], 2)), pinned(["food"], 2))
+  assert.deepEqual(merge(pinned(["food"], 2), pinned(["food", "bills"], 1)), pinned(["food"], 2))
+})
+
+test("at the same instant, the copy with more in it wins", () => {
+  // Version 2.0.0 leaves out what it doesn't know, and keeps the time.
+  const whole = entry("a", 5, { own: "own:pets", parts: [{ category: "health", amount: 100 }] })
+  const { own: _, ...less } = whole
+  for (const poorer of [less, entry("a", 5)])
+    for (const [a, b] of [[whole, poorer], [poorer, whole]]) assert.deepEqual(merge({ ...EMPTY, entries: [a] }, { ...EMPTY, entries: [b] }).entries, [whole]) // prettier-ignore
+})
+
+test("an id that every object already has can't come back after it's deleted, because it's never read", () => {
+  const read = readData({ entries: [JSON.parse(`{ "id": "__proto__", "date": "2026-12-01", "amount": 100, "income": false, "note": "x", "category": "food", "createdAt": 1 }`)], budget: 0 })!
+  assert.deepEqual([read.data.entries, read.skipped], [[], 1])
 })
 
 test("something set aside comes back when a version can read it, and goes when it's deleted or replaced", () => {

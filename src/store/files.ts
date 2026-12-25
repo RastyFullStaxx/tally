@@ -44,7 +44,10 @@ export const exportCsv = (data: Data) => shareFile(new File([toCsv(data.entries,
 export async function readBackup(file: File, current: Data): Promise<Restore> {
   let parsed: unknown
   try {
-    parsed = JSON.parse(await file.text())
+    const text = await file.text()
+    parsed = JSON.parse(text)
+    // Nothing Tally writes is ever this deep, and what is couldn't be written back.
+    if (/[[{]{100}/.test(text.replace(/"(?:[^"\\]|\\.)*"|[^[\]{}]/g, ""))) throw new Error("Too deep")
   } catch {
     throw new Error("That file isn't a Tally backup.")
   }
