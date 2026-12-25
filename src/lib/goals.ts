@@ -81,13 +81,16 @@ export function reachOf(flows: readonly Money[], left: number, today: string): R
 export function goalNamed(note: string, goals: readonly Pick<SavingGoal, "id" | "name" | "done">[]): string | null {
   const said = wordsOf(note)
   if (!said.length) return null
-  let best: { id: string; words: number } | null = null
+  let best: { id: string; words: number; whole: boolean; length: number } | null = null
   for (const goal of goals) {
     if (goal.done) continue
     const words = wordsOf(goal.name)
     const matched = words.filter((w) => said.some((s) => s === w || (s.length >= 4 && w.startsWith(s)) || (w.length >= 4 && s.startsWith(w)))).length
     // Every word that was typed has to belong to the goal, or every word of the goal has to be there.
-    if (matched && (matched === words.length || matched >= said.length) && matched > (best?.words ?? 0)) best = { id: goal.id, words: matched }
+    if (!matched || (matched < words.length && matched < said.length)) continue
+    // "Laptop" is the goal called that, not the one for a laptop bag.
+    const next = { id: goal.id, words: matched, whole: matched === words.length, length: words.length }
+    if (!best || matched > best.words || (matched === best.words && (next.whole === best.whole ? next.length < best.length : next.whole))) best = next
   }
   return best && best.id
 }

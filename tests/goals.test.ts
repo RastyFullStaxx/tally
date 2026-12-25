@@ -12,7 +12,8 @@ import { goalNamed, goalNews, isUsed, paceOf, reachOf, replanned, savingsOf } fr
 import { intoGoal, withGoal, withoutGoal } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import type { Data, Entry, SavingGoal } from "../src/lib/model.ts"
-import { readLine, readMany, type Pots } from "../src/lib/parse.ts"
+import type { Pots } from "../src/lib/goal-line.ts"
+import { readLine, readLines, readMany } from "../src/lib/parse.ts"
 
 const TODAY = "2026-12-10"
 let n = 0
@@ -345,8 +346,17 @@ function says(line: string, savings: Pots | undefined = POTS): string {
   return (readMany(line, context) ?? [readLine(line, context)])
     .map((r) => {
       if (r.kind !== "entry") return r.kind
-      const { category, income, amount, note, goal, covered } = r.draft
-      return [category === "savings" ? (income ? "out" : "in") : category, amount / 100, `(${note})`, goal === "" ? "savings" : goal, covered && covered / 100].filter((x) => x !== undefined).join(" ")
+      const { category, income, amount, note, goal, covered, people } = r.draft
+      return [
+        category === "savings" ? (income ? "out" : "in") : category,
+        amount / 100,
+        `(${note})`,
+        goal === "" ? "savings" : goal,
+        covered && covered / 100,
+        people && `with ${people.map((p) => `${p.name || "others"} ${p.amount / 100}`).join(", ")}`,
+      ]
+        .filter((x) => x !== undefined)
+        .join(" ")
     })
     .join(" + ")
 }
@@ -365,6 +375,7 @@ test("a line names its goal, going in and coming out", () => {
     "withdraw 500 from japan trip": "out 500 (japan trip) jp",
     "500 from laptop": "out 500 (laptop) lap",
     "took 500 from laptop fund": "out 500 (laptop) lap",
+    "took 500 from laptop": "out 500 (laptop) lap",
     "kuha 500 sa ipon": "out 500 ()",
   }))
     assert.equal(says(line), want, line)
@@ -390,6 +401,169 @@ test("something bought with savings is spending that savings paid for", () => {
   }))
     assert.equal(says(line), want, line)
   assert.equal(says("laptop 39000 from savings", { total: 0, goals: [] }), "shopping 39000 (laptop) savings", "nothing logged there: your word counts")
+})
+
+/** What each line says with these goals open, each holding this many pesos. */
+const pots = (held: Record<string, number>): Pots => ({
+  total: Object.values(held).reduce((n, x) => n + x * 100, 0),
+  goals: Object.entries(held).map(([name, saved]) => ({ goal: { id: name, name, amount: 9000000 }, saved: saved * 100 })),
+})
+const table = (name: string, held: Record<string, number>, lines: Record<string, string>) =>
+  test(name, () => {
+    for (const [line, want] of Object.entries(lines)) assert.equal(says(line, pots(held)), want, line)
+  })
+
+table(
+  "whatever a goal is called, putting money in it and taking it out is about that goal",
+  {
+    "First 100k": 1000,
+    "May 15 wedding": 1000,
+    "Japan 2028": 1000,
+    "50k challenge": 1000,
+    "Emergency cash": 1000,
+    GCash: 1000,
+    "Move out": 9000,
+    Paluwagan: 1000,
+    "Condo deposit": 9000,
+    "Niño party": 1000,
+    Savings: 100,
+  },
+  {
+    "save 500 first 100k": "in 500 (first 100k) First 100k",
+    "save 500 may 15 wedding": "in 500 (may 15 wedding) May 15 wedding",
+    "save 500 japan 2028": "in 500 (japan 2028) Japan 2028",
+    "save 500 50k challenge": "in 500 (50k challenge) 50k challenge",
+    "save 500 first 100k, 300 japan 2028": "in 500 (first 100k) First 100k + in 300 (japan 2028) Japan 2028",
+    "withdraw 500 emergency cash": "out 500 (emergency cash) Emergency cash",
+    "withdraw 500 gcash": "out 500 (gcash) GCash",
+    "withdraw 500 paluwagan": "out 500 (paluwagan) Paluwagan",
+    "paluwagan 500": "in 500 (paluwagan) Paluwagan",
+    "move out 8000 from savings": "other 8000 (move out) Move out",
+    "condo deposit 8000 from savings": "bills 8000 (condo deposit) Condo deposit",
+    "save 500 nino party": "in 500 (nino party) Niño party",
+    "cake 500 from nino party": "food 500 (cake) Niño party",
+    "save 500 savings": "in 500 (savings) Savings",
+    // "From savings" is all of them, whatever one of them is called.
+    "medicine 700 from savings": "health 700 (medicine) savings",
+    // Not about savings, so a name is only a word.
+    "gcash load 100": "bills 100 (gcash load)",
+    "wedding gift 1500": "shopping 1500 (wedding gift)",
+  }
+)
+
+table(
+  "moving savings between goals is one entry out and one in, and never spending",
+  { Laptop: 40000, "Japan trip": 500 },
+  {
+    "transfer 500 from savings to japan trip": "out 500 () + in 500 (japan trip) Japan trip",
+    "save 500 from savings to japan trip": "out 500 () + in 500 (japan trip) Japan trip",
+    "transfer 500 from laptop to japan trip": "out 500 (laptop) Laptop + in 500 (japan trip) Japan trip",
+    "move 500 to japan trip from laptop yesterday": "out 500 (laptop) Laptop + in 500 (japan trip) Japan trip",
+    "transfer 500 to japan trip": "in 500 (japan trip) Japan trip",
+    "put 500 in laptop": "in 500 (laptop) Laptop",
+    "lipat 500 sa laptop": "in 500 (laptop) Laptop",
+    "500 from savings to gcash": "out 500 (gcash)",
+    "transfer 500 to ana": "other 500 (transfer to ana)",
+  }
+)
+
+table(
+  "words that say money came in, came back or was borrowed win over a goal's name",
+  { Mama: 5000, Rent: 5000, Gas: 5000 },
+  {
+    "received 500 from mama": "income 500 (received from mama)",
+    "allowance 3000 from mama": "income 3000 (allowance from mama)",
+    "borrowed 700 from mama": "income 700 (borrowed from mama) with Mama 700",
+    "gift from mama 500": "income 500 (gift from mama)",
+    "500 from mama": "income 500 (from mama)",
+    "income from rent 5000": "income 5000 (income from rent)",
+    "refund from gas 50": "transport 50 (refund from gas)",
+    "rent 5000": "bills 5000 (rent)",
+    "gas 500": "transport 500 (gas)",
+    "save 500 mama": "in 500 (mama) Mama",
+    "gift 500 from mama savings": "shopping 500 (gift) Mama",
+  }
+)
+
+table(
+  "savings can pay for a split bill, a receipt or a loan",
+  { Laptop: 40000, "Japan trip": 500 },
+  {
+    "dinner 1200 split 3 from laptop": "food 1200 (dinner) Laptop with others 800",
+    "puregold 2000 from savings: food 1500, health 500": "food 2000 (puregold) savings",
+    "lent ben 500 from my savings": "other 500 (lent ben) savings with Ben 500",
+    "pautang kay ana 300 galing sa ipon": "other 300 (pautang kay ana) savings with Ana 300",
+    "bayad utang kay ben 500 from ipon": "other 500 (bayad utang kay ben) savings with Ben 500",
+    "laptop 39000 out of savings": "shopping 39000 (laptop) Laptop",
+    "laptop 39000 paid with savings": "shopping 39000 (laptop) Laptop",
+    "used 39000 of savings for laptop": "shopping 39000 (laptop) Laptop",
+    "interest from savings 50": "in 50 (interest)",
+    "interest 50 from savings account": "in 50 (interest)",
+    "laptop 45000, 30000 from savings": "shopping 45000 (laptop) Laptop 30000",
+    // Two things on one line don't use the same money twice.
+    "laptop 30000 from savings, laptop case 20000 from savings": "shopping 30000 (laptop) Laptop + shopping 20000 (laptop case) Laptop 10000",
+  }
+)
+
+test("an empty goal doesn't pay for what the other savings can", () => {
+  assert.equal(says("laptop 45000 from savings", pots({ Laptop: 0, "Japan trip": 60000 })), "shopping 45000 (laptop) savings")
+  assert.equal(says("ticket 8000 from japan trip", pots({ Laptop: 9000, "Japan trip": 0 })), "leisure 8000 (ticket) Japan trip", "unless the line says so")
+})
+
+test("the goal called exactly that wins, in whatever order they come", () => {
+  for (const names of [
+    ["Laptop bag", "Laptop"],
+    ["Laptop", "Laptop bag"],
+  ]) {
+    const held = pots(Object.fromEntries(names.map((name) => [name, 1000])))
+    assert.deepEqual(
+      [says("save 500 laptop", held), says("save 500 laptop bag", held), says("save 500 bag", held)],
+      ["in 500 (laptop) Laptop", "in 500 (laptop bag) Laptop bag", "in 500 (bag) Laptop bag"]
+    )
+  }
+})
+
+test("something savings will pay for later is written down when it happens", () => {
+  const read = readLine("ticket 5000 from japan trip dec 20", { today: TODAY, savings: POTS })
+  assert.deepEqual(read, { kind: "hint", text: "20 December hasn't come yet. Write it down when it does" })
+})
+
+test("pasted lines each use what the ones before them left", () => {
+  const paste = (text: string) => readLines(text, { today: TODAY, savings: pots({ Laptop: 40000 }) }).readings.map((r) => r.draft.covered)
+  assert.deepEqual(paste("laptop 30000 from savings\nlaptop bag 20000 from savings"), [undefined, 1000000])
+  assert.deepEqual(paste("save 5000 laptop\nlaptop 45000 from savings"), [undefined, undefined])
+})
+
+test("the button on every goal writes a line that comes back to it", () => {
+  const names = [
+    "Laptop",
+    "First 100k",
+    "May 15 wedding",
+    "GCash",
+    "Emergency cash",
+    "Mama",
+    "Rent",
+    "Savings",
+    "Ipon",
+    "Balance",
+    "Refund",
+    "Ana & Ben",
+    "C++ course (2027)",
+    "🏝️ Boracay",
+    "Bahay ni Lola",
+    "Dinner split 3",
+  ]
+  for (const name of names) {
+    const held = pots({ [name]: 9000, Other: 9000 })
+    const at = (line: string) => says(line, held)
+    assert.ok(at(`save 500 ${name.toLowerCase()}`).startsWith("in 500 ") && at(`save 500 ${name.toLowerCase()}`).endsWith(` ${name}`), `${name}: ${at(`save 500 ${name.toLowerCase()}`)}`)
+    assert.ok(at(`withdraw 500 ${name.toLowerCase()}`).startsWith("out 500 ") && at(`withdraw 500 ${name.toLowerCase()}`).endsWith(` ${name}`), `${name}: ${at(`withdraw 500 ${name.toLowerCase()}`)}`)
+    if (!/savings|ipon/i.test(name))
+      assert.ok(
+        at(`${name.toLowerCase()} 5000 from savings`).endsWith(` ${name}`) && !/^(?:in|out) /.test(at(`${name.toLowerCase()} 5000 from savings`)),
+        `${name}: ${at(`${name.toLowerCase()} 5000 from savings`)}`
+      )
+  }
 })
 
 test("a goal named like someone you know leaves their name to them", () => {

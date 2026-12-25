@@ -2,7 +2,8 @@
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { formatPeso } from "./format.ts"
 import { fromSavings, isExpense, isIncome, isLoan, isRefund, isSaving, mine, spending, type Entry, type SavingGoal } from "./model.ts"
-import { pricesIn, type Draft, type Pots } from "./parse.ts"
+import type { Pots } from "./goal-line.ts"
+import { pricesIn, type Draft } from "./parse.ts"
 import { fold } from "./words.ts"
 
 type Line = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people" | "goal" | "covered">
