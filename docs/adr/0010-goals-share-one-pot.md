@@ -15,9 +15,13 @@ wreck the month [2][3].
 
 - **One pot, many parts.** An entry can name the goal its money goes to (`goal`). One goal can take every saving that names
   none (`rest`). What a goal holds is worked out, never stored, so the parts always add up to the whole. A real balance you
-  type moves the whole, and the goal that takes the rest moves with it.
+  type moves the whole, and the goal that takes the rest moves with it. What was there before Tally stays in the whole when its
+  goal is finished or removed.
 - **No types to pick.** A goal has a name, and if you like an amount, and a date or an amount a month. After it's used it's
-  done, comes back every year, or fills up again.
+  done, comes back every year, or fills up again. What was paid from a goal that's done after use counts as reached, so it asks
+  for nothing more.
+- **A big bill gets a goal of its own.** The card about it, and the one on payday, open a goal with its name, amount and date
+  filled in. From then on the goal's card says it, and the money for it isn't in any other goal.
 - **What a month asks for** is what's left over the months to the date, this one included [4]. It goes by what was there when
   the month began, so it holds still while you pay into it, and a missed month spreads over the rest by itself. Paying what it
   asks lands exactly on the target by the date, tried on 500 random plans.
@@ -25,7 +29,7 @@ wreck the month [2][3].
   both figures and offers a later date. Changing the amount or the date begins the plan again.
 - **When it gets there is a range**, from how much your months differ, or only the earliest month when the range is too wide.
 - **Paid from savings.** An expense can say it was paid from a goal, all of it or a part. That part isn't this month's
-  spending, and it isn't in the budget, the forecast or "above your usual".
+  spending, and it isn't in the budget, the forecast or "above your usual". It still pays the bill it was for.
 - **Kept back first** is a switch on a goal, off by default. What the month asks for then comes off what's left to spend
   before anything is spent, and typing the saving changes nothing, because it was already taken off.
 - `Data.goal` is still written, equal to the first goal, for versions that know no other.

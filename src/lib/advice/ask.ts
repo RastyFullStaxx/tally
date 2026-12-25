@@ -1,16 +1,16 @@
 // Questions a person would ask someone who knows their money, answered from the notebook with the sums shown. Only the ones
 // it can answer today are offered, so an answer is never "not enough data".
-import { billsOf, dueBetween } from "../bills.ts"
+import { billsOf, billWord, comingBills, dateAt, dueBetween, type Bill } from "../bills.ts"
 import { between, total } from "../book.ts"
 import { dayOf, daysBetween, longDate, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
-import { completeness, forecastMonth, MOST_DAYS } from "../forecast.ts"
+import { completeness, ENOUGH_DAYS, forecastMonth, MOST_DAYS } from "../forecast.ts"
 import { formatPesoWhole as pesos, roundDown } from "../format.ts"
 import type { Cadence } from "../model.ts"
-import { days, isChoice, list, nameOf, row, short, up, type Line } from "./card.ts"
-import { fullMonths, topItems, type Facts } from "./facts.ts"
+import { billRows, days, isChoice, list, nameOf, row, rows, short, up, type Line } from "./card.ts"
+import { fullMonths, isInstallment, topItems, type Facts } from "./facts.ts"
 import { isMeal, surprisesOf } from "./habits.ts"
 import { runsOut } from "./safety.ts"
-import { nextGoal, reachText, spare } from "./saving.ts"
+import { inGoal, nextGoal, reachText, spare } from "./saving.ts"
 
 export type Reply = { headline: string; detail: string; sums: Line[] }
 export type Question = { id: string; ask: string; reply: Reply }
@@ -24,14 +24,19 @@ function lasts(f: Facts): Reply | null {
   const until = shortDate(ahead.payday ?? shiftDay(ahead.end, 1))
   const pay = ahead.payday ? "payday, around " : ""
   const out = runsOut(f)
+  // Days nobody logged only make needs look smaller: a no still holds, and a yes doesn't.
+  if (!out && f.complete.share < ENOUGH_DAYS) return null
   const free = cash.amount - ahead.dueTotal
   const each = roundDown(free / (ahead.days + 1))
   return {
-    headline: out ? `Not at your usual pace` : `Yes, ${pesos(Math.max(0, each))} a day until ${until}`,
+    // Next to nothing in hand the day before pay isn't a yes, though nothing more is needed until then.
+    headline: out ? `Not at your usual pace` : each > 0 ? `Yes, ${pesos(each)} a day until ${until}` : `${pesos(free)} is left until ${until}`,
     detail: out
-      ? `It would run out around ${longDate(out)}. ${each > 0 ? `${pesos(each)} a day gets you to ${pay}${until}.` : "The bills alone need more than that."}`
-      : `Your needs come to about ${pesos(basics)} a day, bills apart.`,
-    sums: [["In hand", pesos(cash.amount)], ...row(`Bills until ${until}`, -ahead.dueTotal), ["Days", String(ahead.days + 1)], ["Needs, a day", pesos(basics)]],
+      ? `It would run out around ${longDate(out)}. ${each > 0 ? `${pesos(each)} a day gets you to ${pay}${until}.` : free < 0 ? "The bills alone need more than that." : "It isn't enough for the days until then."}`
+      : !ahead.days
+        ? `Pay usually comes tomorrow. A day of needs takes about ${pesos(basics)}.`
+        : `Your needs come to about ${pesos(basics)} a day, bills apart.`,
+    sums: [["In hand", pesos(cash.amount)], ...billRows(f, until), ["Days, today included", String(ahead.days + 1)], ["Needs, a day", pesos(basics)]],
   }
 }
 
@@ -45,13 +50,14 @@ function lastPay(f: Facts): Reply | null {
   if (spent <= 0) return null
   const by = new Map<string, number>()
   for (const s of spends) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
-  const top = [...by].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
+  const all = [...by].map(([c, amount]) => ({ name: nameOf(f, c), amount })).sort((a, b) => b.amount - a.amount)
+  const top = all.filter((c) => c.amount > 0).slice(0, 2)
   const early = total(spends.filter((s) => daysBetween(pay.last.date, s.date) <= 3))
   const saved = total(between(f.book.savings, pay.last.date, f.today).filter((s) => s.amount > 0))
   return {
     headline: `${pesos(spent)} of ${pesos(came)} so far`,
-    detail: `${pesos(early)} of it went in the first 4 days. Most was ${list(top.slice(0, 2).map(([c]) => nameOf(f, c).toLowerCase()))}.`,
-    sums: [["Came in", `${pesos(came)}, ${shortDate(pay.last.date)}`], ...top.slice(0, 5).map(([c, n]): Line => [nameOf(f, c), pesos(n)]), ...row("Put aside", saved)],
+    detail: `${pesos(early)} of it went in the first 4 days. Most was ${list(top.map((c) => c.name.toLowerCase()))}.`,
+    sums: [["Came in", `${pesos(came)}, ${shortDate(pay.last.date)}`], ...rows(all, 6), ...row("Put aside", saved)],
   }
 }
 
@@ -95,52 +101,68 @@ function owing(f: Facts): Reply | null {
   const people = f.people.filter((p) => p.balance < 0)
   if (!installments.length && !people.length) return null
   const [left, borrowed] = [total(installments.map((b) => ({ amount: b.amount * b.left! }))), -total(people.map((p) => ({ amount: p.balance })))]
-  const last = installments.map((b) => ({ b, months: b.left! / PER_MONTH[b.every] })).sort((a, b) => b.months - a.months)[0]
+  const last = installments.map((b) => ({ name: b.name, date: dateAt(b.every, b.due, b.left! - 1) })).sort((a, b) => (a.date < b.date ? 1 : -1))[0]
   return {
     headline: `${pesos(left + borrowed)} in all`,
-    detail: last
-      ? `${short(last.b.name)} ends last, around ${monthName(shiftMonth(f.month, Math.max(0, Math.ceil(last.months) - 1)))} ${shiftMonth(f.month, Math.max(0, Math.ceil(last.months) - 1)).slice(0, 4)}.`
-      : "No installments, only what's between you and others.",
-    sums: [...installments.map((b): Line => [`${short(b.name, 20)}, ${b.left} left`, pesos(b.amount * b.left!)]), ...people.slice(0, 5).map((p): Line => [p.name || "The others", pesos(-p.balance)])],
+    detail: last ? `${short(last.name)} ends last, around ${monthName(last.date)} ${last.date.slice(0, 4)}.` : "No installments, only what's between you and others.",
+    sums: rows(
+      [...installments.map((b) => ({ name: `${short(b.name, 20)}, ${b.left} left`, amount: b.amount * b.left! })), ...people.map((p) => ({ name: p.name || "The others", amount: -p.balance }))],
+      8
+    ),
   }
 }
 
+/** After the name of a bill that Tally isn't sure of. */
+const likely = ({ sure }: Bill) => (sure ? "" : ", likely")
+
 /** What's coming in the next three months besides the usual monthly bills. */
 function comingUp(f: Facts): Reply | null {
-  const due = dueBetween(f.bills, f.today, shiftDay(f.today, 90))
+  // The whole of each, whoever or whatever pays it.
+  const due = dueBetween(comingBills(f.data, f.today), f.today, shiftDay(f.today, 90)).map(({ bill, date }) => ({ bill, date, amount: bill.amount }))
   if (!due.length) return null
   const rare = due.filter((d) => d.bill.every === "quarter" || d.bill.every === "year" || d.bill.times === 1)
   const biggest = due.reduce((a, b) => (b.amount > a.amount ? b : a))
+  const all = total(due)
   return {
-    headline: `${pesos(total(due))} of bills in 90 days`,
+    headline: `${pesos(all)} of ${billWord(all, total(due.filter((d) => !d.bill.sure)))} in 90 days`,
     detail: rare.length
-      ? `Not monthly: ${list(rare.slice(0, 2).map((d) => `${short(d.bill.name, 16)} on ${shortDate(d.date)}`))}.`
-      : `The biggest is ${short(biggest.bill.name)}, ${pesos(biggest.amount)} on ${shortDate(biggest.date)}.`,
-    sums: due.slice(0, 7).map((d): Line => [`${shortDate(d.date)} ${short(d.bill.name, 18)}`, pesos(d.amount)]),
+      ? `Not monthly: ${list(rare.slice(0, 2).map((d) => `${short(d.bill.name, 16)} on ${shortDate(d.date)}${likely(d.bill)}`))}.`
+      : `The biggest is ${short(biggest.bill.name)}, ${biggest.bill.sure ? "" : "likely "}${pesos(biggest.amount)} on ${shortDate(biggest.date)}.`,
+    sums: rows(
+      due.map((d) => ({ name: `${shortDate(d.date)} ${short(d.bill.name, 18)}${likely(d.bill)}`, amount: d.amount })),
+      8
+    ),
   }
 }
 
 /** How much of a month is gone before it starts: bills against usual income, or against the budget. */
 function spokenFor(f: Facts): Reply | null {
-  const fixed = Math.round(total(f.bills.filter((b) => b.left !== 0 && b.times !== 1).map((b) => ({ amount: b.amount * PER_MONTH[b.every] }))))
+  const monthly = comingBills(f.data, f.today)
+    .filter((b) => b.left !== 0 && b.times !== 1)
+    .map((bill) => ({ bill, amount: bill.amount * PER_MONTH[bill.every] }))
+    .sort((a, b) => b.amount - a.amount)
+  const fixed = Math.round(total(monthly))
   const [of, what] = f.usual && f.usual.income > 0 ? [f.usual.income, "a usual month's income"] : f.plan ? [f.plan.amount, "the budget"] : [0, ""]
   if (!fixed || !of) return null
   return {
     headline: `${pesos(fixed)} a month, ${Math.round((fixed / of) * 100)}% of ${what}`,
     detail: `That leaves about ${pesos(Math.max(0, of - fixed))} for everything else.`,
-    sums: f.bills.filter((b) => b.left !== 0 && b.times !== 1).sort((a, b) => b.amount * PER_MONTH[b.every] - a.amount * PER_MONTH[a.every]).slice(0, 7).map((b): Line => [short(b.name, 24), pesos(b.amount * PER_MONTH[b.every])]), // prettier-ignore
+    sums: rows(
+      monthly.map((b) => ({ name: `${short(b.bill.name, 24)}${likely(b.bill)}`, amount: b.amount })),
+      8
+    ),
   }
 }
 
 /** How long the money lasts with nothing coming in, on needs and bills alone. */
 function runway(f: Facts): Reply | null {
   if (!f.cash.known || !f.usual || f.usual.essentials <= 0) return null
-  const have = Math.max(0, f.cash.amount) + Math.max(0, f.savings.amount)
+  const have = Math.max(0, f.cash.amount) + Math.max(0, f.pots.total)
   const months = have / f.usual.essentials
   return {
     headline: months >= 2 ? `About ${Math.floor(months * 2) / 2} months` : `About ${days(Math.floor(months * 30))}`,
     detail: "On needs and bills alone, with nothing coming in and savings used too.",
-    sums: [["In hand", pesos(f.cash.amount)], ["Put aside", pesos(Math.max(0, f.savings.amount))], ["Needs and bills, a month", pesos(f.usual.essentials)]], // prettier-ignore
+    sums: [["In hand", pesos(Math.max(0, f.cash.amount))], ["Put aside", pesos(Math.max(0, f.pots.total))], ["Needs and bills, a month", pesos(f.usual.essentials)]], // prettier-ignore
   }
 }
 
@@ -148,7 +170,8 @@ function runway(f: Facts): Reply | null {
 function trim(f: Facts): Reply | null {
   const from = shiftDay(f.today, -27)
   if (!f.book.first || f.book.first > from) return null
-  const spends = between(f.book.spends, from, f.today).filter((s) => isChoice(f, s.category) && s.amount > 0 && !f.odd.includes(s) && !isMeal(s.item))
+  const owed = isInstallment(f)
+  const spends = between(f.book.spends, from, f.today).filter((s) => isChoice(f, s.category) && s.amount > 0 && !f.odd.includes(s) && !isMeal(s.item) && !owed(s))
   const by = new Map<string, number>()
   for (const s of spends) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
   const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 3)
@@ -192,7 +215,7 @@ function goalWhen(f: Facts): Reply | null {
       : sooner >= 1
         ? `${pesos(more)} more a month gets it about ${sooner === 1 ? "a month" : `${sooner} months`} sooner.`
         : "It's nearly there.",
-    sums: [["Put aside", `${pesos(g.saved)} of ${pesos(g.goal.amount)}`], ["Your pace", `about ${pesos(g.pace)} a month`]], // prettier-ignore
+    sums: [...inGoal(g), ["Your pace", `about ${pesos(g.pace)} a month`]], // prettier-ignore
   }
 }
 
@@ -205,11 +228,14 @@ function saveNow(f: Facts): Reply | null {
   return {
     headline: half >= 10000 ? `About ${pesos(half)} is safe to put aside` : "Not today, it's needed until pay",
     detail:
-      half >= 10000 ? `That's half of what's free after bills and needs until ${until}. The other half is for surprises.` : `Bills and needs until ${until} come to about ${pesos(f.ahead.need)}.`,
+      half >= 10000
+        ? `That's half of what's free after bills and needs until ${until}. The other half is for surprises.`
+        : f.ahead.need
+          ? `Bills and needs until ${until} come to about ${pesos(f.ahead.need)}.`
+          : `${pesos(free)} is all there is until ${until}.`,
     sums: [
-      ...(f.cash.known ? [["In hand", pesos(f.cash.amount)] as Line] : []),
-      ...row(`Bills until ${until}`, f.ahead.dueTotal),
-      ...row("Likely bills", f.ahead.likely),
+      [f.cash.known ? "In hand" : "Left of the last pay", pesos(free + f.ahead.need)],
+      ...billRows(f, until),
       [`Needs for ${days(f.ahead.days)}`, pesos(f.basics * f.ahead.days)],
       ["Free", pesos(free)],
     ],
@@ -226,12 +252,18 @@ function trackRecord(f: Facts): Reply | null {
   const data = { ...f.data, entries: f.data.entries.filter((e) => e.date <= then) }
   const said = forecastMonth(data, then, billsOf(data, then))
   if (said.trust === "none") return null
+  const sums: Line[] = [["Likely total then", pesos(said.total)], ["It came to", pesos(m.spent)]] // prettier-ignore
+  const before = `On 15 ${monthName(month)} Tally would have said`
+  // Only one figure was shown, so there's no range that held or missed.
+  const out = pesos(Math.abs(m.spent - said.total))
+  if (said.trust === "point")
+    return { headline: out === pesos(0) ? "Last month it was right" : `Last month it was ${out} out`, detail: `${before} about ${pesos(said.total)}. It came to ${pesos(m.spent)}.`, sums }
   const held = m.spent >= said.low && m.spent <= said.high
   const off = Math.round((Math.abs(m.spent - said.total) / Math.max(1, m.spent)) * 100)
   return {
     headline: held ? `Last month it held` : `Last month it missed`,
-    detail: `On 15 ${monthName(month)} Tally would have said ${pesos(up(said.low, 500))} to ${pesos(up(said.high, 500))}. It came to ${pesos(m.spent)}, ${off}% from the middle.`,
-    sums: [["Likely total then", pesos(said.total)], ["It came to", pesos(m.spent)]], // prettier-ignore
+    detail: `${before} ${pesos(up(said.low, 500))} to ${pesos(up(said.high, 500))}. It came to ${pesos(m.spent)}, ${off}% from the middle.`,
+    sums,
   }
 }
 

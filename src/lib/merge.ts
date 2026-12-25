@@ -256,7 +256,7 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
         typeof g.name === "string" &&
         (isAmountLike(g.amount) || g.amount === 0) &&
         time(g.at) !== null &&
-        [g.by, g.from].every((d) => optional(d, isDay)) &&
+        [g.by, g.from, g.since].every((d) => optional(d, isDay)) &&
         optional(g.each, isAmountLike) &&
         optional(g.again, (v) => v === "year" || v === "refill") &&
         optional(g.done, isDay) &&

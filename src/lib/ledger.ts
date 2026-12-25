@@ -1,5 +1,7 @@
 // Changing the notebook. Every change is a pure function from one `Data` to the next, stamped with the time, so two
 // copies of the notebook (another tab, a backup, one day another phone) can always be merged without losing anything.
+import { localDate } from "./dates.ts"
+import { restOf } from "./goals.ts"
 import type { Draft } from "./parse.ts"
 import {
   FIRST_GOAL,
@@ -105,8 +107,23 @@ export function withGoal(data: Data, goal: SavingGoal): Data {
   return { ...data, goals, goal: firstGoal(goals), stamps: touch(data, "goal", goal.at) }
 }
 
-/** Removes a goal. What was put aside for it stays in savings, for no goal or for the one that takes the rest. */
+/** Gives savings to a goal, whatever they were for before. */
+export function intoGoal(data: Data, ids: readonly string[], goal: string, now: number): Data {
+  if (!ids.length) return data
+  const moved = new Set(ids)
+  return { ...data, entries: data.entries.map((e) => (moved.has(e.id) ? { ...e, goal, updatedAt: stamp(now, changedAt(e)) } : e)) }
+}
+
+/**
+ * Removes a goal. What was put aside for it stays in savings, for no goal or for the one that takes the rest. What was there
+ * before Tally is written on the goal only, so it moves to the one that takes the rest. Without one, the goal stays as a
+ * finished one, or that money would vanish. A savings balance you typed has that money in it, so then nothing has to stay.
+ */
 export function withoutGoal(data: Data, id: string, now: number): Data {
+  const gone = data.goals?.find((g) => g.id === id)
+  const rest = restOf((data.goals ?? []).filter((g) => g.id !== id))
+  if (gone?.start && !rest && !data.checks?.some((c) => c.of === "savings")) return withGoal(data, { ...gone, done: gone.done ?? localDate(new Date(now)), at: now })
+  if (gone?.start && rest) data = withGoal(data, { ...rest, start: (rest.start ?? 0) + gone.start, at: now })
   const goals = (data.goals ?? []).filter((g) => g.id !== id)
   return { ...data, goals, goal: firstGoal(goals), deleted: { ...data.deleted, [id]: stamp(now, known(data, data.goals, id)) }, stamps: touch(data, "goal", now) }
 }

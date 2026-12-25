@@ -1,7 +1,7 @@
 // What this month will come to: what's spent, the bills still to come, and everyday spending at its daily rate for the
 // days left, with a range that should hold 8 times in 10. Measured with `npm run eval:forecast`.
-import { dueTotal, likelyBills, middle, paymentOf, type Bill } from "./bills.ts"
-import { between, bookOf, monthBook, type Spend } from "./book.ts"
+import { comingBills, dueThisMonth, middle, paymentOf, type Bill } from "./bills.ts"
+import { between, bookOf, monthBook, total, type Spend } from "./book.ts"
 import { dayNumber, dayOf, daysIn, fromDayNumber, monthOf, shiftMonth } from "./dates.ts"
 import type { Data } from "./model.ts"
 
@@ -10,7 +10,7 @@ export type Completeness = { days: number; logged: number; share: number }
 
 export type Forecast = {
   spent: number
-  due: number // bills still to come, the likely ones included
+  due: number // bills still to come, the likely ones included, less what their goals pay
   likely: number // of those, the ones Tally hasn't seen often enough to be sure of
   rate: number // everyday spending a day
   total: number
@@ -180,8 +180,9 @@ export function forecastMonth(data: Data, today: string, bills: readonly Bill[])
   const days = everyday(data, today, bills)
   const at = days.spent.length - 1
   const { spent } = monthBook(book, month)
-  const likely = dueTotal(likelyBills(data, today), today)
-  const due = dueTotal(bills, today) + likely
+  const coming = dueThisMonth(comingBills(data, today), today)
+  const due = total(coming)
+  const likely = total(coming.filter((d) => !d.bill.sure))
   const rate = rateOn(days, at, day)
   const left = daysIn(month) - day
 

@@ -29,7 +29,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "bills":
       return <BillsSheet data={data} today={today} add={sheet.add} />
     case "goals":
-      return <GoalsSheet data={data} today={today} id={sheet.id} add={sheet.add} />
+      return <GoalsSheet data={data} today={today} id={sheet.id} add={sheet.add} draft={sheet.goal} />
     case "person":
       return <PersonSheet data={data} personKey={sheet.who} />
     case "search":

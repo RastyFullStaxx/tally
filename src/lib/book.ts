@@ -1,17 +1,18 @@
 // The Book: everything that adds up money reads this instead of the raw entries. It's built in one pass, sorted once,
 // and remembered for as long as the entries don't change, so a screen full of figures costs one walk of the notebook.
 // In the Book every spend is already your own share, in its own category (see `spending` in model.ts). What was paid from
-// savings isn't one: that money left the month it was put aside in.
+// savings isn't one: that money left the month it was put aside in. It still pays a bill, so bills are matched with `payments`.
 import { keyOf } from "./categories.ts"
-import { fromSavings, isIncome, isSaving, mine, spending, type Entry, type ExpenseId } from "./model.ts"
+import { fromSavings, isIncome, isSaving, mine, othersShare, spending, type Entry, type ExpenseId } from "./model.ts"
 import { daysIn, monthOf } from "./dates.ts"
 import { itemKeys } from "./items.ts"
 
 /**
  * One piece of spending. `amount` is negative for a refund. `item` is what it was, without the details ("grab").
- * `category` is a key, so one of your own is apart from the built-in one it's like, which is `base`.
+ * `category` is a key, so one of your own is apart from the built-in one it's like, which is `base`. `moved` is what left your
+ * hand for it: other people's shares are in that, and what savings paid.
  */
-export type Spend = { id: string; date: string; amount: number; category: string; base: ExpenseId; note: string; item: string; at: number; whole: boolean }
+export type Spend = { id: string; date: string; amount: number; category: string; base: ExpenseId; note: string; item: string; at: number; whole: boolean; moved: number }
 export type Money = { id: string; date: string; amount: number; note: string; item: string; at: number; goal?: string; paid?: boolean }
 
 export type MonthBook = {
@@ -32,6 +33,7 @@ export type Book = {
   size: number
   first: string | null // the first day with an entry
   spends: Spend[] // oldest first
+  payments: Spend[] // the same with what savings paid still in them: what a bill is paid with
   incomes: Money[]
   savings: Money[] // negative when taken out, or (`paid`) when something was bought with it
   months: Map<string, MonthBook>
@@ -58,7 +60,7 @@ export const spentOn = (month: MonthBook, key: string) => month.byCategory.get(k
 function build(entries: readonly Entry[]): Book {
   const sorted = [...entries].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt))
   const items = itemKeys(sorted)
-  const book: Book = { size: entries.length, first: sorted[0]?.date ?? null, spends: [], incomes: [], savings: [], months: new Map(), logged: new Set() }
+  const book: Book = { size: entries.length, first: sorted[0]?.date ?? null, spends: [], payments: [], incomes: [], savings: [], months: new Map(), logged: new Set() }
   let month: MonthBook | undefined
   sorted.forEach((e, i) => {
     const key = monthOf(e.date)
@@ -80,7 +82,18 @@ function build(entries: readonly Entry[]): Book {
       month.income += amount
       return
     }
-    let pieces = spending(e)
+    const parts = spending(e)
+    // Other people's shares go with the entry's own category.
+    let pieces = parts.map((p, i): Spend => ({
+      ...base,
+      note: p.note ?? e.note,
+      amount: p.amount,
+      category: keyOf(p),
+      base: p.category,
+      whole: parts.length === 1,
+      moved: p.amount + (i || e.income ? 0 : othersShare(e)),
+    }))
+    book.payments.push(...pieces)
     let covered = fromSavings(e)
     if (covered) {
       book.savings.push({ ...base, amount: -covered, goal: e.goal, paid: true })
@@ -96,14 +109,13 @@ function build(entries: readonly Entry[]): Book {
         })
         .filter((p) => p.amount > 0)
     }
-    for (const p of pieces) {
-      const spend: Spend = { ...base, note: p.note ?? e.note, amount: p.amount, category: keyOf(p), base: p.category, whole: pieces.length === 1 }
+    for (const spend of pieces) {
       book.spends.push(spend)
       month.spends.push(spend)
-      month.spent += p.amount
-      month.daily[Number(e.date.slice(8, 10)) - 1] += p.amount
-      month.byCategory.set(spend.category, spentOn(month, spend.category) + p.amount)
-      if (p.category === "bills") month.bills += p.amount
+      month.spent += spend.amount
+      month.daily[Number(e.date.slice(8, 10)) - 1] += spend.amount
+      month.byCategory.set(spend.category, spentOn(month, spend.category) + spend.amount)
+      if (spend.base === "bills") month.bills += spend.amount
     }
   })
   return book

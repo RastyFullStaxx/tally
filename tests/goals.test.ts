@@ -8,9 +8,9 @@ import { budgetPlan, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow } from "../src/lib/cash.ts"
 import { shiftDay, shiftMonth } from "../src/lib/dates.ts"
 import { detailOf, previewOf } from "../src/lib/describe.ts"
-import { goalNamed, paceOf, reachOf, savingsOf } from "../src/lib/goals.ts"
-import { withGoal, withoutGoal } from "../src/lib/ledger.ts"
-import { readData } from "../src/lib/merge.ts"
+import { goalNamed, goalNews, isUsed, paceOf, reachOf, replanned, savingsOf } from "../src/lib/goals.ts"
+import { intoGoal, withGoal, withoutGoal } from "../src/lib/ledger.ts"
+import { merge, readData } from "../src/lib/merge.ts"
 import type { Data, Entry, SavingGoal } from "../src/lib/model.ts"
 import { readLine, readMany, type Pots } from "../src/lib/parse.ts"
 
@@ -92,11 +92,24 @@ test("without a date it's an amount a month, up to the target, or nothing at all
   assert.deepEqual([open.need, open.done, open.left], [50000, false, 0], "a goal without a target is never finished by itself")
 })
 
+test("a plan made after the 15th starts with the next month, unless its date can't wait for that", () => {
+  const cases: [from: string, by: string, today: string, need: number][] = [
+    ["2026-12-20", "2027-01-31", "2026-12-28", 0],
+    ["2026-12-20", "2027-01-31", "2027-01-10", 1200000],
+    ["2026-12-20", "2027-02-20", "2027-01-10", 600000],
+    ["2026-12-20", "2026-12-31", "2026-12-20", 1200000],
+    ["2026-12-20", "2027-01-05", "2026-12-20", 1200000],
+  ]
+  for (const [from, by, today, need] of cases) assert.equal(plan({ amount: 1200000, from, by }, [], today).need, need, `${from} to ${by}, on ${today}`)
+  // January asks what it was always going to ask, so nothing has grown.
+  assert.equal(plan({ amount: 1200000, from: "2026-12-20", by: "2027-01-31" }, [], "2027-01-10").grown, null)
+})
+
 test("paying what it asks every month always lands on the target by the date", () => {
   let seed = 7
   const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n
   for (let round = 0; round < 500; round++) {
-    const from = `2026-${String(1 + next(12)).padStart(2, "0")}-${String(1 + next(15)).padStart(2, "0")}`
+    const from = `2026-${String(1 + next(12)).padStart(2, "0")}-${String(1 + next(28)).padStart(2, "0")}`
     const goal = { amount: (1 + next(5000)) * 1000, from, by: shiftDay(from, 20 + next(700)) }
     const entries: Entry[] = []
     for (let day = from; day <= goal.by; day = `${shiftMonth(day.slice(0, 7), 1)}-01`) {
@@ -114,6 +127,121 @@ test("a goal that comes back every year moves on once it was paid from", () => {
   assert.equal(plan(goal, [save("2026-01-05", 20000, "trip"), pays], "2026-06-20").by, "2027-06-10")
   const after = plan(goal, [save("2026-01-05", 20000, "trip"), pays], "2026-12-10")
   assert.deepEqual([after.saved, after.used, after.need > 0], [0, 2000000, true])
+  // Something else that savings paid about then doesn't move the date.
+  const other = { ...pays, note: "hospital", goal: "" }
+  assert.equal(plan({ ...goal, rest: true }, [save("2026-01-05", 20000, "trip"), other], "2026-06-20").by, "2026-06-10")
+})
+
+test("a goal that was used asks for nothing more, and one that fills up again does", () => {
+  const goal = { name: "Trip", amount: 1200000, by: "2027-06-30", from: "2026-08-01", first: true }
+  const pays = (date: string, pesos: number): Entry => ({ ...save(date, pesos, "trip"), category: "leisure", note: "bus and hotel" })
+  const put = save("2026-09-10", 12000, "trip")
+  const hospital = (date: string, pesos: number): Entry => ({ ...pays(date, pesos), goal: "", note: "hospital", category: "health" })
+  const rest = { ...goal, by: undefined, rest: true }
+  const cases: [string, Partial<SavingGoal>, Entry[], string, { left: number; need: number; done: boolean }][] = [
+    ["used up", goal, [put, pays("2026-12-08", 12000)], TODAY, { left: 0, need: 0, done: true }],
+    ["and the month after", goal, [put, pays("2026-12-28", 12000)], "2027-01-06", { left: 0, need: 0, done: true }],
+    ["the same by the month", { ...goal, by: undefined, each: 200000 }, [put, pays("2026-12-28", 12000)], "2027-01-06", { left: 0, need: 0, done: true }],
+    ["a part of it", goal, [save("2026-09-10", 8000, "trip"), pays("2026-12-08", 5000)], TODAY, { left: 400000, need: 58000, done: false }],
+    ["and the month after that", goal, [save("2026-09-10", 8000, "trip"), pays("2026-12-28", 5000)], "2027-01-06", { left: 400000, need: 67000, done: false }],
+    ["filled up again", { ...goal, by: undefined, each: 200000, again: "refill" }, [put, pays("2026-12-28", 12000)], "2027-01-06", { left: 1200000, need: 200000, done: false }],
+    // Once most of it was bought, a new plan is for the next one.
+    ["set anew after it was used", { ...goal, from: "2027-01-02" }, [put, pays("2026-12-28", 12000)], "2027-01-06", { left: 1200000, need: 200000, done: false }],
+    ["another date with a part of it bought", { ...goal, from: "2027-01-02" }, [save("2026-09-10", 8000, "trip"), pays("2026-12-08", 5000)], "2027-01-06", { left: 400000, need: 67000, done: false }],
+    [
+      "another date with most of it bought",
+      { ...goal, from: "2027-01-02", since: "2026-08-01" },
+      [save("2026-09-10", 9000, "trip"), pays("2026-12-08", 8000)],
+      "2027-01-06",
+      { left: 300000, need: 50000, done: false },
+    ],
+    // What savings paid for in general only takes from the goal that has the rest.
+    ["a hospital bill", rest, [put, hospital("2026-12-08", 7000)], TODAY, { left: 700000, need: 0, done: false }],
+    ["with everything still there", rest, [save("2026-09-10", 15000), hospital("2026-12-08", 3000)], TODAY, { left: 0, need: 0, done: true }],
+    ["what another goal bought, once that's gone", rest, [save("2026-09-10", 27000), { ...pays("2026-12-01", 25000), goal: "gone" }], TODAY, { left: 1000000, need: 0, done: false }],
+    ["this month's bill, by a date", { ...rest, by: "2027-06-30" }, [save("2026-09-10", 5000), hospital("2026-12-08", 5000)], TODAY, { left: 1200000, need: 100000, done: false }],
+  ]
+  for (const [what, x, entries, today, want] of cases) {
+    const { left, need, done } = plan({ by: undefined, ...x }, entries, today)
+    assert.deepEqual({ left, need, done }, want, what)
+  }
+  const used = setBudget(book([put, pays("2026-12-28", 12000)], [{ ...TRIP, ...goal }]), "2026-12", 1500000, undefined, 1)
+  assert.equal(budgetPlan(used, "2027-01", "2027-01-06")!.available, 1500000, "nothing is kept back for it")
+})
+
+test("a goal is used once most of it was bought, and says so then", () => {
+  const goal = { by: undefined, amount: 1500000 }
+  const pays = (pesos: number, note = "tickets", from = "trip"): Entry => ({ ...save("2026-12-08", pesos, from), category: "leisure", note })
+  const after = (entries: Entry[]) => {
+    const data = book(entries, [{ ...TRIP, ...goal, rest: true }])
+    const [state] = savingsOf(data, TODAY).goals
+    return [isUsed(state), goalNews(data, entries.at(-1)!, TODAY)?.news]
+  }
+  const some = [save("2026-09-10", 5000, "trip"), pays(5000)]
+  const cases: [string, Entry[], [boolean, string | undefined]][] = [
+    ["the thing itself", [save("2026-09-10", 15000), pays(15000)], [true, "bought"]],
+    ["for a bit less", [save("2026-09-10", 15000), pays(14000)], [true, "bought"]],
+    ["a small part, and it's full again", [...some, save("2026-12-09", 12000, "trip")], [false, "full"]],
+    ["it was full already", [...some, save("2026-12-08", 12000, "trip"), save("2026-12-09", 100, "trip")], [false, undefined]],
+    ["not there yet", [...some, save("2026-12-09", 9000, "trip")], [false, undefined]],
+    ["something else", [save("2026-09-10", 30000), pays(15000, "hospital", "")], [false, undefined]],
+  ]
+  for (const [what, entries, want] of cases) assert.deepEqual(after(entries), want, what)
+})
+
+test("changing a goal begins its months again, and keeps what was bought for it", () => {
+  const pays = (pesos: number): Entry => ({ ...save("2026-11-08", pesos, "trip"), category: "leisure", note: "tickets" })
+  const old = { amount: 1200000, by: "2026-12-01", from: "2026-08-01" }
+  const changed = (bought: number, put: number, next: Partial<SavingGoal>, goal: Partial<SavingGoal> = old) => {
+    const was = plan(goal, [save("2026-09-10", put, "trip"), pays(bought)])
+    return replanned(was, { amount: 1200000, by: "2027-02-28", each: undefined, ...next }, "2026-07-01", TODAY)
+  }
+  const kept = { from: TODAY, since: "2026-07-01" }
+  const cases: [string, ReturnType<typeof changed>, ReturnType<typeof changed>][] = [
+    ["another date", changed(5000, 8000, {}), kept],
+    ["another amount", changed(5000, 8000, { amount: 1500000 }), kept],
+    ["another date with most of it bought", changed(8000, 9000, {}), kept],
+    ["the same again after it was used", changed(12000, 12000, {}), { from: TODAY, since: TODAY }],
+    ["and when it cost a bit less", changed(11500, 11500, {}), { from: TODAY, since: TODAY }],
+    ["something bigger after that", changed(8000, 9000, { amount: 3000000 }), { from: TODAY, since: TODAY }],
+    ["only its name", changed(5000, 8000, { by: "2026-12-01" }), { from: "2026-08-01" }],
+    ["a second new date", changed(5000, 8000, {}, { ...old, from: "2026-12-05", since: "2026-08-01" }), { from: TODAY, since: "2026-08-01" }],
+  ]
+  for (const [what, got, want] of cases) assert.deepEqual(got, want, what)
+  assert.deepEqual(replanned(undefined, { amount: 1 }, "2026-07-01", TODAY), { from: TODAY }, "a new one")
+  // The day is read back from a backup, and a damaged one isn't taken for a goal.
+  const read = (since: unknown) => readData({ entries: [], budget: 0, goals: [{ ...TRIP, since }] })!.data.goals?.[0].since
+  assert.deepEqual([read("2026-08-01"), read("soon")], ["2026-08-01", undefined])
+})
+
+test("savings that were for something before it had a goal go into it, and back out", () => {
+  const loose = save("2026-12-02", 4000)
+  const data = book([loose, save("2026-12-03", 1000, "goal")], [{ ...LAPTOP, rest: undefined }])
+  const made = withGoal(intoGoal(data, [loose.id], "trip", 9), { ...TRIP, amount: 1200000 })
+  assert.deepEqual([held(made), savingsOf(made, TODAY).free, savingsOf(made, TODAY).total], [{ trip: 400000, goal: 100000 }, 0, 500000])
+  assert.deepEqual(held(merge(data, made)), { trip: 400000, goal: 100000 }, "another copy hears of it")
+  assert.equal(intoGoal(data, [], "trip", 9), data)
+})
+
+test("money from before Tally stays real when its goal is finished or removed", () => {
+  const laptop = { ...LAPTOP, amount: 2500000, rest: undefined, start: 2000000 }
+  const bought: Entry = { ...save("2026-12-01", 25000, "goal"), category: "shopping" }
+  const data = book([save("2026-09-05", 5000, "goal"), save("2026-10-05", 5000, "trip"), bought], [laptop, TRIP])
+  const unspent = { ...data, entries: data.entries.slice(0, 2) }
+  const adds = (d: Data) => [savingsOf(d, TODAY).total, savingsOf(d, TODAY).free]
+  assert.deepEqual(adds(data), [500000, 0])
+  assert.deepEqual(adds(withGoal(data, { ...laptop, done: TODAY, at: 5 })), [500000, 0], "finished")
+  assert.deepEqual(adds(withoutGoal(data, "goal", 5)), [500000, 0], "removed")
+  assert.deepEqual(adds(withoutGoal(unspent, "goal", 5)), [3000000, 2500000], "removed and never bought: it's free again")
+  assert.equal(withoutGoal(data, "goal", 5).goals!.find((g) => g.id === "goal")!.done, "1970-01-01", "with nowhere to go, it stays on a finished goal")
+  // A savings balance you typed has all of it in it, so then the goal can really go.
+  const typed = { ...data, checks: [{ id: "c", of: "savings" as const, date: "2026-12-02", at: 1e15, amount: 300000 }] }
+  assert.deepEqual([withoutGoal(typed, "goal", 5).goals!.map((g) => g.id), adds(withoutGoal(typed, "goal", 5))[0]], [["trip"], 300000])
+  // The goal that takes the rest gets it, also on another phone that hears of it later.
+  const both = withGoal(unspent, { ...TRIP, rest: true, at: 6 })
+  const removed = withoutGoal(both, "goal", 7)
+  assert.deepEqual([removed.goals!.map((g) => [g.id, g.start]), held(removed)], [[["trip", 2000000]], { trip: 3000000 }])
+  assert.deepEqual(held(merge(both, removed)), { trip: 3000000 })
 })
 
 test("a goal that comes first is kept back from the budget, and typing the saving changes nothing", () => {

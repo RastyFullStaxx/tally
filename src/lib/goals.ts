@@ -4,7 +4,7 @@
 import { bookOf, type Money } from "./book.ts"
 import { savingsNow } from "./cash.ts"
 import { dayOf, daysBetween, monthOf, shiftDay, shiftMonth, toMonths } from "./dates.ts"
-import type { Data, SavingGoal } from "./model.ts"
+import { fromSavings, isSaving, type Data, type Entry, type SavingGoal } from "./model.ts"
 import { wordsOf } from "./words.ts"
 
 /** The first month it's likely to be there, and the last one when that isn't too far off to mean anything. */
@@ -13,7 +13,9 @@ export type Reach = { from: string; to: string | null }
 export type GoalState = {
   goal: SavingGoal
   saved: number
-  used: number // paid from it so far
+  used: number // paid from it so far, by what was bought in its name
+  bought: number // the part of that which counts as reached. 0 for one that needs the money again
+  since: string // the day from which it counts. "" is from the start
   left: number // still to go, never below zero. 0 without a target
   done: boolean // everything is there, or you said so
   by: string | null // its date, the next one for a goal that comes back every year
@@ -91,7 +93,7 @@ export function goalNamed(note: string, goals: readonly Pick<SavingGoal, "id" | 
 }
 
 /** The open goal that takes what names no goal. Two phones can each have picked one: the newest choice is it. */
-const restOf = (goals: readonly SavingGoal[]) => goals.filter((g) => g.rest && !g.done).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))[0]
+export const restOf = (goals: readonly SavingGoal[]) => goals.filter((g) => g.rest && !g.done).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))[0]
 
 /** Which goal money goes to or comes from: the one it names, or the one that takes the rest. */
 export const goalOf = (x: { goal?: string }, goals: readonly SavingGoal[]): string | null => (goals.some((g) => g.id === x.goal) ? x.goal! : (restOf(goals)?.id ?? null))
@@ -115,12 +117,21 @@ export function needOf(target: number, before: number, by: string | null, each: 
   return Math.min(left, Math.ceil(left / months / 1000) * 1000)
 }
 
+/**
+ * When a plan first asks for something: the day it was made, or the month after when that was past the 15th. A date before
+ * the middle of that month can't wait for it.
+ */
+export function startOf(from: string, by: string | null | undefined): string {
+  const next = shiftMonth(monthOf(from), 1)
+  return dayOf(from) >= 16 && (!by || by >= `${next}-15`) ? `${next}-01` : from
+}
+
 /** The date a goal is for. One that comes back every year moves on once it was paid from, or a month after its date. */
 function dateOf(goal: SavingGoal, flows: readonly Money[], today: string): string | null {
   if (!goal.by || goal.again !== "year") return goal.by ?? null
   let by = goal.by
   for (let k = 1; k < 100; k++) {
-    const used = flows.some((m) => m.paid && m.date > shiftDay(by, -60) && m.date <= shiftDay(by, 31))
+    const used = flows.some((m) => m.paid && m.goal === goal.id && m.date > shiftDay(by, -60) && m.date <= shiftDay(by, 31))
     if (!used && by >= shiftDay(today, -31)) break
     by = `${shiftMonth(monthOf(goal.by), 12 * k)}-${goal.by.slice(8)}`
     if (dayOf(by) !== dayOf(shiftDay(by, 0))) by = shiftDay(`${by.slice(0, 8)}01`, -1)
@@ -131,8 +142,9 @@ function dateOf(goal: SavingGoal, flows: readonly Money[], today: string): strin
 export function savingsOf(data: Data, today: string): Savings {
   const goals = data.goals ?? []
   const { amount, known } = savingsNow(data, today)
-  // What was there before Tally is part of a balance you typed. Without one, it's added.
-  const total = known ? amount : amount + goals.reduce((n, g) => n + (g.done ? 0 : (g.start ?? 0)), 0)
+  // What was there before Tally is part of a balance you typed. Without one, it's added, also for a goal you're finished
+  // with: the money was real, and what was bought with it has been taken off.
+  const total = known ? amount : amount + goals.reduce((n, g) => n + (g.start ?? 0), 0)
   const rest = restOf(goals)
   const flows = new Map(goals.map((g) => [g.id, flowsOf(data, g.id)]))
   const own = (g: SavingGoal) => (g.start ?? 0) + sum(flows.get(g.id)!, (m) => m.date <= today)
@@ -143,19 +155,29 @@ export function savingsOf(data: Data, today: string): Savings {
     const moves = flows.get(goal.id)!
     const saved = goal === rest ? total - held : own(goal)
     const put = sum(moves, (m) => m.date >= first && m.date <= today && !m.paid)
-    const paid = sum(moves, (m) => m.date >= first && m.date <= today && !!m.paid)
-    const left = Math.max(0, goal.amount - saved)
+    // Buying the thing is what a goal is for, so what was paid in its name counts as reached. Something else that savings
+    // paid for only takes from it, and one that comes back or fills up again needs the money again.
+    const paidFor = (from: string, to: string) => -sum(moves, (m) => !!m.paid && m.goal === goal.id && m.date >= from && m.date < to)
+    // It counts from the start. A goal used again after most of it was bought counts from its new plan.
+    const since = goal.since ?? (goal.from && paidFor("", goal.from) * 2 >= goal.amount ? goal.from : "")
+    const reached = (to: string) => (goal.again ? 0 : paidFor(since, to))
+    const tomorrow = shiftDay(today, 1)
+    const bought = reached(tomorrow)
+    const left = Math.max(0, goal.amount - saved - bought)
     const done = !!goal.done || (goal.amount > 0 && left === 0)
     const by = dateOf(goal, moves, today)
-    const from = goal.from && goal.from > first ? goal.from : first
-    // A plan made after the 15th starts with the next month.
-    const early = goal.from !== undefined && goal.from >= `${monthOf(today)}-16`
-    const need = goal.done || early ? 0 : needOf(goal.amount, saved - put - paid, by, goal.each, from)
-    const then = goal.from && by && !goal.done ? needOf(goal.amount, saved - sum(moves, (m) => m.date >= goal.from! && m.date <= today), by, goal.each, goal.from) : null
+    const begun = goal.from ? startOf(goal.from, by) : first
+    const from = begun > first ? begun : first
+    // What was there when the month began: what was paid since is put back, and what was bought before counts.
+    const before = saved - put - sum(moves, (m) => !!m.paid && m.date >= from && m.date <= today) + reached(from)
+    const need = goal.done || from > today ? 0 : needOf(goal.amount, before, by, goal.each, from)
+    const then = goal.from && by && !goal.done ? needOf(goal.amount, saved - sum(moves, (m) => m.date >= goal.from! && m.date <= today) + reached(goal.from), by, goal.each, begun) : null
     return {
       goal,
       saved,
-      used: -sum(moves, (m) => !!m.paid && m.date <= today),
+      used: paidFor("", tomorrow),
+      bought,
+      since,
       left,
       done,
       by,
@@ -168,6 +190,37 @@ export function savingsOf(data: Data, today: string): Savings {
   })
   const order = (s: GoalState) => `${s.goal.done ? 2 : s.done ? 1 : 0}${s.by ?? "9999"}${s.goal === rest ? 1 : 0}`
   return { total, known, goals: states.sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0)), free: rest ? 0 : total - held }
+}
+
+/** Whether most of a goal was bought already, and not only something small that goes with it. */
+const isMostlyBought = ({ goal, bought }: GoalState) => bought > 0 && bought * 2 >= goal.amount
+
+/** Whether a goal has done its job: it was bought, and nothing is left to save for it. One that comes back never has. */
+export const isUsed = (g: GoalState) => g.done && isMostlyBought(g)
+
+/**
+ * The days a changed goal counts from. Another amount or date begins the plan again (`from`), so nobody is behind for having
+ * changed it, and what was bought for it so far still counts (`since`). Once most of it is bought it can be for the next
+ * one: with another amount, or with next to nothing left to save. `first` is the notebook's first day.
+ */
+export function replanned(was: GoalState | undefined, plan: Pick<SavingGoal, "amount" | "by" | "each">, first: string, today: string): Pick<SavingGoal, "from" | "since"> {
+  if (!was) return { from: today }
+  const { amount, by, each, from, since } = was.goal
+  if (amount === plan.amount && by === plan.by && each === plan.each) return { ...(from ? { from } : {}), ...(since ? { since } : {}) }
+  const next = isMostlyBought(was) && (amount !== plan.amount || was.left * 10 <= amount)
+  return { from: today, since: next ? today : was.since || first }
+}
+
+/** What a line just written did for its goal: now it's all there, or the thing itself was bought. Null for anything else. */
+export function goalNews(data: Data, entry: Entry, today: string): { goal: SavingGoal; news: "full" | "bought" } | null {
+  if (!isSaving(entry) && !entry.goal) return null
+  const id = goalOf(entry, data.goals ?? [])
+  const state = savingsOf(data, today).goals.find((g) => g.goal.id === id)
+  if (!state?.goal.amount || state.goal.done || state.goal.again) return null
+  const { goal, saved, bought, left } = state
+  if (isSaving(entry)) return !entry.income && left === 0 && saved + bought - entry.amount < goal.amount ? { goal, news: "full" } : null
+  // Half of it or more: this was the thing itself.
+  return fromSavings(entry) * 2 >= goal.amount ? { goal, news: "bought" } : null
 }
 
 /** The month a goal gets there at its pace, for suggesting another date. Null without a pace, or past five years. */

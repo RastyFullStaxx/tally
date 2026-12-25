@@ -12,12 +12,14 @@ import { Button } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { BigPeso, Field, PesoField } from "@/components/ui/Field"
 import { Hero } from "@/components/ui/Hero"
+import type { GoalDraft } from "@/lib/advice/card"
 import { reachText } from "@/lib/advice/saving"
+import { bookOf } from "@/lib/book"
 import { cx } from "@/lib/cx"
 import { dayInMonth, fullDate, monthName, monthOf, shiftDay, shiftMonth, shortDate } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { flowsOf, needOf, savingsOf, type GoalState } from "@/lib/goals"
-import { withAside, withGoal, withoutGoal } from "@/lib/ledger"
+import { flowsOf, needOf, replanned, savingsOf, startOf, type GoalState } from "@/lib/goals"
+import { intoGoal, withAside, withGoal, withoutGoal } from "@/lib/ledger"
 import { isDay, type Data, type SavingGoal } from "@/lib/model"
 import { parseAmount } from "@/lib/parse"
 import { Frame } from "@/sheets/Frame"
@@ -26,13 +28,13 @@ import { hush, openSheet, say, writeLine } from "@/store/ui"
 
 const line = (word: string, centavos: number, rest: string) => writeLine(`${word} ${Math.round(centavos / 100)} ${rest}`.trim())
 
-/** Every goal, one of them, or the form for one. */
-export function GoalsSheet({ data, today, id, add }: { data: Data; today: string; id?: string; add?: boolean }) {
+/** Every goal, one of them, or the form for one, with what's known already filled in. */
+export function GoalsSheet({ data, today, id, add, draft }: { data: Data; today: string; id?: string; add?: boolean; draft?: GoalDraft }) {
   const [open, setOpen] = useState<string | null>(id ?? null)
   const [editing, setEditing] = useState(!!add)
   const savings = useMemo(() => savingsOf(data, today), [data, today])
   const state = savings.goals.find((g) => g.goal.id === open)
-  if (editing) return <GoalForm goal={state?.goal} data={data} today={today} onDone={add ? undefined : () => setEditing(false)} />
+  if (editing) return <GoalForm was={state} draft={draft} data={data} today={today} onDone={add ? undefined : () => setEditing(false)} />
   if (state) return <GoalPage state={state} data={data} today={today} onBack={id ? undefined : () => setOpen(null)} onEdit={() => setEditing(true)} />
   const goals = savings.goals
   return (
@@ -118,7 +120,7 @@ function GoalPage({ state, data, today, onBack, onEdit }: { state: GoalState; da
           <Button kind="quiet" disabled={saved <= 0} onClick={() => line("withdraw", Math.min(50000, saved), name)}>
             Take out
           </Button>
-          <Button kind={done ? "primary" : "quiet"} disabled={saved <= 0} onClick={() => writeLine(`${name} ${Math.round((goal.amount || saved) / 100)} from savings`)}>
+          <Button kind={done ? "primary" : "quiet"} disabled={saved <= 0} onClick={() => writeLine(`${name} ${Math.round((goal.amount - state.bought || saved) / 100)} from savings`)}>
             Buy it
           </Button>
         </div>
@@ -157,25 +159,26 @@ type When = "date" | "each" | "any"
 const text = (centavos: number | undefined) => (centavos ? String(centavos / 100) : "")
 
 /** Only the name is needed. The sum under the date says what it asks for each month, while it's being typed. */
-function GoalForm({ goal, data, today, onDone }: { goal?: SavingGoal; data: Data; today: string; onDone?: () => void }) {
+function GoalForm({ was, draft, data, today, onDone }: { was?: GoalState; draft?: GoalDraft; data: Data; today: string; onDone?: () => void }) {
   const form = useId()
-  const [name, setName] = useState(goal?.name ?? "")
-  const [target, setTarget] = useState(text(goal?.amount))
-  const [when, setWhen] = useState<When>(goal ? (goal.by ? "date" : goal.each ? "each" : "any") : "date")
-  const [by, setBy] = useState(goal?.by ?? dayInMonth(shiftMonth(monthOf(today), 6), 31))
+  const goal = was?.goal
+  const given: Partial<SavingGoal> = { ...goal, ...draft }
+  const [name, setName] = useState(given.name ?? "")
+  const [target, setTarget] = useState(text(given.amount))
+  const [when, setWhen] = useState<When>(given.by || !goal ? "date" : given.each ? "each" : "any")
+  const [by, setBy] = useState(given.by ?? dayInMonth(shiftMonth(monthOf(today), 6), 31))
   const [each, setEach] = useState(text(goal?.each))
   const [art, setArt] = useState(goal?.art ?? "")
   const [first, setFirst] = useState(!!goal?.first)
-  const [again, setAgain] = useState(!!goal?.again)
+  const [again, setAgain] = useState(!!given.again)
   const only = !(data.goals ?? []).some((g) => g.id !== goal?.id && !g.done)
   const [rest, setRest] = useState(goal ? !!goal.rest : only)
   const [start, setStart] = useState(text(goal?.start))
-  const [more, setMore] = useState(!!goal && (!!goal.first || !!goal.start))
+  const [more, setMore] = useState(!!given.first || !!given.start || !!draft?.again)
   const picture = art || pictureFor(name) || "savings"
   const amount = target.trim() ? parseAmount(target) : 0
   const monthly = each.trim() ? parseAmount(each) : 0
   const before = start.trim() ? parseAmount(start) : 0
-  const saved = goal ? (savingsOf(data, today).goals.find((g) => g.goal.id === goal.id)?.saved ?? 0) : (before ?? 0)
 
   const problem = !name.trim()
     ? "Give it a name"
@@ -188,35 +191,47 @@ function GoalForm({ goal, data, today, onDone }: { goal?: SavingGoal; data: Data
           : when === "each" && !monthly
             ? "Add how much a month"
             : null
-  const asks = !problem && when === "date" ? needOf(amount!, saved, by, undefined, today) : null
-
-  const save = (event: FormEvent) => {
-    event.preventDefault()
-    if (problem) return
+  const loose = draft?.loose
+  const next = () => {
     const plan = { amount: amount!, ...(when === "date" ? { by } : when === "each" ? { each: monthly! } : {}) }
-    // A changed amount or date begins the plan again, so nobody is behind for having changed it.
-    const same = goal && goal.amount === plan.amount && goal.by === (when === "date" ? by : undefined) && goal.each === (when === "each" ? monthly : undefined)
-    const from = same ? goal.from : today
-    const id = saveGoal({
+    return {
       ...(goal ? { id: goal.id } : {}),
       name: name.trim(),
       ...plan,
-      ...(from ? { from } : {}),
+      ...replanned(was, plan, bookOf(data.entries).first ?? today, today),
       art: picture,
       ...(first ? { first } : {}),
       ...(rest ? { rest } : {}),
       ...(again ? { again: when === "date" ? ("year" as const) : ("refill" as const) } : {}),
       ...(before ? { start: before } : {}),
       ...(goal?.done ? { done: goal.done } : {}),
-    })
+    }
+  }
+  // What's still to go, by what the goal will hold once this is saved.
+  const toGo = () => {
+    const id = goal?.id ?? "new"
+    return savingsOf(withGoal(intoGoal(data, loose ?? [], id, 0), { ...next(), id, at: 0 }), today).goals.find((g) => g.goal.id === id)!.left
+  }
+  const left = !problem && when === "date" ? toGo() : null
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    if (problem) return
+    const id = saveGoal(next(), loose)
     if (onDone) onDone()
     else openSheet({ kind: "goals", id })
   }
   const remove = () => {
     if (!goal) return
-    const gone = currentData().goals?.find((g) => g.id === goal.id) ?? goal
+    // The goal that takes the rest can get a part of this one, so an undo puts both back.
+    const before = currentData().goals?.filter((g) => g.id === goal.id || g.rest) ?? [goal]
     change((d) => withoutGoal(d, goal.id, Date.now()))
-    say(`${goal.name} removed. What was put aside stays in your savings.`, { label: "Undo", run: () => (change((d) => withGoal(d, { ...gone, at: Date.now() })), hush()) })
+    const stays = currentData().goals?.some((g) => g.id === goal.id)
+    const kept = goal.done ? `${goal.name} holds money from before Tally. Type savings balance and what's there, and it can go.` : `${goal.name} is kept as finished, with what was there before Tally.`
+    say(stays ? kept : `${goal.name} removed. What was put aside stays in your savings.`, {
+      label: "Undo",
+      run: () => (change((d) => before.reduce((next, g) => withGoal(next, { ...g, at: Date.now() }), d)), hush()),
+    })
     openSheet({ kind: "goals" })
   }
 
@@ -248,9 +263,9 @@ function GoalForm({ goal, data, today, onDone }: { goal?: SavingGoal; data: Data
           </div>
         )}
         <p aria-live="polite" className="min-h-5 text-center text-small text-muted money">
-          {asks !== null && amount
-            ? asks
-              ? `${pesos(Math.max(0, amount - saved))} by ${monthName(by)} is ${pesos(asks)} a month.`
+          {left !== null
+            ? left
+              ? `${pesos(left)} by ${monthName(by)} is ${pesos(needOf(left, 0, by, undefined, startOf(today, by)))} a month.`
               : "It's all there already."
             : name.trim() && (target || each)
               ? problem

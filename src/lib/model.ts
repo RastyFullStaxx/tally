@@ -76,6 +76,8 @@ export const FIRST_GOAL = "goal"
  *
  * - `by` or `each`: a date to have it by, or an amount a month. Never both.
  * - `from`: the day this plan began. Changing the amount or the date begins it again, so nobody is behind for that.
+ * - `since`: the day from which what was bought for it counts as reached. Without one all of it does, unless most of the
+ *   amount was bought before `from`.
  * - `first`: kept back from the month's budget before anything is spent.
  * - `again`: what happens after it's paid from. Every year (tuition), or topped back up (an emergency fund).
  * - `rest`: takes every saving that names no goal. `start`: what was there before Tally.
@@ -87,6 +89,7 @@ export type SavingGoal = {
   by?: string
   each?: number
   from?: string
+  since?: string
   first?: boolean
   again?: "year" | "refill"
   rest?: boolean

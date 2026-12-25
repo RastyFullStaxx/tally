@@ -5,10 +5,11 @@ import { dayOf, daysBetween, monthName, shiftDay, shiftMonth, shortDate } from "
 import { MOST_DAYS } from "../forecast.ts"
 import { formatPeso, formatPesoWhole as pesos } from "../format.ts"
 import type { Cadence } from "../model.ts"
+import type { Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
 import type { Line, Rule } from "./card.ts"
 import { days, down, isChoice, label, line, list, nameOf, short, SUBSCRIPTION } from "./card.ts"
-import { againstUsual, fullMonths, median, topItems, type Facts } from "./facts.ts"
+import { againstUsual, fullMonths, isInstallment, median, topItems, type Facts } from "./facts.ts"
 import { shortfall } from "./saving.ts"
 
 /** Meals are needs, wherever they're eaten, so "have them half as often" isn't advice. */
@@ -30,6 +31,14 @@ export const lentBefore: Rule = (f) => {
   }
 }
 
+/** The latest lines with someone, and one row for the ones before them, so they add up to what's owed. `sign` -1 is what you owe. */
+function linesWith({ lines, balance }: Person, sign: 1 | -1): Line[] {
+  const said = (amount: number) => `${amount * sign > 0 ? "+" : "-"}${formatPeso(Math.abs(amount))}`
+  const shown = lines.length > 5 ? lines.slice(0, 4) : lines
+  const before = balance - total(shown)
+  return [...shown.map(({ entry, amount }): Line => [`${shortDate(entry.date)} ${short(entry.note || "No note")}`, said(amount)]), ...(before ? [["Before that", said(before)] as Line] : [])]
+}
+
 export const owedToYou: Rule = (f) => {
   const person = f.people.find((p) => p.name && p.balance >= 20000 && daysBetween(p.lines[0].entry.date, f.today) >= 14)
   if (!person) return null
@@ -40,7 +49,7 @@ export const owedToYou: Rule = (f) => {
     headline: `${short(person.name)} still owes you ${pesos(person.balance)}`,
     reason: `Open since ${shortDate(person.lines.at(-1)!.entry.date)}. A friendly nudge now is easier than one later.`,
     action: { label: "See the list", do: { type: "person", key: person.key } },
-    why: person.lines.slice(0, 5).map(({ entry, amount }) => [`${shortDate(entry.date)} ${short(entry.note || "No note")}`, `${amount > 0 ? "+" : "-"}${formatPeso(Math.abs(amount))}`]),
+    why: linesWith(person, 1),
   }
 }
 
@@ -57,7 +66,7 @@ export const youOwe: Rule = (f) => {
     headline: `You owe ${short(person.name)} ${pesos(owed)}`,
     reason: `Open since ${shortDate(person.lines.at(-1)!.entry.date)}. Paying back a part now and then counts too.`,
     action: { label: "Log a payment", do: { type: "write", text: line(`paid back ${person.name.toLowerCase()}`, part) } },
-    why: person.lines.slice(0, 5).map(({ entry, amount }) => [`${shortDate(entry.date)} ${short(entry.note || "No note")}`, `${amount < 0 ? "+" : "-"}${formatPeso(Math.abs(amount))}`]),
+    why: linesWith(person, -1),
   }
 }
 
@@ -91,7 +100,7 @@ export const priceRise: Rule = (f) => {
     id: `price-rise:${bill.key}:${bill.change.to}`,
     group: "look",
     figure: bill.change.to,
-    headline: `${short(bill.name)} was ${pesos(more)} more this time`,
+    headline: `${short(bill.name)} costs ${pesos(more)} more now`,
     reason: `${formatPeso(bill.change.to)}, where it was ${formatPeso(bill.change.from)}. ${SUBSCRIPTION.test(bill.name) ? "Check if the plan still suits you." : "The next one is counted at the new price."}`,
     action: { label: "See the payments", do: { type: "search", text: bill.key } },
     why: [["Over a year", `${pesos(more * PER_YEAR[bill.every])} more`]],
@@ -124,8 +133,9 @@ export const aboveUsual: Rule = (f) => {
     .filter((x) => isChoice(f, x.category) && x.spent - x.usual >= 50000 && x.spent >= x.usual * 1.25)
     .sort((a, b) => b.spent - b.usual - (a.spent - a.usual))[0]
   if (!c) return null
+  const owed = isInstallment(f)
   const mostly = topItems(
-    f.now.spends.filter((s) => s.category === c.category),
+    f.now.spends.filter((s) => s.category === c.category && !owed(s)),
     2
   )
   return {

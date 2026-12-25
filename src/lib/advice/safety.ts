@@ -1,15 +1,15 @@
 // What can hurt before the next payday: money running out, bills, the budget and its limits.
 import { spentOn, total } from "../book.ts"
 import { fromTomorrow } from "../budget.ts"
-import { dayOf, daysBetween, longDate, monthName, shiftDay, shortDate } from "../dates.ts"
-import { dueBetween } from "../bills.ts"
-import { formatPesoWhole as pesos, roundDown } from "../format.ts"
+import { dayOf, daysBetween, longDate, monthName, monthOf, shiftDay, shortDate } from "../dates.ts"
+import { billWord, dueBetween, type Due } from "../bills.ts"
+import { capitalize, formatPesoWhole as pesos, roundDown } from "../format.ts"
 import { MOST_DAYS } from "../forecast.ts"
 import type { Card, Line, Rule } from "./card.ts"
-import { CREDIT_CARD, days, down, isChoice, label, LENDING_APP, line, list, nameOf, row, short, stop, up } from "./card.ts"
-import { againstUsual, fullMonths, topItems, type Facts } from "./facts.ts"
+import { billRows, CREDIT_CARD, days, down, isChoice, label, LENDING_APP, list, nameOf, payLine, row, seeDue, short, stop, up } from "./card.ts"
+import { againstUsual, fullMonths, isInstallment, topItems, type Facts } from "./facts.ts"
 
-/** The first day the cash doesn't cover, at `each` a day and the known bills, until pay comes. Null when it lasts. */
+/** The first day the cash doesn't cover, at `each` a day and the bills, until pay comes. Null when it lasts. */
 export function runsOut(f: Facts, each = f.basics): string | null {
   if (!f.cash.known || each === null) return null
   let left = f.cash.amount
@@ -44,15 +44,15 @@ export const cashShort: Rule = (f) => {
     group: "now",
     figure: gap,
     headline: bill
-      ? `${pesos(have)} won't cover ${short(bill.bill.name, 14)}, ${pesos(bill.amount)}`
+      ? `${pesos(have)} won't cover ${short(bill.bill.name, 14)}, ${bill.bill.sure ? "" : "likely "}${pesos(bill.amount)}`
       : beyond >= 0
         ? `${pesos(have)} won't cover ${beyond + 1} bills, ${pesos(owed)}`
         : `${pesos(have)} has to last until ${until}`,
     reason: `${ahead.due.length ? "Bills and needs" : "Needs"} come to about ${pesos(ahead.need)} until ${ahead.payday ? `pay on ${until}` : until}. Hold everything else.`,
-    action: helps ? { label: `Ask ${short(helps.name, 12)}`, do: { type: "person", key: helps.key } } : ahead.due.length ? { label: "See what's due", do: { type: "bills" } } : null,
+    action: helps ? { label: `Ask ${short(helps.name, 12)}`, do: { type: "person", key: helps.key } } : seeDue(f),
     why: [
       ["In hand", pesos(cash.amount)],
-      ...row(`Bills until ${until}`, ahead.dueTotal),
+      ...billRows(f, until),
       [`Needs for ${days(ahead.days)}`, `${pesos(f.basics * ahead.days)}, about ${pesos(f.basics)} a day`],
       ["Short by", pesos(gap)],
       ["Would run out", longDate(day)],
@@ -76,18 +76,23 @@ export const cashPace: Rule = (f) => {
     figure: each,
     headline: `${pesos(each)} a day gets you to ${until}`,
     reason: `That's when pay usually comes. At your usual ${pesos(rate)} a day, what's in hand lasts until about ${shortDate(day)}.`,
-    action: ahead.due.length ? { label: "See what's due", do: { type: "bills" } } : null,
-    why: [["In hand", pesos(cash.amount)], ...row(`Bills until ${until}`, ahead.dueTotal), ["Days, today included", String(ahead.days + 1)]],
+    action: seeDue(f),
+    why: [["In hand", pesos(cash.amount)], ...billRows(f, until), ["Days, today included", String(ahead.days + 1)]],
   }
 }
 
-/** Whether what's left of the budget covers the bills still to come. No line when there's no budget to say it about. */
-const setAside = ({ plan }: Facts): Line[] =>
-  !plan
-    ? []
-    : plan.left >= plan.due
-      ? [["Set aside for it already", "Yes, your daily amount leaves room"]]
-      : [["Set aside for it", `No, the budget is ${pesos(plan.due - plan.left)} short of its bills`]]
+/**
+ * Whether what's left of the budget covers the bills still to come. No line without a budget to say it about, or when one of
+ * these bills falls in the next month: this month's budget holds nothing for that.
+ */
+const setAside = ({ plan, month }: Facts, soon: readonly Due[]): Line[] =>
+  soon.every((d) => !d.hand)
+    ? [["Set aside for it already", "Yes, in its goal"]]
+    : !plan || soon.some((d) => monthOf(d.date) !== month)
+      ? []
+      : plan.left >= plan.due
+        ? [["Set aside for it already", "Yes, your daily amount leaves room"]]
+        : [["Set aside for it", `No, the budget is ${pesos(plan.due - plan.left)} short of its bills`]]
 
 /** Bills within 3 days, said together. Only one that's late or due today is urgent. */
 export const billsDue: Rule = (f) => {
@@ -95,7 +100,10 @@ export const billsDue: Rule = (f) => {
   const soon = dueBetween(f.bills, f.today, shiftDay(f.today, 3)).filter((d, i, all) => all.findIndex((x) => x.bill === d.bill) === i)
   const [first] = soon
   if (!first) return null
-  const { bill, amount } = first
+  const { bill } = first
+  // The whole of it, also what its goal pays.
+  const { amount } = bill
+  const all = soon.reduce((n, d) => n + d.bill.amount, 0)
   const when = (d: (typeof soon)[number]) => {
     const away = daysBetween(f.today, d.date)
     return away <= 0 ? "today" : away === 1 ? "tomorrow" : `on ${shortDate(d.date)}`
@@ -108,7 +116,7 @@ export const billsDue: Rule = (f) => {
       group: "look",
       headline: `Was ${short(bill.name)} paid?`,
       reason: `It's usually paid around ${shortDate(bill.due)}, and it isn't logged yet.`,
-      action: { label: "Yes, log it", do: { type: "write", text: line(bill.name.toLowerCase(), amount, shortDate(bill.due).toLowerCase()) } },
+      action: { label: "Yes, log it", do: { type: "write", text: payLine(bill, shortDate(bill.due).toLowerCase()) } },
       why: [["Last logged", bill.last ? longDate(bill.last) : "Never"], ["About", pesos(amount)]], // prettier-ignore
     }
   const urgent = bill.late || first.date === f.today
@@ -116,11 +124,11 @@ export const billsDue: Rule = (f) => {
     return {
       id: `bills-due:${f.today}`,
       group: urgent ? "now" : "soon",
-      figure: total(soon),
-      headline: `${soon.length} bills by ${shortDate(soon.at(-1)!.date)}, ${pesos(total(soon))}`,
+      figure: all,
+      headline: `${soon.length} bills by ${shortDate(soon.at(-1)!.date)}, ${pesos(all)}`,
       reason: `${list(soon.slice(0, 3).map((d) => `${short(d.bill.name, 16)} ${d.bill.late && d.date === f.today ? "now" : when(d)}`))}${soon.length > 3 ? ", and more" : ""}.`,
       action: { label: "See them", do: { type: "bills" } },
-      why: [...soon.map((d): Line => [short(d.bill.name, 24), pesos(d.amount)]), ...setAside(f)],
+      why: [...soon.map((d): Line => [short(d.bill.name, 24), pesos(d.bill.amount)]), ...setAside(f, soon)],
     }
   return {
     id: `bill-due:${bill.key}:${bill.due}`,
@@ -129,8 +137,8 @@ export const billsDue: Rule = (f) => {
     figure: amount,
     headline: `${short(bill.name)} ${bill.late ? "is usually paid by now" : `is due ${when(first)}`}`,
     reason: `About ${pesos(amount)}, going by ${bill.source === "planned" ? "what you set" : "past payments"}. It isn't logged yet.`,
-    action: { label: "Log it", do: { type: "write", text: line(bill.name.toLowerCase(), amount) } },
-    why: [["Due", longDate(bill.due)], ...(bill.last ? [["Last paid", longDate(bill.last)] as Line] : []), ...setAside(f)],
+    action: { label: "Log it", do: { type: "write", text: payLine(bill) } },
+    why: [["Due", longDate(bill.due)], ...(bill.last ? [["Last paid", longDate(bill.last)] as Line] : []), ...setAside(f, soon)],
     ...(LENDING_APP.test(bill.name) && bill.late ? { fact: "collectors" as const } : CREDIT_CARD.test(bill.name) ? { fact: "cardCap" as const } : {}),
   }
 }
@@ -167,8 +175,6 @@ const doesntFit = (f: Facts, amount: number, group: Card["group"]): Omit<Card, "
   ],
 })
 
-const likelyTotal = (f: Facts) => (f.forecast.trust === "range" ? `${pesos(up(f.forecast.low, 500))} to ${pesos(up(f.forecast.high, 500))}` : `about ${pesos(f.forecast.total)}`)
-
 type Cause = { category: string | null; headline: string; reason: string; item?: string }
 
 /**
@@ -185,6 +191,9 @@ function cause(f: Facts, gap: number): Cause | null {
       headline: `${short(big.item, 20)} made this month different`,
       reason: `Without it you'd be at ${pesos(plan.spent - big.amount)} of ${pesos(plan.available)}. It's counted once.`,
     }
+  // An installment is owed until it ends, so it's never what a month comes down to.
+  const owed = isInstallment(f)
+  const spends = f.now.spends.filter((s) => !owed(s))
   const compared = againstUsual(f).sort((a, b) => b.spent - b.usual - (a.spent - a.usual))
   const above = compared.find((c) => c.category !== "other" && c.spent - c.usual >= 50000)
   if (above) {
@@ -193,7 +202,7 @@ function cause(f: Facts, gap: number): Cause | null {
     const other = choice ? null : compared.find((c) => isChoice(f, c.category) && c.spent - c.usual >= 50000)
     const said = !choice && above.spent - above.usual < gap / 2 && other ? other : above
     const [mostly] = topItems(
-      f.now.spends.filter((s) => s.category === said.category),
+      spends.filter((s) => s.category === said.category),
       1
     )
     return {
@@ -203,7 +212,9 @@ function cause(f: Facts, gap: number): Cause | null {
     }
   }
   if (compared.length) return null
-  const [biggest, spent] = [...f.now.byCategory].filter(([c]) => isChoice(f, c)).reduce((a, b) => (b[1] > a[1] ? b : a), ["", 0])
+  const by = new Map<string, number>()
+  for (const s of spends) if (isChoice(f, s.category)) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
+  const [biggest, spent] = [...by].reduce((a, b) => (b[1] > a[1] ? b : a), ["", 0])
   return spent >= 100000 && dayOf(f.today) >= 7
     ? { category: biggest, headline: `Start with ${label(f, biggest)}`, reason: `At ${pesos(spent)}, it's the biggest part of this month you can still change.` }
     : null
@@ -226,8 +237,10 @@ export const budgetOver: Rule = (f) => {
     action: see(f, why),
     why: [
       ["Budget", f.plan.carried ? `${pesos(f.plan.amount)} ${f.plan.carried > 0 ? "+" : "-"} ${pesos(Math.abs(f.plan.carried))} carried` : pesos(f.plan.amount)],
+      ...row("Kept back for goals", f.plan.kept),
       ["Spent", pesos(f.plan.spent)],
-      ...row("Bills still to come", f.dueTotal),
+      ...row("Bills still to come", f.forecast.due - f.forecast.likely),
+      ...row("Likely bills", f.forecast.likely),
       ...(f.basics ? [["A day of needs costs you", `about ${pesos(f.basics)}`] as Line] : []),
     ],
   }
@@ -235,13 +248,15 @@ export const budgetOver: Rule = (f) => {
 
 export const budgetHeading: Rule = (f) => {
   if (!f.plan || f.plan.left < 0 || f.forecast.trust === "none") return null
+  const { left, due } = f.plan
+  const { rate, warm, likely, trust, low, high } = f.forecast
   const over = f.forecast.total - f.plan.available
   if (over <= f.plan.available * 0.03 || over < 20000) return null
   const fits = betterBudget(f)
   if (fits) return doesntFit(f, fits, "now")
   const why = cause(f, over)
   const next = fromTomorrow(f.plan)
-  const each = roundDown(next ?? Math.max(0, f.plan.left - f.plan.due))
+  const each = roundDown(next ?? Math.max(0, left - due))
   // The month's cost of that category if it takes the whole cut. A cut past half isn't a plan.
   const category = why?.category && !why.item && isChoice(f, why.category) ? why.category : null
   const spent = category ? spentOn(f.now, category) : 0
@@ -252,19 +267,31 @@ export const budgetHeading: Rule = (f) => {
     id: `budget-heading:${f.month}`,
     group: "now",
     figure: over,
-    headline: each > 0 ? `${pesos(each)} ${next === null ? "today" : "a day from tomorrow"} keeps you inside` : "Bills will use up what's left",
-    reason: why ? `${why.headline}. ${why.reason}` : "That's for everything but the bills, which are already set aside.",
+    headline:
+      each > 0
+        ? `${pesos(each)} ${next === null ? "today" : "a day from tomorrow"} keeps you inside`
+        : due > left
+          ? `${capitalize(billWord(due, likely))} will use up what's left`
+          : `${pesos(left - due)} left for ${days(Math.max(1, f.daysAfter))}${due ? " after bills" : ""}`,
+    reason: why
+      ? `${why.headline}. ${why.reason}`
+      : due > left
+        ? `${pesos(due)} of ${billWord(due, likely)} are still to come, and ${pesos(left)} is left.`
+        : due
+          ? "That's for everything but the bills, which are already set aside."
+          : "That's for everything until the month ends.",
     action: doable ? { label: `Limit ${label(f, category)}`, do: { type: "budget", limits: { [category]: limit } } } : see(f, why),
     why: [
       ["Spent so far", pesos(f.forecast.spent)],
-      ...row("Bills still to come", f.forecast.due - f.forecast.likely),
-      ...row("Likely bills, not confirmed", f.forecast.likely),
-      ["Everyday spending", `about ${pesos(f.forecast.rate)} a day`],
-      ...(f.forecast.warm ? [["December usually runs higher", `+${Math.round(f.forecast.warm * 100)}%`] as Line] : []),
-      ["Likely total", likelyTotal(f)],
+      ...row("Bills still to come", due - likely),
+      ...row("Likely bills, not confirmed", likely),
+      [`Everyday, for ${days(f.daysAfter)}`, `${pesos(rate * f.daysAfter)}, about ${pesos(rate)} a day`],
+      ...(warm ? [["December usually runs higher", `${pesos(rate * f.daysAfter * warm)}, ${Math.round(warm * 100)}% more`] as Line] : []),
+      ["Likely total", `about ${pesos(f.forecast.total)}`],
+      ...(trust === "range" ? [["Anywhere from", `${pesos(up(low, 500))} to ${pesos(up(high, 500))}`] as Line] : []),
       ["Budget", pesos(f.plan.available)],
     ],
-    ...(f.forecast.warm ? { fact: "december" as const } : {}),
+    ...(warm ? { fact: "december" as const } : {}),
   }
 }
 
@@ -274,13 +301,15 @@ export const limitReached: Rule = (f) => {
   const rows = f.plan.limits.filter((l) => l.category !== null)
   const over = rows.filter((l) => l.left < 0).sort((a, b) => a.left - b.left)[0]
   const { daysLeft } = f.plan
+  // Only when the bills and the usual days ahead fit in it as well.
+  const holds = f.plan.left >= f.plan.due && f.forecast.total <= f.plan.available
   if (over)
     return {
       id: `limit-over:${over.category}:${f.month}`,
       group: "now",
       figure: -over.left,
       headline: `${short(nameOf(f, over.category!))} is ${pesos(-over.left)} past its limit`,
-      reason: `${days(daysLeft)} to go. The budget itself still holds, so you can move some over from another limit.`,
+      reason: `${days(daysLeft)} to go.${holds ? " The budget itself still holds, so you can move some over from another limit." : ""}`,
       action: { label: "Adjust the limits", do: { type: "budget" } },
       why: [["Limit", pesos(over.limit)], ["Spent", pesos(over.spent)], ["Left in the whole budget", pesos(f.plan.left)]], // prettier-ignore
     }
