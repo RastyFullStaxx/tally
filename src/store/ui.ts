@@ -2,6 +2,7 @@
 // without passing callbacks through every component in between.
 import { useSyncExternalStore } from "react"
 
+import type { GoalDraft } from "@/lib/advice/card"
 import type { BudgetRow, Entry } from "@/lib/model"
 import type { Draft } from "@/lib/parse"
 import type { Restore } from "@/lib/backup"
@@ -15,7 +16,7 @@ export type Sheet =
   | { kind: "calendar"; month?: string }
   | { kind: "budget"; month: string; amount?: number; limits?: BudgetRow["limits"] }
   | { kind: "bills"; add?: boolean }
-  | { kind: "goals"; id?: string; add?: boolean }
+  | { kind: "goals"; id?: string; add?: boolean; goal?: GoalDraft }
   | { kind: "person"; who: string }
   | { kind: "search"; text?: string; category?: string }
   | { kind: "settings" }

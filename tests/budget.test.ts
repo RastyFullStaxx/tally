@@ -9,7 +9,7 @@ import { cashNow, savingsNow, unlogged } from "../src/lib/cash.ts"
 import { dayLine } from "../src/lib/day.ts"
 import { addEntries, editEntry, logMissing, withCheck } from "../src/lib/ledger.ts"
 import { peopleOf, payback } from "../src/lib/people.ts"
-import type { Data, Entry } from "../src/lib/model.ts"
+import type { Data, Entry, PlannedBill } from "../src/lib/model.ts"
 
 let seq = 0
 const entry = (date: string, pesos: number, note = "lunch", extra: Partial<Entry> = {}): Entry => ({
@@ -201,6 +201,11 @@ test("a past day is held against a usual day with its bills apart", () => {
   const rent = entry("2026-12-05", 6500, "rent", { category: "bills" })
   assert.deepEqual([on(entry("2026-12-05", 200), rent).amount, on(entry("2026-12-05", 200), rent).detail], ["₱6,700", "About a usual day"])
   assert.equal(on(rent).detail, "Bills only")
+  const refund = entry("2026-12-05", 500, "refund lazada", { category: "shopping", income: true })
+  assert.deepEqual([on(refund).amount, on(refund).main, on(refund).detail], ["₱500", "came back", "Nothing spent"])
+  assert.equal(on(refund, entry("2026-12-05", 200)).detail, "After ₱200 spent")
+  assert.equal(on(refund, entry("2026-12-05", 500, "lazada", { category: "shopping" })).detail, "Nothing spent in the end")
+  assert.equal(on(entry("2026-12-05", 45000, "laptop", { category: "shopping", goal: "" })).detail, "Paid from savings")
   assert.equal(on(entry("2026-12-05", 600), rent).detail, "About 3 times a usual day")
 })
 
@@ -255,4 +260,16 @@ test("logging what a balance found missing doesn't take it off twice", () => {
   const after = logMissing(typed, missing, "b")
   assert.equal(cashNow(after, "2026-12-10").amount, 845000)
   assert.equal(monthBook(bookOf(after.entries), "2026-12").spent, 155000, "and it's in the month's spending")
+})
+
+test("what a day can take leaves room for the bills to come, the likely ones too", () => {
+  const rent: PlannedBill = { id: "r", name: "Rent", amount: 600000, category: "bills", every: "month", from: "2026-12-28", at: 1 }
+  const days = Array.from({ length: 16 }, (_, i) => entry(`2026-12-${String(i + 1).padStart(2, "0")}`, 300))
+  const seen = ["2026-10-28", "2026-11-28"].map((d) => entry(d, 6000, "rent", { category: "bills" }))
+  const says = (budget: number, extra: Partial<Data> = {}, more: Entry[] = []) => dayLine(book([...days, ...more], { budget: budget * 100, ...extra }), "2026-12-16", "2026-12-16").detail
+  assert.equal(says(12000, { planned: [rent] }), "₱206 past it. ₱80 a day from tomorrow still works")
+  assert.equal(says(12000, {}, seen), "₱206 past it. ₱80 a day from tomorrow still works", "seen twice, it's likely enough to keep money for")
+  assert.equal(says(10000, { planned: [rent] }), "₱5,200 left in December, and ₱6,000 of bills to come")
+  assert.equal(says(10000, {}, seen), "₱5,200 left in December, and ₱6,000 of likely bills to come")
+  assert.equal(says(4920), "₱274 past it. ₱120 left in December", "₱8 a day isn't something to say works")
 })

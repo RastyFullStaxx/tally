@@ -6,8 +6,23 @@ import { bookOf } from "@/lib/book"
 import { savingsNow, unlogged } from "@/lib/cash"
 import { localDate, fullDate, longDate, monthOf } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
-import { goalOf, savingsOf } from "@/lib/goals"
-import { addEntries, editEntry, logMissing, newEntry, removeEntries, restoreEntries, withBill, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
+import { goalNews } from "@/lib/goals"
+import {
+  addEntries,
+  editEntry,
+  intoGoal,
+  logMissing,
+  newEntry,
+  removeEntries,
+  restoreEntries,
+  withBill,
+  withCheck,
+  withGoal,
+  withoutCheck,
+  withoutGoal,
+  withoutPlanned,
+  withPlanned,
+} from "@/lib/ledger"
 import { FIRST_GOAL, fromSavings, isLoan, isSaving, othersShare, type Data, type Entry, type SavingGoal } from "@/lib/model"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/parse"
@@ -57,17 +72,13 @@ function afterSaving(entry: Entry, shown: string) {
 
 /** Says so when a saving completes its goal, or when the goal was just bought. Tells whether it said anything. */
 function goalMet(data: Data, entry: Entry): boolean {
-  if (!isSaving(entry) && !entry.goal) return false
-  const id = goalOf(entry, data.goals ?? [])
-  const pot = savingsOf(data, localDate()).goals.find((g) => g.goal.id === id)
-  if (!pot?.goal.amount || pot.goal.done || pot.goal.again) return false
-  const { goal, saved } = pot
-  if (isSaving(entry) && !entry.income && saved >= goal.amount && saved - entry.amount < goal.amount) {
+  const met = goalNews(data, entry, localDate())
+  if (!met) return false
+  const { goal, news } = met
+  if (news === "full") {
     say(`${goal.name} is all there: ${formatPesoWhole(goal.amount)}.`, { label: "See it", run: () => openSheet({ kind: "goals", id: goal.id }) })
     return true
   }
-  // Half of it or more: this was the thing itself, not something small that goes with it.
-  if (fromSavings(entry) * 2 < goal.amount) return false
   say(`Paid from ${goal.name}. Finished with that goal?`, {
     label: "Yes",
     run: () => {
@@ -137,12 +148,28 @@ function removeMany(entries: Entry[]) {
   hush()
 }
 
-/** Saves a goal and gives back its id. The first one ever has the id older versions look for. */
-export function saveGoal(goal: Omit<SavingGoal, "id" | "at"> & { id?: string }): string {
-  const { goals, deleted } = currentData()
+/**
+ * Saves a goal and gives back its id. The first one ever has the id older versions look for. `loose` are savings that were
+ * for it before it was a goal: they go into it in the same change.
+ */
+export function saveGoal(goal: Omit<SavingGoal, "id" | "at"> & { id?: string }, loose: readonly string[] = []): string {
+  const { goals, deleted, entries } = currentData()
   const taken = goals?.some((g) => g.id === FIRST_GOAL) || deleted?.[FIRST_GOAL] !== undefined
   const id = goal.id ?? (taken ? crypto.randomUUID() : FIRST_GOAL)
-  change((d) => withGoal(d, { ...goal, id, at: Date.now() }))
+  change((d) => withGoal(intoGoal(d, loose, id, Date.now()), { ...goal, id, at: Date.now() }))
+  const moved = entries.filter((e) => loose.includes(e.id))
+  const was = goals?.find((g) => g.id === id)
+  if (moved.length)
+    say(`What you had put aside for ${goal.name} is in it now.`, {
+      label: "Undo",
+      run: () => {
+        change((d) => {
+          const back = moved.reduce((next, e) => editEntry(next, e, Date.now()), d)
+          return was ? withGoal(back, { ...was, at: Date.now() }) : withoutGoal(back, id, Date.now())
+        })
+        hush()
+      },
+    })
   return id
 }
 
@@ -193,7 +220,7 @@ export function act(action: Action) {
     case "ask":
       return askTally(action.id)
     case "goals":
-      return openSheet({ kind: "goals", id: action.id, add: !currentData().goals?.length })
+      return openSheet({ kind: "goals", id: action.id, add: !!action.goal || !currentData().goals?.length, goal: action.goal })
     case "stop":
       return stopBill(action.key)
     default:

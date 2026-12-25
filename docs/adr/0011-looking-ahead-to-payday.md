@@ -16,9 +16,14 @@ three months of steady entries behind them, and worst where it matters most:
 ## Decision
 
 - **The horizon is the next payday** (`paydays` in `advice/facts.ts`), found from the dates pay came on, or two weeks when it
-  has no rhythm. Bills are counted up to there, across the month's end. Pay that lands later is never counted as help.
-- **A likely bill counts.** One that has been seen once or twice is in the forecast, said to be likely, and dropped five days after
-  its date. Until a bill is known, the first two months get one figure and no range.
+  has no rhythm. Bills and needs are counted up to there, across the month's end and however far off it is. Pay that lands later is
+  never counted as help. A 13th month pay, a gift or a small reward every week doesn't move it: pay is what comes back and brings
+  the money.
+- **A likely bill counts.** One that has been seen once or twice is kept for like the sure ones, and dropped five days after its
+  date. Today, the budget, the forecast, "will it last" and "can I afford it" all go by one list (`comingBills` in `bills.ts`), and
+  it's called likely wherever it's named. Until a bill is known, the first two months get one figure and no range.
+- **Your share is for the budget, the whole bill is for the cash.** Rent that's split leaves your hand whole before the others pay
+  you back.
 - **December runs higher:** 15% more on the days left, or halfway to what your own last December added [1].
 - **The biggest one-off is named before any category,** and a category below its usual is never blamed. Needs are described,
   never questioned, and you say which categories are needs.
@@ -26,10 +31,12 @@ three months of steady entries behind them, and worst where it matters most:
 - **One ask to put money aside at a time,** named after the goal or the bill it's for, at most half of what's free, and none next to
   money running out [2][3]. What a payday has to cover comes first for someone over budget or owing.
 - **A limit gets followed up,** and so does what you owe, as plain facts.
-- **"Under budget" needs most days logged.** Forgotten days can only add spending, so "over" doesn't.
+- **"Under budget" needs most days logged.** Forgotten days can only add spending, so "over" doesn't. In the same way "it lasts",
+  "safe to put aside" and "yes, with room to spare" need half of them, and the warnings don't.
 - **Slow truths take turns.** A card that stays true for weeks shows for three days and rests for six or more.
-- **Yes, tight, or no.** No means the money isn't there. When only the days after get thinner, the answer is yes, with what's left
-  a day.
+- **Yes, tight, or no.** No means the money isn't there: past the budget, or cash that bills and needs take before pay comes,
+  whatever the budget says. When only the days after get thinner, the answer is yes, with what's left a day. "With room to spare"
+  is only said when no warning would show up once it's logged.
 - **Questions** (`advice/ask.ts`). Fourteen things a person would ask, each answered from the notebook with its sums, and only
   offered when it can be answered today. One of them is how good last month's forecast was.
 - **Topics can be switched off,** except for money running out.
@@ -40,11 +47,13 @@ three months of steady entries behind them, and worst where it matters most:
 | --- | --- | --- |
 | Days within five of running out with no word of it, for someone who spends most of it on payday | 309 of 1,095 | 66 |
 | The same for an irregular earner | 27 | 1 |
-| A known bill due within three days and not named, all people | 678 days | 125 |
+| A known bill due within three days and not named, all people | 678 days | 110 |
 | Average miss of the forecast in the first two months, steady worker | 21.3% | 9.5% |
 | "No" to a ₱150 lunch, steady worker | 40% of days | 17% |
+| "Yes, with room to spare" to that lunch, for someone who logs half the days | 91% of days | 44% |
 
-They are made up, so the sizes matter and the exact figures don't.
+They are made up, so the sizes matter and the exact figures don't. That no two answers disagree about the money lasting, and that the
+rows behind each figure add up to it, is held on random notebooks in `tests/money.test.ts`.
 
 ## Looked at and left out
 

@@ -76,6 +76,8 @@ export const FIRST_GOAL = "goal"
  *
  * - `by` or `each`: a date to have it by, or an amount a month. Never both.
  * - `from`: the day this plan began. Changing the amount or the date begins it again, so nobody is behind for that.
+ * - `since`: the day from which what was bought for it counts as reached. Without one all of it does, unless most of the
+ *   amount was bought before `from`.
  * - `first`: kept back from the month's budget before anything is spent.
  * - `again`: what happens after it's paid from. Every year (tuition), or topped back up (an emergency fund).
  * - `rest`: takes every saving that names no goal. `start`: what was there before Tally.
@@ -87,6 +89,7 @@ export type SavingGoal = {
   by?: string
   each?: number
   from?: string
+  since?: string
   first?: boolean
   again?: "year" | "refill"
   rest?: boolean
@@ -203,7 +206,7 @@ export function unknownIn(x: object, known: ReadonlySet<string>): Record<string,
 export const unknownInEntry = (e: Entry) => unknownIn(e, ENTRY)
 const KNOWN: ReadonlySet<string> = new Set([
   ...fields<PlannedBill>({ id: 1, name: 1, amount: 1, category: 1, own: 1, every: 1, from: 1, times: 1, item: 1, at: 1 }),
-  ...fields<SavingGoal>({ id: 1, name: 1, amount: 1, by: 1, each: 1, from: 1, first: 1, again: 1, rest: 1, start: 1, art: 1, done: 1, at: 1 }),
+  ...fields<SavingGoal>({ id: 1, name: 1, amount: 1, by: 1, each: 1, from: 1, first: 1, again: 1, rest: 1, start: 1, since: 1, art: 1, done: 1, at: 1 }),
   ...fields<CategorySetting>({ id: 1, name: 1, like: 1, art: 1, need: 1, hidden: 1, at: 1 }),
 ])
 /** The same for a bill, a goal or a category. */

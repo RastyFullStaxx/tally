@@ -5,7 +5,7 @@ import { reachText } from "@/lib/advice/saving"
 import { cx } from "@/lib/cx"
 import { fullDate } from "@/lib/dates"
 import { formatPesoWhole as pesos } from "@/lib/format"
-import type { GoalState } from "@/lib/goals"
+import { isUsed, type GoalState } from "@/lib/goals"
 import type { SavingGoal } from "@/lib/model"
 
 export const pictureOf = (g: SavingGoal) => g.art ?? "savings"
@@ -13,7 +13,7 @@ export const pictureOf = (g: SavingGoal) => g.art ?? "savings"
 /** One line on how a goal is doing, in the words that help most: this month first, then when it'll be there. */
 function goalLine(g: GoalState, today: string): string {
   if (g.goal.done) return g.used ? `${pesos(g.used)} used` : "Finished"
-  if (g.done) return "All there"
+  if (g.done) return isUsed(g) ? `${pesos(g.used)} used` : g.bought ? `All there, with ${pesos(g.bought)} used` : "All there"
   if (g.by && g.by < today) return `${fullDate(g.by, today)} has passed`
   if (g.need) return g.put >= g.need ? `${pesos(g.put)} in this month` : g.put ? `${pesos(g.put)} of ${pesos(g.need)} this month` : `${pesos(g.need)} this month`
   if (g.reach) return `At your pace, ${reachText(g.reach)}`

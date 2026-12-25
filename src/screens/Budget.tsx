@@ -12,8 +12,9 @@ import { Bar } from "@/components/ui/Bar"
 import { Button } from "@/components/ui/Button"
 import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { Hero } from "@/components/ui/Hero"
+import { payLine } from "@/lib/advice/card"
 import { factsOf, type Facts } from "@/lib/advice/facts"
-import { dueIn, dueThisMonth, maybeBills } from "@/lib/bills"
+import { billWord, comingBills, dueIn, maybeBills } from "@/lib/bills"
 import { total } from "@/lib/book"
 import { budgetFor, budgetPlan, carryable, fromTomorrow, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
 import { cx } from "@/lib/cx"
@@ -41,7 +42,7 @@ export function Budget({ data, today }: { data: Data; today: string }) {
         ) : (
           <>
             {closing && early && <CloseMonth month={month} {...closing} early />}
-            {plan ? <Left plan={plan} current={current} /> : <NoBudget facts={facts} month={month} current={current} />}
+            {plan ? <Left plan={plan} current={current} likely={facts.forecast.likely} /> : <NoBudget facts={facts} month={month} current={current} />}
             {closing && !early && <CloseMonth month={month} {...closing} early={false} />}
             {plan && plan.limits.length > 0 && <Limits plan={plan} current={current} />}
             {plan && !plan.limits.length && current && (
@@ -133,7 +134,7 @@ function CloseMonth({ month, left, moves, early }: { month: string; left: number
 }
 
 /** The month in one figure, on the page itself: the same one Today gives. The line under it says what of that is spoken for. */
-function Left({ plan, current }: { plan: BudgetPlan; current: boolean }) {
+function Left({ plan, current, likely }: { plan: BudgetPlan; current: boolean; likely: number }) {
   const { left, due, spent, available, carried, kept } = plan
   const over = left < 0
   const before = monthName(shiftMonth(plan.month, -1))
@@ -146,8 +147,8 @@ function Left({ plan, current }: { plan: BudgetPlan; current: boolean }) {
       : !due
         ? `of ${pesos(available)}`
         : due > left
-          ? `of ${pesos(available)}, and ${pesos(due)} of bills are still to come`
-          : `of ${pesos(available)}. ${pesos(due)} is for bills, so ${pesos(left - due)} is free to spend`
+          ? `of ${pesos(available)}, and ${pesos(due)} of ${billWord(due, likely)} are still to come`
+          : `of ${pesos(available)}. ${pesos(due)} is for ${billWord(due, likely)}, so ${pesos(left - due)} is free to spend`
   return (
     <section className="mb-2 pt-1.5">
       <div className="flex items-start justify-between gap-3">
@@ -181,12 +182,12 @@ function Left({ plan, current }: { plan: BudgetPlan; current: boolean }) {
       </div>
       {current && !over && (
         <dl className="flex flex-wrap gap-x-4 gap-y-1.5 text-small money">
-          <Fact label={next === null ? "For today" : "From tomorrow"} value={each > 0 ? `${pesos(roundDown(each))}${next === null ? "" : " a day"}` : "Nothing to spare"} />
+          <Fact label={next === null ? "For today" : "From tomorrow"} value={roundDown(each) > 0 ? `${pesos(roundDown(each))}${next === null ? "" : " a day"}` : "Nothing to spare"} />
           <Fact label="Days to go" value={String(plan.daysLeft)} />
           {Math.abs(ahead) >= available * 0.02 && <Fact label={ahead >= 0 ? "Below even pace" : "Above even pace"} value={pesos(Math.abs(ahead))} />}
         </dl>
       )}
-      {current && over && <p className="text-small text-muted money">{`${count(plan.daysLeft, "day")} to go${due ? `, and ${pesos(due)} in bills` : ""}`}</p>}
+      {current && over && <p className="text-small text-muted money">{`${count(plan.daysLeft, "day")} to go${due ? `, and ${pesos(due)} in ${billWord(due, likely)}` : ""}`}</p>}
     </section>
   )
 }
@@ -200,11 +201,13 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
 
 /** Next month before it starts: the budget it will open with, what its bills already take, and what that leaves a day. */
 function Next({ facts, month, plan }: { facts: Facts; month: string; plan: BudgetPlan | null }) {
-  const due = dueIn(facts.bills, month)
+  const due = dueIn(comingBills(facts.data, facts.today), month).filter((d) => d.amount > 0)
   const bills = total(due)
   const name = monthName(month)
-  // An overspent month takes from this one. What's left of a good one isn't promised before it's over.
-  const back = plan ? Math.max(0, -plan.carried) : 0
+  // An overspent month takes from this one, the bills it still has to pay included. What a good one leaves isn't promised
+  // before it's over.
+  const ends = facts.plan && facts.data.carry?.auto ? facts.plan.left - facts.plan.due : 0
+  const back = plan && ends < 0 ? -carryable(ends, plan.amount) : 0
   const amount = plan ? plan.amount - back : 0
   const each = plan ? (amount - plan.kept - bills) / daysIn(month) : 0
   const takes = [bills > 0 && `bills take ${pesos(bills)}`, !!plan?.kept && `your goals ${bills > 0 ? "" : "take "}${pesos(plan.kept)}`].filter((x) => typeof x === "string")
@@ -245,7 +248,10 @@ function Next({ facts, month, plan }: { facts: Facts; month: string; plan: Budge
               <li key={bill.source + bill.key + date} className="flex min-h-12 items-center gap-3 text-row">
                 <DateTile date={date} />
                 <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3">
-                  <span className="min-w-0 flex-[1_1_4rem] truncate">{capitalize(bill.name)}</span>
+                  <span className="min-w-0 flex-[1_1_4rem] truncate">
+                    {capitalize(bill.name)}
+                    {!bill.sure && <span className="text-small text-faint">, likely</span>}
+                  </span>
                   <span className="font-medium money">{pesos(amount)}</span>
                 </span>
               </li>
@@ -336,9 +342,8 @@ function Limits({ plan, current }: { plan: BudgetPlan; current: boolean }) {
 }
 
 function ComingUp({ facts }: { facts: Facts }) {
-  const { data, due, today, bills } = facts
+  const { data, due, today, bills, forecast } = facts
   const asked = maybeBills(data, today)
-  const waiting = total(dueThisMonth(asked, today))
   // Four at most. With more than that, a line for the rest takes the room of the fourth.
   const shown = due.slice(0, due.length > 4 ? 3 : 4)
   const answer = (key: string, decision: "bill" | "not") => change((d) => withBill(d, key, decision, Date.now()))
@@ -353,20 +358,21 @@ function ComingUp({ facts }: { facts: Facts }) {
       >
         Bills to come
       </CardTitle>
-      {shown.map(({ bill, date, amount }) => {
+      {shown.map(({ bill, date, held }) => {
         // A missed payment is listed under today, and the same bill may come again later this month.
         const late = bill.late && date === today
         const away = daysBetween(today, date)
-        const when = late ? `Expected ${shortDate(bill.due)}` : away === 0 ? "Today" : away === 1 ? "Tomorrow" : null
+        const day = late ? `Expected ${shortDate(bill.due)}` : away === 0 ? "Today" : away === 1 ? "Tomorrow" : null
+        const when = [day, held > 0 && `${held < bill.amount ? `${pesos(held)} ` : ""}from its goal`].filter(Boolean).join(", ")
         return (
-          <RowButton key={`${bill.key}${date}`} onClick={() => writeLine(`${bill.name.toLowerCase()} ${Math.round(amount / 100)}`)} className="min-h-12">
+          <RowButton key={`${bill.key}${date}`} onClick={() => writeLine(payLine(bill))} className="min-h-12">
             <DateTile date={late ? bill.due : date} late={late} />
             <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3">
               <span className="min-w-0 flex-[1_1_4rem]">
                 <span className="block truncate">{capitalize(bill.name)}</span>
-                {when && <span className={cx("block text-small", late ? "text-coral" : "text-faint")}>{when}</span>}
+                {when && <span className={cx("block text-small", late ? "text-coral" : "text-faint")}>{capitalize(when)}</span>}
               </span>
-              <span className="font-medium money">{pesos(amount)}</span>
+              <span className="font-medium money">{pesos(bill.amount)}</span>
               <span className="text-small font-medium text-gold">Log it</span>
             </span>
           </RowButton>
@@ -374,7 +380,7 @@ function ComingUp({ facts }: { facts: Facts }) {
       })}
       {due.length > shown.length && (
         <p className="pt-1.5 text-small text-faint money">
-          And {due.length - shown.length} more this month, {pesos(total(due.slice(shown.length)))}
+          And {due.length - shown.length} more this month, {pesos(total(due.slice(shown.length).map((d) => d.bill)))}
         </p>
       )}
       {!due.length && (bills.length > 0 || !asked.length) && (
@@ -386,7 +392,7 @@ function ComingUp({ facts }: { facts: Facts }) {
         <div className="mt-2 rounded-control bg-press px-3 py-2">
           <p className="text-small text-muted money">
             {asked.length === 1 ? "Is this a regular bill?" : "Are these regular bills?"}
-            {waiting > 0 && ` About ${pesos(waiting)} is still to come this month.`}
+            {forecast.likely > 0 && ` About ${pesos(forecast.likely)} is likely still to come this month.`}
           </p>
           {asked.map((b) => (
             <div key={b.key} className="flex min-h-12 items-center gap-x-2">

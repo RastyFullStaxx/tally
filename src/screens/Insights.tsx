@@ -171,21 +171,21 @@ function InOut({ month, going }: { month: MonthBook; going?: boolean }) {
 }
 
 function Where({ month, facts }: { month: MonthBook; facts: Facts | null }) {
-  const usual = useMemo(() => new Map((facts ? againstUsual(facts) : []).map((c) => [c.category, c.usual])), [facts])
+  const gaps = useMemo(() => new Map((facts ? againstUsual(facts) : []).map((c) => [c.category, c.spent - c.usual])), [facts])
   const rows = useCategories()
     .all.map((c) => ({ ...c, total: spentOn(month, c.key) }))
     .filter((r) => r.total !== 0)
     .sort((a, b) => b.total - a.total)
   // Beside a share of the month, the bar is that share of its track. Beside "above usual" there's no whole to fill, so it
   // has no track and only says which category is bigger.
-  const compared = usual.size > 0
+  const compared = gaps.size > 0
   const above = rows.map((r) => Math.max(0, r.total))
   const full = Math.max(1, compared ? Math.max(...above) : above.reduce((n, x) => n + x, 0))
   return (
     <Card>
       <CardTitle>Where it went</CardTitle>
       {rows.map(({ key: category, name, art, total }) => {
-        const gap = total - (usual.get(category) ?? 0)
+        const gap = gaps.get(category) ?? 0
         return (
           <RowButton key={category} onClick={() => openSheet({ kind: "search", category, text: `${monthName(month.key).toLowerCase()} ${month.key.slice(0, 4)}` })} className="min-h-12 py-1">
             <CategoryArt category={category} size={34} />

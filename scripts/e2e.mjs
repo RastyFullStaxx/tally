@@ -1028,7 +1028,8 @@ await flow("carrying over and starting fresh can both be taken back, now or late
     await page.getByRole("button", { name: "Undo" }).click()
     await page.getByRole("button", { name: choice }).waitFor()
   }
-  await page.getByText("of ₱10,000", { exact: true }).waitFor()
+  // November's rent, seen once, is likely to come again.
+  await page.getByText("of ₱10,000. ₱8,000 is for likely bills, so ₱1,500 is free to spend", { exact: true }).waitFor()
   await page.getByRole("button", { name: "Start fresh" }).click()
   await page.getByRole("button", { name: "Edit", exact: true }).click()
   await sheet(page).getByRole("button", { name: "Ask again" }).click()
