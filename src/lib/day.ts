@@ -1,23 +1,29 @@
 // The two lines at the top of Today: what's left for the day showing, and for its month. Small on purpose: it loads
 // with the app, before anything else.
 import { billsOf, dueTotal } from "./bills.ts"
-import { between, bookOf, total } from "./book.ts"
-import { budgetPlan, fromTomorrow } from "./budget.ts"
+import { between, bookOf, total, type Book } from "./book.ts"
+import { budgetPlan, everyday, fromTomorrow } from "./budget.ts"
 import { monthName, monthOf, shiftDay } from "./dates.ts"
 import { count, formatPesoWhole as pesos, roundDown } from "./format.ts"
 import type { Data } from "./model.ts"
 
-export type DayLine = { main: string; amount: string | null; detail: string; tone: "good" | "plain" | "over" }
+/** `over` opens the detail, and is the only part that's ever a warning: how far past the budget the month really is. */
+export type DayLine = { main: string; amount: string | null; detail: string; over?: string }
+
+/** What a day costs you, bills apart, going by the 28 before this one: the middle one, and one of the lightest. Null before there are 7. */
+function usualDays(book: Book, date: string): { usual: number; light: number } | null {
+  const cost = new Map<string, number>()
+  for (const s of between(book.spends, shiftDay(date, -28), shiftDay(date, -1))) cost.set(s.date, (cost.get(s.date) ?? 0) + everyday([s]))
+  const days = [...cost.values()].filter((n) => n > 0).sort((a, b) => a - b)
+  return days.length >= 7 ? { usual: days[days.length >> 1], light: days[days.length >> 2] } : null
+}
 
 export function dayLine(data: Data, date: string, today: string): DayLine {
   const book = bookOf(data.entries)
-  const spent = total(between(book.spends, date, date))
+  const day = between(book.spends, date, date)
   if (date !== today) {
-    // A past day against your usual one: the middle of the 28 days before it, bills apart.
-    const before = new Map<string, number>()
-    for (const s of between(book.spends, shiftDay(date, -28), shiftDay(date, -1))) if (s.base !== "bills") before.set(s.date, (before.get(s.date) ?? 0) + s.amount)
-    const days = [...before.values()].sort((a, b) => a - b)
-    const usual = days.length >= 7 ? days[days.length >> 1] : 0
+    const spent = total(day)
+    const usual = usualDays(book, date)?.usual
     const detail = !spent
       ? "Nothing spent"
       : !usual
@@ -27,17 +33,24 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
           : spent <= usual * 0.6
             ? "Lighter than a usual day"
             : "About a usual day"
-    return { main: spent ? "spent" : "", amount: spent ? pesos(spent) : null, detail, tone: "plain" }
+    return { main: spent ? "spent" : "", amount: spent ? pesos(spent) : null, detail }
   }
   const month = monthName(today)
   const plan = budgetPlan(data, monthOf(today), today, dueTotal(billsOf(data, today), today))
-  if (!plan) return { main: `spent in ${month}`, amount: pesos(book.months.get(monthOf(today))?.spent ?? 0), detail: "Set a budget to see what's safe each day", tone: "plain" }
-  const rest = `${pesos(Math.abs(plan.left))} ${plan.left < 0 ? "over" : "left"} in ${month}`
-  if (plan.left < 0) return { main: `over ${month}'s budget`, amount: pesos(-plan.left), detail: `${count(plan.daysLeft, "day")} to go. Basics only keeps it from growing`, tone: "over" }
-  const left = plan.perDay - total(between(book.spends, date, date).filter((s) => s.base !== "bills"))
-  const due = plan.due ? `, ${pesos(plan.due)} of it for bills` : ""
-  if (left >= 0) return { main: "left for today", amount: pesos(roundDown(left)), detail: `${rest}${due}`, tone: "good" }
+  if (!plan) return { main: `spent in ${month}`, amount: pesos(book.months.get(monthOf(today))?.spent ?? 0), detail: "Set a budget to see what's safe each day" }
+  const spent = everyday(day)
+  if (plan.left < 0) {
+    // The month has nothing left to share out, and the day still has to be lived. One of your own light days is a figure to
+    // hold to that isn't zero.
+    const light = usualDays(book, today)?.light
+    const over = `${pesos(-plan.left)} over`
+    const detail = `${month}'s budget, ${count(plan.daysLeft, "day")} to go`
+    return light ? { main: "left for a light day", amount: pesos(roundDown(Math.max(0, light - spent))), over, detail } : { main: "left for today", amount: pesos(0), over, detail }
+  }
+  const rest = `${pesos(plan.left)} left in ${month}`
+  const left = plan.perDay - spent
+  if (left >= 0) return { main: "left for today", amount: pesos(roundDown(left)), detail: `${rest}${plan.due ? `, ${pesos(plan.due)} of it for bills` : ""}` }
   // The big figure always means what's left. Over the day's share isn't over the budget, so it says what tomorrow looks like.
   const next = fromTomorrow(plan)
-  return { main: "left for today", amount: pesos(0), detail: `${pesos(-left)} past it. ${next === null ? rest : `${pesos(roundDown(next))} a day from tomorrow still works`}`, tone: "plain" }
+  return { main: "left for today", amount: pesos(0), detail: `${pesos(-left)} past it. ${next === null ? rest : `${pesos(roundDown(next))} a day from tomorrow still works`}` }
 }

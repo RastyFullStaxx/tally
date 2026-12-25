@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 
 import { exportAll } from "@/app/actions"
 import { Cat } from "@/components/Cat"
@@ -32,18 +32,35 @@ const EXAMPLES: [title: string, lines: string[], says: string][] = [
   ["Start from the truth", ["balance 12000"], "What you really have in hand. Tally counts from it and tells you what wasn't logged."],
 ]
 
-export function HelpSheet() {
+/** How to write a line. The `first` time there's only what a first line needs, with the way in at the end of it. */
+export function HelpSheet({ first }: { first?: boolean }) {
+  const [all, setAll] = useState(!first)
   return (
-    <Frame title="How to use Tally" tall>
+    <Frame
+      title="How to use Tally"
+      tall={all}
+      foot={
+        <>
+          <Button full size="large" onClick={closeSheet}>
+            Start writing
+          </Button>
+          {!all && (
+            <Button full kind="plain" onClick={() => setAll(true)}>
+              More ways to write
+            </Button>
+          )}
+        </>
+      }
+    >
       <div className="flex items-center gap-3">
-        <Cat pose="hello" size={124} className="-my-2 -ml-3" />
+        <Cat pose="hello" size={124} className="-mb-2 -ml-3" />
         <p className="text-row text-muted">
           <span className="block text-title font-semibold text-ink">Type it like a note</span>
           One line, then return. Tap any example to try it.
         </p>
       </div>
       <dl className="mt-2 divide-y divide-rule">
-        {EXAMPLES.map(([title, lines, says]) => (
+        {(all ? EXAMPLES : EXAMPLES.slice(0, 3)).map(([title, lines, says]) => (
           <div key={title} className="py-3">
             <dt className="text-row font-semibold">{title}</dt>
             <dd>
@@ -57,10 +74,7 @@ export function HelpSheet() {
           </div>
         ))}
       </dl>
-      <p className="rounded-card bg-press p-3 text-small text-muted">Everything stays on this phone, so make a backup now and then: tap the cat at the top right, then Back up.</p>
-      <Button full size="large" className="mt-4" onClick={closeSheet}>
-        Start writing
-      </Button>
+      {all && <p className="rounded-card bg-press p-3 text-small text-muted">Everything stays on this phone, so make a backup now and then: tap the cat at the top right, then Back up.</p>}
     </Frame>
   )
 }

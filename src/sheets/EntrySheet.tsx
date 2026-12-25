@@ -87,7 +87,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
         <div>
           <BigPeso label="Amount in pesos" value={text} onText={setText} invalid={!amount} />
           <p aria-live="polite" className="min-h-5 text-center text-small text-coral money">
-            {problem}
+            {text && problem}
           </p>
         </div>
 
@@ -120,7 +120,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
                   <span className="font-medium">{formatPeso(Math.max(0, rest))}</span>
                 </p>
                 {splits.map((p) => (
-                  <div key={p.key} className="flex items-center gap-2">
+                  <div key={p.key} className="flex flex-wrap items-center gap-2">
                     <CategorySelect
                       label="Category of this part"
                       value={p.category}
@@ -131,7 +131,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
                       label={`Amount for ${nameOf(p.category)}`}
                       value={p.text}
                       onChange={(e) => setParts(parts.map((x) => (x.key === p.key ? { ...x, text: e.target.value } : x)))}
-                      className="w-32 min-w-0"
+                      className="flex-[1_1_5rem]"
                     />
                     <IconButton label={`Remove the ${nameOf(p.category)} part`} onClick={() => setParts(parts.filter((x) => x.key !== p.key))} className="-mx-1.5">
                       <CloseIcon />

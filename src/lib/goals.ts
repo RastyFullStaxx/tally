@@ -178,12 +178,14 @@ export function likelyMonth(g: GoalState, today: string): string | null {
 
 /**
  * What a month keeps back for goals that come first: what they ask for, or what was put in when that's more. So typing the
- * saving changes nothing in a day's amount, because it was kept already. For a month that's over it's what really went in.
+ * saving changes nothing in a day's amount, because it was kept already. For a month that's over it's what really went in,
+ * and for one ahead what it will ask for if nothing more goes in before it.
  */
 export function keptFor(data: Data, month: string, today: string): number {
   const goals = (data.goals ?? []).filter((g) => g.first && (!g.from || monthOf(g.from) <= month))
   if (!goals.length) return 0
-  if (month === monthOf(today)) return savingsOf(data, today).goals.reduce((n, g) => (g.goal.first && !g.goal.done ? n + Math.max(g.need, g.put) : n), 0)
+  const now = monthOf(today)
+  if (month >= now) return savingsOf(data, month === now ? today : `${month}-01`).goals.reduce((n, g) => (g.goal.first && !g.goal.done ? n + Math.max(g.need, g.put) : n), 0)
   return goals.reduce(
     (n, g) =>
       n +

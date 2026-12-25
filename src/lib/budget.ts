@@ -2,7 +2,7 @@
 // Carry-over is worked out from the entries every time and never stored, so an entry added late for last month
 // corrects this month by itself.
 import { type BudgetRow, type Data } from "./model.ts"
-import { between, bookOf, monthBook, spentOn, total } from "./book.ts"
+import { between, bookOf, monthBook, spentOn, total, type Spend } from "./book.ts"
 import { categoriesOf } from "./categories.ts"
 import { dayOf, daysIn, monthOf, shiftMonth } from "./dates.ts"
 import { keptFor } from "./goals.ts"
@@ -29,7 +29,8 @@ export function setBudget(data: Data, month: string, amount: number, limits: Bud
   if (!data.budgets && data.budget > 0 && first && monthOf(first) < month) budgets[monthOf(first)] = { amount: data.budget, at: 0 }
   const kept = Object.entries(limits ?? {}).filter(([, n]) => n > 0)
   while (amount > 0 && kept.reduce((n, [, x]) => n + x, 0) > amount) kept.splice(kept.indexOf(kept.reduce((a, b) => (b[1] < a[1] ? b : a))), 1)
-  budgets[month] = { amount, at: stamp(now, budgets[month]?.at), ...(kept.length && amount > 0 ? { limits: Object.fromEntries(kept) } : {}) }
+  const { limits: _, ...row } = budgets[month] ?? {}
+  budgets[month] = { ...row, amount, at: stamp(now, budgets[month]?.at), ...(kept.length && amount > 0 ? { limits: Object.fromEntries(kept) } : {}) }
   return { ...data, budget: budgets[Object.keys(budgets).reduce((a, b) => (b > a ? b : a))].amount, budgets }
 }
 
@@ -93,6 +94,12 @@ export type BudgetPlan = {
   limits: LimitRow[]
 }
 
+/**
+ * What a day itself cost. Paying a bill isn't in it: that was set aside for, and it's gone whichever day it's paid. Nor is
+ * money back: it belongs to the month, and is shared over the days left like the rest of what's left.
+ */
+export const everyday = (spends: readonly Spend[]) => total(spends.filter((s) => s.base !== "bills" && s.amount > 0))
+
 /** What each day after today can take, bills set aside. Null on the last day of the month. */
 export const fromTomorrow = (plan: BudgetPlan) => (plan.daysLeft > 1 ? Math.max(0, (plan.left - plan.due) / (plan.daysLeft - 1)) : null)
 
@@ -110,8 +117,7 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
   const available = row.amount + carried - kept
   const daysLeft = current ? days - day + 1 : 0
   const { bills } = m
-  // Paying a bill isn't today's spending: it was set aside for, and it's gone whichever day it's paid.
-  const spentToday = current ? total(between(m.spends, today, today).filter((s) => s.base !== "bills")) : 0
+  const spentToday = current ? everyday(between(m.spends, today, today)) : 0
   const limits: LimitRow[] = []
   let limited = 0
   let inLimits = 0

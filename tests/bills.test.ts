@@ -3,7 +3,7 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { alreadyDue, billsOf, dueThisMonth, dueTotal, keptFor, mayHavePaid, maybeBills, type Bill } from "../src/lib/bills.ts"
+import { alreadyDue, billsOf, dueIn, dueThisMonth, dueTotal, keptFor, mayHavePaid, maybeBills, type Bill } from "../src/lib/bills.ts"
 import { shiftDay } from "../src/lib/dates.ts"
 import { forecastMonth } from "../src/lib/forecast.ts"
 import type { Cadence, Data, Entry, ExpenseId, PlannedBill } from "../src/lib/model.ts"
@@ -425,6 +425,22 @@ test("what's still due this month: every weekly date, a missed one once, nothing
       ["2026-12-31", "Gym"],
       ["2026-12-31", "Loan"],
       ["2026-12-31", "Helper"],
+    ]
+  )
+})
+
+test("next month's bills are the dates that fall in it, and an installment that ends this month isn't there", () => {
+  const planned = [plan("Rent", 8000, "2026-12-31"), plan("Helper", 500, "2026-12-14", "week"), { ...plan("Phone", 1000, "2026-11-20"), times: 2 }, { ...plan("Fridge", 1500, "2026-12-20"), times: 2 }]
+  const bills = billsOf(book([entry("2026-11-20", 1000, "phone")], { planned }), TODAY)
+  assert.deepEqual(
+    dueIn(bills, "2027-01").map((d) => [d.date, d.bill.name]),
+    [
+      ["2027-01-04", "Helper"],
+      ["2027-01-11", "Helper"],
+      ["2027-01-18", "Helper"],
+      ["2027-01-20", "Fridge"],
+      ["2027-01-25", "Helper"],
+      ["2027-01-31", "Rent"],
     ]
   )
 })

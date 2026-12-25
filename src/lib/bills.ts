@@ -449,4 +449,14 @@ export function dueBetween(bills: readonly Bill[], today: string, end: string): 
 /** The same for the rest of this month. */
 export const dueThisMonth = (bills: readonly Bill[], today: string): Due[] => dueBetween(bills, today, monthEnd(today))
 
+/** Every payment that falls in a later month. Payments due before it count as made, so an installment stops when it should. */
+export function dueIn(bills: readonly Bill[], month: string): Due[] {
+  const list: Due[] = []
+  for (const bill of bills) {
+    let left = bill.left ?? Infinity
+    for (let k = 0, date = bill.due; left > 0 && monthOf(date) <= month; date = dateAt(bill.every, bill.due, ++k), left--) if (monthOf(date) === month) list.push({ bill, date, amount: bill.amount })
+  }
+  return list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount))
+}
+
 export const dueTotal = (bills: readonly Bill[], today: string): number => dueThisMonth(bills, today).reduce((n, d) => n + d.amount, 0)

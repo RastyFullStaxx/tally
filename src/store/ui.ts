@@ -12,7 +12,7 @@ export type Tab = "today" | "budget" | "insights"
 export type Sheet =
   | { kind: "entry"; entry: Entry }
   | { kind: "category"; draft: Draft; date: string }
-  | { kind: "calendar" }
+  | { kind: "calendar"; month?: string }
   | { kind: "budget"; month: string; amount?: number; limits?: BudgetRow["limits"] }
   | { kind: "bills"; add?: boolean }
   | { kind: "goals"; id?: string; add?: boolean }
@@ -20,7 +20,7 @@ export type Sheet =
   | { kind: "search"; text?: string; category?: string }
   | { kind: "settings" }
   | { kind: "watch" }
-  | { kind: "help" }
+  | { kind: "help"; first?: boolean }
   | { kind: "install" }
   | { kind: "categories"; add?: boolean }
   | { kind: "restore"; file: Restore; from: string }
@@ -55,12 +55,20 @@ const subscribe = (listener: () => void) => {
 
 export const useUi = <T>(pick: (ui: Ui) => T): T => useSyncExternalStore(subscribe, () => pick(state))
 
-/** Opens a tab. Tapping the one you're on goes back to its top, and Today goes back to today. */
+/** Puts the cursor in the entry line. Call it inside the tap itself, or iPhone keeps the keyboard down. */
+export const startLine = () => document.getElementById("entry-line")?.focus()
+/** Opens a tab. Tapping the one you're on goes back to its top: on Today that's back to today, and from there to the line. */
 export const goTo = (tab: Tab) => {
   window.scrollTo(0, 0)
-  set(tab === "today" && state.tab === "today" ? { tab, day: null } : { tab })
+  if (tab !== "today" || state.tab !== "today") return set({ tab })
+  if (state.day) set({ day: null })
+  else startLine()
 }
-export const showDay = (day: string | null) => set({ day })
+/** Opens the page of a past day, or of today with null. */
+export function showDay(day: string | null) {
+  if (state.tab !== "today") window.scrollTo(0, 0)
+  set({ tab: "today", day })
+}
 /** Opens a sheet. A message about the screen before it goes away, so it can't cover the sheet. An Undo stays in reach. */
 export function openSheet(sheet: Sheet) {
   if (!state.open) opener = document.activeElement
