@@ -186,8 +186,7 @@ test("an old copy put back by the server takes nothing away", async () => {
 test("a copy that can't be read whole is left alone: nothing in, nothing out", async () => {
   const newer = {
     "a category this build doesn't know": { ...book("a"), entries: [entry("a"), { ...entry("n"), category: "pets" }] },
-    "a field this build doesn't know": { ...book("a"), trips: [{ id: "t" }] },
-    "a field inside an entry": { ...book("a"), entries: [{ ...entry("a"), tags: ["work"] }] },
+    "a kind of bill this build doesn't know": { ...book("a"), planned: [{ id: "p", name: "Gym", amount: 100, category: "health", every: "fourweeks", from: "2026-12-01", at: 1 }] },
     "not a notebook": { hello: 1 },
     "not even an object": 7,
   }
@@ -213,6 +212,25 @@ test("what a phone sends always reads back whole, also when its own notebook has
   const b = phone(EMPTY)
   assert.deepEqual(await b.sync(cloud.remote), { kind: "synced", received: true, sent: false })
   assert.deepEqual(ids(b.data), ["a"])
+})
+
+test("what a newer version added is kept here and sent back as it came", async () => {
+  const trips = [{ id: "t", name: "Baguio", at: 3 }]
+  const cloud = account({ ...book("a"), trips, entries: [{ ...entry("a"), trip: "t" }] })
+  const a = phone(book("mine"))
+  assert.deepEqual(await a.sync(cloud.remote), { kind: "synced", received: true, sent: true })
+  a.data = editEntry(a.data, { ...entry("a"), amount: 55500 }, 20)
+  await a.sync(cloud.remote)
+  const copy = cloud.holds() as Data & { trips: unknown }
+  assert.deepEqual(copy.trips, trips)
+  assert.deepEqual(
+    copy.entries.find((e) => e.id === "a"),
+    { ...entry("a"), amount: 55500, updatedAt: 20, trip: "t" }
+  )
+  // Set aside by an older version, and clear to this one.
+  const later = account({ ...book("a"), unread: [entry("b")] })
+  assert.equal((await a.sync(later.remote)).kind, "synced")
+  assert.ok(ids(a.data).includes("b"))
 })
 
 test("a save that fails here stops the sync before anything is sent", async () => {

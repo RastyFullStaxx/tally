@@ -1,32 +1,37 @@
 // The notebook in memory, and keeping it safe. One store for the whole app: `useNotebook` reads it, `change` changes it.
 // The screen updates at once. Just after it paints the change is written to localStorage (the fast copy) and to IndexedDB
-// (the second copy, with daily snapshots). A change made in another tab is merged in, never overwritten.
+// (the second copy, with daily snapshots). Neither copy is written over before what it holds has been taken in, so a
+// change made in another tab, or kept only in the second copy, is never lost.
 import { useSyncExternalStore } from "react"
 
 import { categoriesOf } from "@/lib/categories"
 import { localDate } from "@/lib/dates"
 import { settle } from "@/lib/ledger"
-import { merge, readData } from "@/lib/merge"
+import { changed, merge, readData } from "@/lib/merge"
 import { EMPTY, isEmpty, type Data } from "@/lib/model"
 import { readMirror, writeMirror } from "@/store/mirror"
 
 const KEY = "tally:v1"
+const ASIDE = "tally:corrupt:"
 // Safari allows 5 MB per site and counts two bytes a character as soon as one of them (₱, an emoji) isn't Latin-1.
 const CAPACITY = 5 * 1024 * 1024
 
 export type Notebook = {
   data: Data
   saved: boolean // false when neither copy could be written
+  full: boolean // the first copy couldn't be written: the latest is only in the second one
   fill: number // how full localStorage is, 0 to 1
-  problem: "unreadable" | null // saved data was there but couldn't be read; a copy was set aside
-  recovered: number | null // entries brought back from the second copy at launch
-  ready: boolean // the second copy has been checked
+  aside: string | null // copies that were here but couldn't be read, kept to hand over as a file
+  recovered: number | null // entries brought back from the second copy
+  skipped: number // entries at launch that this version can't read. They're kept, and left out of every figure
+  ready: boolean // the second copy has been asked for, and has answered or been given up on
 }
 
-let state: Notebook = { data: EMPTY, saved: true, fill: 0, problem: null, recovered: null, ready: false }
+let state: Notebook = { data: EMPTY, saved: true, full: false, fill: 0, aside: null, recovered: null, skipped: 0, ready: false }
 const listeners = new Set<() => void>()
 let written: string | null = null // what localStorage held when this tab last read or wrote it
-let kept: Data | null = null // the version before today's first change, for the day's snapshot
+let met = false // what the second copy held has been put in here, so writing it loses nothing
+let before: { day: string; data: Data } | null = null // the notebook before this day's first change, for the day's snapshot
 let timer: ReturnType<typeof setTimeout> | null = null
 
 function set(next: Partial<Notebook>) {
@@ -44,29 +49,51 @@ function readRaw(): string | null {
   }
 }
 
-const parse = (raw: string): Data | null => {
+const parse = (raw: string) => {
   try {
-    return readData(JSON.parse(raw))?.data ?? null
+    return readData(JSON.parse(raw))
   } catch {
     return null
   }
 }
 
+const asideKeys = () => Object.keys(localStorage).filter((key) => key.startsWith(ASIDE))
+
+/** Moves a copy that can't be read out of the way of the next save. Moved, not copied: another launch finds it once. */
+function setAside(raw: string) {
+  // With no room for the longer name, it goes back where it was.
+  for (const key of [`${ASIDE}${Date.now()}`, KEY]) {
+    try {
+      localStorage.removeItem(KEY)
+      return localStorage.setItem(key, raw)
+    } catch {
+      // Full.
+    }
+  }
+}
+
+function readAside(): string | null {
+  try {
+    return [...new Set(asideKeys().map((key) => localStorage.getItem(key)))].join("\n") || null
+  } catch {
+    return null
+  }
+}
+
+/** Forgets the unreadable copies, once they've been handed over. */
+export function dropAside() {
+  for (const key of asideKeys()) localStorage.removeItem(key)
+  set({ aside: null })
+}
+
 /** Reads the saved notebook. Called once, before the first render, so the app opens on your entries, not on a loader. */
 export function openNotebook() {
   const raw = readRaw()
-  const data = raw ? parse(raw) : EMPTY
-  if (raw && !data) {
-    // Unreadable data is set aside, never overwritten.
-    try {
-      localStorage.setItem(`tally:corrupt:${Date.now()}`, raw)
-    } catch {
-      // Full or blocked. The second copy may still have it.
-    }
-  }
-  written = raw
-  kept = data
-  state = { ...state, data: data ? settle(data, Date.now()) : EMPTY, fill: raw ? bytes(raw) / CAPACITY : 0, problem: raw && !data ? "unreadable" : null }
+  const read = raw ? parse(raw) : null
+  if (raw && !read) setAside(raw)
+  written = readRaw()
+  const data = read ? settle(read.data, Date.now()) : EMPTY
+  state = { ...state, data, fill: raw ? bytes(raw) / CAPACITY : 0, aside: readAside() ?? (read ? null : raw), skipped: read?.skipped ?? 0 }
   void checkMirror()
   window.addEventListener("storage", (event) => {
     if (event.key === KEY && event.newValue) takeIn(event.newValue)
@@ -76,24 +103,46 @@ export function openNotebook() {
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush())
 }
 
-/** An empty first copy with a full second one means the first was lost: bring it back. */
+/**
+ * Reads the second copy at every launch. It can hold what the first one lost, or never got when storage was full. Nearly
+ * always the two are the same text, and there's nothing to do.
+ */
 async function checkMirror() {
-  const mirror = await readMirror()
-  if (mirror && isEmpty(state.data) && !isEmpty(mirror)) {
-    const data = merge(state.data, mirror)
-    set({ data, recovered: data.entries.length, problem: null, ready: true })
-    save()
-  } else {
-    set({ ready: true })
-    if (!mirror && !isEmpty(state.data)) void writeMirror(state.data, localDate(), kept)
+  let same = false
+  try {
+    const there = await readMirror()
+    same = (JSON.stringify(there) ?? null) === written
+    if (!same) meet(there)
+    met = true
+  } catch {
+    // It didn't answer. The next save asks again before it replaces anything there.
   }
+  set({ ready: true })
+  // Entries set aside just now are saved that way, so they're mentioned once.
+  if ((!same || state.skipped) && !isEmpty(state.data)) queue()
+}
+
+/** Puts what the second copy holds together with the notebook here, and gives the result. */
+function meet(there: unknown): Data {
+  met = true
+  const theirs = readData(there)
+  if (!theirs) return state.data
+  if (before) before = { ...before, data: merge(before.data, theirs.data) }
+  const had = new Set(state.data.entries.map((e) => e.id))
+  const data = settle(merge(state.data, theirs.data), Date.now())
+  if (changed(state.data, data)) {
+    const back = data.entries.filter((e) => !had.has(e.id)).length
+    set({ data, recovered: back || state.recovered, skipped: Math.max(state.skipped, theirs.skipped) })
+    queue()
+  }
+  return state.data
 }
 
 /** Another tab saved: put its changes and ours together. */
 function takeIn(raw: string) {
   const theirs = parse(raw)
   written = raw
-  if (theirs) set({ data: settle(merge(state.data, theirs), Date.now()) })
+  if (theirs) set({ data: settle(merge(state.data, theirs.data), Date.now()) })
 }
 
 function save() {
@@ -110,12 +159,18 @@ function save() {
   } catch {
     // Full or blocked: the second copy is all there is now.
   }
-  set({ fill: bytes(json) / CAPACITY, saved: first || state.saved })
-  void writeMirror(data, localDate(), kept).then((second) => {
+  set({ fill: bytes(json) / CAPACITY, full: !first, saved: first || state.saved })
+  if (!state.ready) return // checkMirror saves again, once it knows what's there
+  // Two tabs that both can't write the first copy still replace each other's second one. Telling those apart would take a
+  // version number in it.
+  void writeMirror(data, before, met ? undefined : meet).then((second) => {
     const ok = first || second
     if (ok !== state.saved) set({ saved: ok })
   })
 }
+
+// A timer, not an animation frame: frames stop when the app is in the background.
+const queue = () => (timer ??= setTimeout(save))
 
 function flush() {
   if (timer === null) return
@@ -127,13 +182,15 @@ function flush() {
 export function change(next: (data: Data) => Data) {
   const data = settle(next(state.data), Date.now())
   if (data === state.data) return
+  const day = localDate()
+  if (before?.day !== day) before = { day, data: state.data }
   set({ data })
-  // A timer, not an animation frame: frames stop when the app is in the background.
-  timer ??= setTimeout(save)
+  queue()
 }
 
 export const currentData = () => state.data
 export const dismissRecovered = () => set({ recovered: null })
+export const dismissSkipped = () => set({ skipped: 0 })
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener)

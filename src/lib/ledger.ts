@@ -1,7 +1,7 @@
 // Changing the notebook. Every change is a pure function from one `Data` to the next, stamped with the time, so two
 // copies of the notebook (another tab, a backup, one day another phone) can always be merged without losing anything.
 import type { Draft } from "./parse.ts"
-import { type BillDecision, type Carry, type CategorySetting, type Check, type Data, type Entry, type Goal, type PlannedBill, type TipVote } from "./model.ts"
+import { unknownInEntry, type BillDecision, type Carry, type CategorySetting, type Check, type Data, type Entry, type Goal, type PlannedBill, type TipVote } from "./model.ts"
 
 /** The time of a change, always later than the change it replaces: a phone with a slow clock still gets the last word. */
 export const stamp = (now: number, before = 0) => Math.max(now, before + 1)
@@ -19,12 +19,15 @@ export function addEntries(data: Data, entries: Entry[]): Data {
   return { ...data, entries: [...data.entries, ...entries.map((e, i) => ({ ...e, createdAt: Math.max(e.createdAt, checked(e.date) + 1 + i) }))] }
 }
 
-/** Replaces the entry with the same id where it sits. Its category counts as fresh for the learner. */
+/**
+ * Replaces the entry with the same id where it sits. Its category counts as fresh for the learner. What a newer version
+ * wrote on it stays: whoever edits here can't have seen it.
+ */
 export function editEntry(data: Data, entry: Entry, now: number): Data {
   const at = data.entries.findIndex((e) => e.id === entry.id)
   // Deleted elsewhere while it was being edited: the edit is the later word, so it comes back.
   if (at < 0) return restoreEntries(data, [entry], now)
-  return { ...data, entries: data.entries.with(at, { ...entry, createdAt: data.entries[at].createdAt, updatedAt: stamp(now, changedAt(data.entries[at])) }) }
+  return { ...data, entries: data.entries.with(at, { ...unknownInEntry(data.entries[at]), ...entry, createdAt: data.entries[at].createdAt, updatedAt: stamp(now, changedAt(data.entries[at])) }) }
 }
 
 /** Removes entries, keeping a note of when, and hands them back for Undo. */
@@ -125,7 +128,19 @@ export function withoutCategory(data: Data, id: string, now: number): Data {
   return settle(without, now)
 }
 
-export const withCheck = (data: Data, check: Check): Data => ({ ...data, checks: placed(data, data.checks, check) })
+/**
+ * Adds a balance just typed. Whatever was written on that day until now is in it, and it's the one that counts, also when
+ * the phone's clock was set back since: it's stamped later than all of that.
+ */
+export function withCheck(data: Data, check: Check): Data {
+  const before = [...data.entries.filter((e) => e.date === check.date).map((e) => e.createdAt), ...(data.checks ?? []).filter((c) => c.of === check.of && c.date === check.date).map((c) => c.at)]
+  return { ...data, checks: placed(data, data.checks, { ...check, at: before.reduce((latest, at) => Math.max(latest, at + 1), check.at) }) }
+}
+/** Logs what a balance found missing, as if typed just before it, so the balance still says what you have. */
+export function logMissing(data: Data, entry: Entry, checkId: string): Data {
+  const check = data.checks?.find((c) => c.id === checkId)
+  return check ? { ...data, entries: [...data.entries, { ...entry, date: check.date, createdAt: check.at - 1 }] } : addEntries(data, [entry])
+}
 export const withoutCheck = (data: Data, id: string, now: number): Data => ({
   ...data,
   checks: (data.checks ?? []).filter((c) => c.id !== id),

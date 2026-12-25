@@ -13,11 +13,11 @@ import { savingPace } from "@/lib/advice/rules"
 import { maybeBills } from "@/lib/bills"
 import { budgetFor, budgetPlan, carryable, fromTomorrow, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
 import { cx } from "@/lib/cx"
-import { dayLabel, dayOf, daysBetween, monthName, monthOf, shiftMonth, shortDate } from "@/lib/dates"
+import { dayLabel, dayOf, daysBetween, localDate, monthName, monthOf, shiftMonth, shortDate } from "@/lib/dates"
 import { capitalize, count, formatPeso, formatPesoWhole as pesos, roundDown } from "@/lib/format"
-import { addEntries, newEntry, withBill, withCarry } from "@/lib/ledger"
-import type { Data } from "@/lib/model"
-import { change, useCategories } from "@/store/notebook"
+import { addEntries, newEntry, removeEntries, withBill, withCarry } from "@/lib/ledger"
+import type { Data, Entry } from "@/lib/model"
+import { change, currentData, useCategories } from "@/store/notebook"
 import { hush, openSheet, say, writeLine } from "@/store/ui"
 
 export function Budget({ data, today }: { data: Data; today: string }) {
@@ -74,22 +74,26 @@ function leftToDecide(data: Data, month: string): { left: number; moves: number 
 function CloseMonth({ month, left, moves, early }: { month: string; left: number; moves: number; early: boolean }) {
   const before = monthName(shiftMonth(month, -1))
   const name = monthName(month)
-  const answer = (what: "carry" | "fresh", auto = false) => change((d) => withCarry(d, { auto: auto || !!d.carry?.auto, months: { ...d.carry?.months, [month]: what } }, Date.now()))
-  const carry = () => {
-    answer("carry")
-    say(`${pesos(moves)} ${left > 0 ? "added to" : "taken from"} ${name}.`, {
-      label: "Do it every month",
-      run: () => {
-        answer("carry", true)
-        hush()
-      },
+  /** Keeps the answer, with an entry when money moves, and says what it did. Undo asks the question again. */
+  const answer = (what: "carry" | "fresh", said: string, entry?: Entry) => {
+    const was = currentData().carry
+    change((d) => {
+      const next = withCarry(d, { ...d.carry, auto: !!d.carry?.auto, months: { ...d.carry?.months, [month]: what } }, Date.now())
+      return entry ? addEntries(next, [entry]) : next
     })
+    const undo = () => {
+      change((d) => {
+        const back = withCarry(d, was ?? { auto: false }, Date.now())
+        return entry ? removeEntries(back, [entry.id], Date.now()).data : back
+      })
+      hush()
+    }
+    say(said, { label: "Undo", run: undo })
   }
-  const save = () => {
-    change((d) => addEntries(d, [newEntry({ amount: left, income: false, note: `left from ${before}`, category: "savings" }, `${month}-01`, crypto.randomUUID(), Date.now())]))
-    answer("fresh")
-    say(`${pesos(left)} moved to savings.`)
-  }
+  const carry = () => answer("carry", `${pesos(moves)} ${left > 0 ? "added to" : "taken from"} ${name}.`)
+  // Dated today, when the money moves: a balance typed earlier this month doesn't have it yet.
+  const save = () =>
+    answer("fresh", `${pesos(left)} moved to savings.`, newEntry({ amount: left, income: false, note: `left from ${before}`, category: "savings" }, localDate(), crypto.randomUUID(), Date.now()))
   if (!early)
     return (
       <RowButton onClick={carry} className="mx-0 w-full px-4 text-muted">
@@ -117,7 +121,7 @@ function CloseMonth({ month, left, moves, early }: { month: string; left: number
             Save it
           </Button>
         )}
-        <Button kind="quiet" size="small" onClick={() => answer("fresh")}>
+        <Button kind="quiet" size="small" onClick={() => answer("fresh", `${name} starts fresh.`)}>
           Start fresh
         </Button>
       </div>

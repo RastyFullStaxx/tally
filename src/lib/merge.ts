@@ -2,17 +2,21 @@
 // wins, a delete counts as a change, and the result doesn't depend on which copy came first or how often it's repeated.
 import {
   CADENCES,
+  fields,
   isAmountLike,
   isDay,
   isExpenseId,
   isMonth,
   isOwnId,
   readEntry,
+  unknownIn,
   type BudgetRow,
+  type Carry,
   type CategorySetting,
   type Check,
   type Data,
   type Entry,
+  type Goal,
   type PlannedBill,
   type TipVote,
 } from "./model.ts"
@@ -61,6 +65,25 @@ const latest = (a: Record<string, number> = {}, b: Record<string, number> = {}) 
 
 const filled = <T extends object>(x: T): T | undefined => (Object.keys(x).length ? x : undefined)
 
+const ROW = fields<BudgetRow>({ amount: 1, limits: 1, at: 1 })
+const CARRY = fields<Carry>({ auto: 1, months: 1 })
+const GOAL = fields<Goal>({ name: 1, amount: 1 })
+/** Everything at the top of a notebook, and of a backup file, whose first lines aren't part of the notebook. */
+const TOP: ReadonlySet<string> = new Set([
+  ...fields<Data>({ entries: 1, budget: 1, budgets: 1, carry: 1, goal: 1, categories: 1, votes: 1, bills: 1, planned: 1, checks: 1, quiet: 1, deleted: 1, stamps: 1, unread: 1 }),
+  ...["app", "version", "exportedAt", "contains"],
+])
+
+/** The id and the time of something this version can't read, as far as it has them: everything in a notebook does. */
+const idIn = (x: unknown) => (isRecord(x) && typeof x.id === "string" ? x.id : canonical(x))
+const timeIn = (x: unknown) => (isRecord(x) ? (time(x.updatedAt) ?? time(x.createdAt) ?? time(x.at) ?? 0) : 0)
+/** Two lists of such things as one, by the rules every list goes by, in an order that doesn't depend on which came first. */
+const mergeUnknown = (a: readonly unknown[], b: readonly unknown[], deleted: Record<string, number>): unknown[] =>
+  mergeById(a, b, idIn, timeIn, deleted)
+    .map((x) => ({ x, text: canonical(x) }))
+    .sort((p, q) => (p.text < q.text ? -1 : 1))
+    .map(({ x }) => x)
+
 export function merge(a: Data, b: Data): Data {
   const deleted = latest(a.deleted, b.deleted)
   const stamps = latest(a.stamps, b.stamps)
@@ -68,7 +91,8 @@ export function merge(a: Data, b: Data): Data {
   const pick = <T>(key: string, x: T | undefined, y: T | undefined): T | undefined => {
     const [p, q] = [own(a.stamps, key) ?? 0, own(b.stamps, key) ?? 0]
     if (p !== q) return p > q ? x : y
-    return x === undefined || y === undefined ? (x ?? y) : canonical(x) >= canonical(y) ? x : y
+    if (x === undefined || y === undefined) return x === undefined ? y : x
+    return canonical(x) >= canonical(y) ? x : y
   }
 
   const budgets: Record<string, BudgetRow> = { ...a.budgets }
@@ -80,6 +104,14 @@ export function merge(a: Data, b: Data): Data {
     const answer = pick(`bill:${item}`, own(a.bills, item), own(b.bills, item))
     if (answer) bills[item] = answer
   }
+
+  // What a newer version keeps at the top. A list there is put together item by item; anything else is taken whole.
+  const [inA, inB] = [unknownIn(a, TOP), unknownIn(b, TOP)]
+  const unknown = [...new Set([...Object.keys(inA), ...Object.keys(inB)])].sort().map((key): [string, unknown] => {
+    const [x, y] = [own(inA, key), own(inB, key)]
+    const lists = [x, y].filter((v) => v !== undefined).every(Array.isArray)
+    return [key, lists ? mergeUnknown(list(x), list(y), deleted) : pick(key, x, y)]
+  })
 
   const merged: Data = {
     entries: mergeById<Entry>(a.entries, b.entries, (e) => e.id, changedAt, deleted),
@@ -121,6 +153,13 @@ export function merge(a: Data, b: Data): Data {
     quiet: [...new Set([...(a.quiet ?? []), ...(b.quiet ?? [])])].filter((day) => pick(`quiet:${day}`, a.quiet?.includes(day), b.quiet?.includes(day))).sort(),
     deleted: filled(deleted),
     stamps: filled(stamps),
+    ...Object.fromEntries(unknown),
+  }
+  if (a.unread || b.unread) {
+    // A version of the same thing that can be read, and is as new, takes its place.
+    const known: { id: string }[] = [merged.entries, merged.planned ?? [], merged.checks ?? [], merged.categories ?? [], merged.votes ?? []].flat()
+    const read = new Map(known.map((x) => [x.id, timeIn(x)]))
+    merged.unread = mergeUnknown(a.unread ?? [], b.unread ?? [], deleted).filter((x) => !((read.get(idIn(x)) ?? -Infinity) >= timeIn(x)))
   }
   for (const key of Object.keys(merged) as (keyof Data)[]) {
     const value = merged[key]
@@ -128,6 +167,9 @@ export function merge(a: Data, b: Data): Data {
   }
   return merged
 }
+
+/** Whether merging something into `to` gave anything new. Merging a copy with itself puts it in the same form. */
+export const changed = (to: Data, merged: Data) => JSON.stringify(merged) !== JSON.stringify(merge(to, to))
 
 const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x)
 const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : [])
@@ -143,14 +185,37 @@ const records = <T>(x: unknown, read: (value: unknown, key: string) => T | null)
 const time = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null)
 
 /**
- * A notebook from outside, rebuilt field by field from what Tally knows. Anything unreadable is left out and counted, never
- * guessed at. Null when it isn't a notebook at all.
+ * A notebook from outside, rebuilt field by field from what Tally knows. What it doesn't know stays beside that as it came,
+ * and what it can't read is put in `unread`: never guessed at, never counted, never thrown away. `skipped` is how many of
+ * the entries that was. Null when it isn't a notebook at all.
  */
 export function readData(x: unknown): { data: Data; skipped: number } | null {
   if (!isRecord(x) || !Array.isArray(x.entries)) return null
-  const read = x.entries.map(readEntry).filter((e): e is Entry => !!e)
+  const unread: unknown[] = []
+  const waiting = new Set(list(x.unread).filter(isRecord))
+  /** The things in a list that can be read. The others are set aside. */
+  const sift = <T>(from: unknown, read: (item: unknown) => T | null): T[] =>
+    list(from).flatMap((item) => {
+      const good = read(item)
+      if (good === null && isRecord(item)) unread.push(item)
+      return good === null ? [] : [good]
+    })
+  /** What an older version set aside may be clear to this one. */
+  const again = <T>(read: (item: unknown) => T | null): T[] => {
+    const good = [...waiting].flatMap((item): [Record<string, unknown>, T][] => {
+      const known = read(item)
+      return known === null ? [] : [[item, known]]
+    })
+    for (const [item] of good) waiting.delete(item)
+    return good.map(([, known]) => known)
+  }
+  const keep = <T>(from: unknown, fits: (item: unknown) => item is T): T[] => {
+    const read = (item: unknown) => (fits(item) ? item : null)
+    return [...sift(from, read), ...again(read)]
+  }
+  const read = sift(x.entries, readEntry)
   // A damaged copy can hold an entry twice: its newest version counts, once.
-  const data: Data = { entries: mergeById(read, [], (e) => e.id, changedAt, {}), budget: isAmountLike(x.budget) ? x.budget : 0 }
+  const data: Data = { entries: mergeById(read, again(readEntry), (e) => e.id, changedAt, {}), budget: isAmountLike(x.budget) ? x.budget : 0 }
   const put = <K extends keyof Data>(key: K, value: Data[K] | undefined) => {
     if (value !== undefined && !(Array.isArray(value) && !value.length)) data[key] = value
   }
@@ -159,17 +224,18 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
     records(x.budgets, (row, month) => {
       if (!isMonth(month) || !isRecord(row) || !(isAmountLike(row.amount) || row.amount === 0)) return null
       const limits = records(row.limits, (n, c) => ((isExpenseId(c) || isOwnId(c)) && isAmountLike(n) ? n : null))
-      return { amount: row.amount as number, at: time(row.at) ?? 0, ...(limits ? { limits } : {}) }
+      return { ...unknownIn(row, ROW), amount: row.amount as number, at: time(row.at) ?? 0, ...(limits ? { limits } : {}) }
     })
   )
   if (isRecord(x.carry) && typeof x.carry.auto === "boolean") {
     const months = records(x.carry.months, (v, m) => (isMonth(m) && (v === "carry" || v === "fresh") ? v : null))
-    data.carry = { auto: x.carry.auto, ...(months ? { months } : {}) }
+    data.carry = { ...unknownIn(x.carry, CARRY), auto: x.carry.auto, ...(months ? { months } : {}) }
   }
-  if (isRecord(x.goal) && typeof x.goal.name === "string" && isAmountLike(x.goal.amount)) data.goal = { name: x.goal.name, amount: x.goal.amount }
+  if (isRecord(x.goal) && typeof x.goal.name === "string" && isAmountLike(x.goal.amount)) data.goal = { ...unknownIn(x.goal, GOAL), name: x.goal.name, amount: x.goal.amount }
   put(
     "categories",
-    list(x.categories).filter(
+    keep(
+      x.categories,
       (c): c is CategorySetting =>
         isRecord(c) &&
         typeof c.name === "string" &&
@@ -181,7 +247,8 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
   )
   put(
     "votes",
-    list(x.votes).filter(
+    keep(
+      x.votes,
       (v): v is TipVote =>
         isRecord(v) &&
         typeof v.id === "string" &&
@@ -198,7 +265,8 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
   )
   put(
     "planned",
-    list(x.planned).filter(
+    keep(
+      x.planned,
       (p): p is PlannedBill =>
         isRecord(p) &&
         typeof p.id === "string" &&
@@ -215,14 +283,13 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
   )
   put(
     "checks",
-    list(x.checks).filter(
-      (c): c is Check => isRecord(c) && typeof c.id === "string" && (c.of === "cash" || c.of === "savings") && isDay(c.date) && time(c.at) !== null && Number.isSafeInteger(c.amount)
-    )
+    keep(x.checks, (c): c is Check => isRecord(c) && typeof c.id === "string" && (c.of === "cash" || c.of === "savings") && isDay(c.date) && time(c.at) !== null && Number.isSafeInteger(c.amount))
   )
   // One number for every month is how budgets used to be kept: write it down under the notebook's first month.
   if (data.budget && !data.budgets && data.entries.length) data.budgets = { [monthOf(data.entries.reduce((m, e) => (e.date < m ? e.date : m), data.entries[0].date))]: { amount: data.budget, at: 0 } }
   put("quiet", list(x.quiet).filter(isDay))
   put("deleted", records(x.deleted, time))
   put("stamps", records(x.stamps, time))
-  return { data, skipped: x.entries.length - read.length }
+  put("unread", mergeUnknown([...waiting, ...unread], [], {}))
+  return { data: { ...data, ...unknownIn(x, TOP) }, skipped: x.entries.length - read.length }
 }

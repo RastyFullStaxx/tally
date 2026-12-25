@@ -46,8 +46,9 @@ src/
 - **Totals come from the Book**, never from `entry.amount`: that's the money that moved, not what was yours.
 - **Changes go through `change(d => next)`**, with a function from `ledger.ts` or `budget.ts` that stamps them. An unstamped change can be
   undone by a merge.
-- **The stored shape only grows by optional fields.** `readData` in `merge.ts` rebuilds whatever comes from outside, so a new field is added
-  there too, or it's dropped on the next launch.
+- **The stored shape only grows by optional fields.** `readData` in `merge.ts` rebuilds whatever comes from outside. What it doesn't know it
+  carries along untouched, and an item it can't read goes in `unread`, so an older build never erases what a newer one added. A new field is
+  still added to the type, its list of `fields`, `readData` and `merge`, or it's carried without being checked or merged properly.
 - **Dates are the phone's local day**, through `dates.ts`. Never `toISOString()`.
 - **A new rule for the advisor** goes in `advice/rules.ts` with the facts it needs, in its place in the order. The tests hold its length.
 
@@ -58,7 +59,7 @@ src/
 | `npm test` | Everything in `lib/` and `sync/`, the design floors |
 | `FUZZ=1 npm test` | The same, with new and many more random notebooks and lines in `tests/money.test.ts` |
 | `npm run build && npm run sizes` | Types, and what a first visit downloads |
-| `npm run e2e` | The main flows in a browser, with real storage |
+| `npm run e2e` | The main flows in a browser, with real storage and the security headers from `vercel.json`. CI runs it, with the sizes, in a job of its own |
 | `npm run eval:classifier`, `eval:forecast`, `eval:bills` | How good the guesses are, on made-up people |
 | `npm run bench` | Search at 40,000 entries |
 | `npm run check:vault` | The account's database rules on a throwaway Postgres, tried as another account. Run it after any change in `supabase/` |

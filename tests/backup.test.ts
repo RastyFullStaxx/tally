@@ -64,6 +64,70 @@ test("an old backup's one budget doesn't replace a newer one set here", () => {
   assert.deepEqual(Object.keys(restoreBackup(here, first).data.budgets!).sort(), ["2026-08", "2026-10"])
 })
 
+test("a file says what it brings besides entries, and nothing when it's all here", () => {
+  const here: Data = { entries: [entry("a", 100)], budget: 0 }
+  const saved = file(here)
+  assert.deepEqual(restoreBackup(here, saved).also, [])
+  const plan = {
+    budget: 2000000,
+    budgets: { "2026-12": { amount: 2000000, at: 5 } },
+    goal: { name: "Laptop", amount: 4500000 },
+    stamps: { goal: 5 },
+    planned: ["Rent", "Gym"].map((name) => ({ id: name, name, amount: 150000, category: "bills", every: "month", from: "2026-12-15", at: 5 })),
+    categories: [{ id: "own:pets", name: "Pets", like: "groceries", at: 5 }],
+  }
+  const r = restoreBackup(here, { ...saved, ...plan })
+  assert.deepEqual([r.added, r.also], [0, ["a budget", "a goal", "2 bills", "1 category"]])
+  assert.deepEqual(restoreBackup(r.data, { ...saved, ...plan }).also, [], "twice brings nothing")
+  assert.deepEqual(restoreBackup(here, { ...saved, quiet: ["2026-12-02"] }).also, ["a few settings"])
+  assert.deepEqual(restoreBackup(here, { ...saved, deleted: { gone: 5 } }).also, [])
+})
+
+test("a file from the first version never replaces the budget, the goal or an answer already here", () => {
+  // Both came from the first version, so neither says when its settings were made.
+  const old = (budget: number, goal: string, id: string, date = "2026-12-01") => ({
+    version: 1,
+    entries: [entry(id, 100, { date })],
+    budget,
+    goal: { name: goal, amount: 100 },
+    bills: { rent: "bill", gym: "not" },
+    carry: { auto: true },
+  })
+  const here = { ...readData(old(3000000, "Laptop", "a"))!.data, bills: { rent: "not" as const }, carry: { auto: false } }
+  const r = restoreBackup(here, old(900000, "Phone", "b"))
+  assert.deepEqual([r.added, r.data.budget, r.data.budgets?.["2026-12"].amount, r.data.goal?.name, r.data.carry], [1, 3000000, 3000000, "Laptop", { auto: false }])
+  assert.deepEqual(r.data.bills, { rent: "not", gym: "not" }, "an answer that isn't here still comes")
+  // Its older months get the budget they had. This month's stays.
+  const months = restoreBackup(here, old(900000, "Phone", "b", "2026-10-03")).data
+  assert.deepEqual([months.budget, months.budgets?.["2026-10"].amount], [3000000, 900000])
+  // Before anything is logged there's only the one number.
+  assert.equal(restoreBackup({ entries: [], budget: 500000 }, old(900000, "Phone", "b")).data.budget, 500000)
+  // A setting that says it's newer does come.
+  assert.equal(restoreBackup(here, { ...old(900000, "Phone", "b"), stamps: { goal: 5 } }).data.goal?.name, "Phone")
+})
+
+test("restoring never removes anything, also when the file says it was deleted", () => {
+  const here: Data = { entries: [entry("a", 100), entry("b", 200)], budget: 0 }
+  const r = restoreBackup(here, { ...file({ entries: [entry("c", 300)], budget: 0 }), deleted: { a: 99, d: 99 } })
+  assert.deepEqual(r.data.entries.map((e) => e.id).sort(), ["a", "b", "c"])
+  assert.deepEqual(r.data.deleted, { d: 99 })
+})
+
+test("a backup carries what this version can't read, and says how much that is", () => {
+  const vet = { ...entry("v", 900), category: "pets" }
+  const saved = { ...file({ entries: [entry("a", 100)], budget: 0 }), contains: undefined, entries: [entry("a", 100), vet], trips: [{ id: "t", at: 1 }] }
+  const r = restoreBackup(EMPTY, saved)
+  assert.deepEqual([r.added, r.skipped, r.data.unread], [1, 1, [vet]])
+  const again = file(r.data)
+  assert.deepEqual([again.unread, again.trips, again.version, again.contains], [[vet], saved.trips, 2, { entries: 1, first: "2026-12-01", last: "2026-12-01" }])
+  assert.deepEqual(
+    Object.keys(r.data).filter((k) => ["app", "version", "exportedAt", "contains"].includes(k)),
+    [],
+    "the file's own first lines stay in the file"
+  )
+  assert.ok(toBackup({ ...EMPTY, unread: [vet] }), "also when that's all there is")
+})
+
 test("a damaged copy that holds an entry twice counts it once", () => {
   const { data, skipped } = readData({ entries: [entry("a", 100), entry("a", 120, { updatedAt: 9 })], budget: 0 })!
   assert.deepEqual([data.entries.map((e) => e.amount), skipped], [[12000], 0])

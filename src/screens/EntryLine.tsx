@@ -13,6 +13,7 @@ import { isExpense, isLoan, type Entry } from "@/lib/model"
 import { BIG_AMOUNT, parseAmount, readLine, readLines, readMany, type Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { usualLines } from "@/lib/usuals"
+import { halfTyped, keepHalfTyped } from "@/store/device"
 import { useCategories } from "@/store/notebook"
 import { openSheet, useUi } from "@/store/ui"
 
@@ -57,7 +58,7 @@ function Preview({ reading, date, today }: { reading: Exclude<Reading, { kind: "
 
 /** The first line of the page is where you type. Return saves it, and the line is ready for the next one. */
 export function EntryLine({ entries, date, today }: { entries: Entry[]; date: string; today: string }) {
-  const [text, setText] = useState("")
+  const [text, setText] = useState(() => halfTyped()?.text ?? "")
   const [hint, setHint] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -85,6 +86,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   useEffect(() => {
     if (sent) selectAmount(input.current)
   }, [sent])
+  useEffect(() => keepHalfTyped({ text, day: date === today ? null : date }), [text, date, today])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()

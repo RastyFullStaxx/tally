@@ -79,7 +79,15 @@ function anyNotebook(r: Random): Data {
       at: r.int(1, 4),
     }))
   if (r.chance(0.5)) data.quiet = some(["2026-12-01", "2026-12-02", "2026-12-03"], 0.5, (d) => d)
-  if (r.chance(0.6)) data.deleted = record(["a", "b", "c", "d", "p1", "k1", "own:x"], 0.5, () => r.int(1, 8))
+  if (r.chance(0.6)) data.deleted = record(["a", "b", "c", "d", "p1", "k1", "own:x", "t1", "u"], 0.5, () => r.int(1, 8))
+  // What a newer version could have left: a list, a setting with a stamp and one without, marks on an entry, and things
+  // this version can't read, some with an id that is also here in a form it can.
+  if (r.chance(0.4)) data.unread = some(["a", "b", "p1", "u"], 0.5, (id) => ({ id, shape: r.pick(["new", "newer"]), updatedAt: r.int(1, 8) }))
+  if (r.chance(0.3)) Object.assign(data, { trips: some(["t1", "t2"], 0.7, (id) => ({ id, name: r.pick(["Baguio", "Cebu"]), at: r.int(1, 4) })) })
+  if (r.chance(0.3)) Object.assign(data, { rounding: r.pick([null, 0, 5, "ten"]) })
+  if (r.chance(0.3)) data.stamps = { ...data.stamps, rounding: r.int(1, 3) }
+  if (r.chance(0.2)) Object.defineProperty(data, "__proto__", { value: { odd: r.int(1, 2) }, enumerable: true, configurable: true, writable: true })
+  if (r.chance(0.3)) data.entries = data.entries.map((e) => ({ ...e, trip: r.pick(["t1", "t2"]) }))
   return data
 }
 
@@ -241,6 +249,74 @@ test("a notebook comes back from its own JSON exactly", () => {
     const { data } = readData(merge(anyNotebook(r), anyNotebook(r)))!
     assert.deepEqual(readData(JSON.parse(JSON.stringify(data))), { data, skipped: 0 }, `round ${seed}`)
   }
+})
+
+test("a notebook from a newer version keeps what this one doesn't know, through any change, save and merge", () => {
+  const newer = `{
+    "entries": [
+      { "id": "x", "date": "2026-12-01", "amount": 10000, "income": false, "note": "lunch", "category": "food", "createdAt": 1, "trip": "t", "__proto__": { "odd": 1 }, "constructor": 5,
+        "people": [{ "name": "Ana", "amount": 5000, "due": "2026-12-05" }], "parts": [{ "category": "health", "amount": 100, "brand": "x" }] },
+      { "id": "y", "date": "2026-12-01", "amount": 90000, "income": false, "note": "vet", "category": "pets", "createdAt": 2 }
+    ],
+    "planned": [{ "id": "p", "name": "Gym", "amount": 100, "category": "health", "every": "fourweeks", "from": "2026-12-01", "at": 1 }],
+    "budget": 500000, "budgets": { "2026-12": { "amount": 500000, "at": 3, "only": true } },
+    "goal": { "name": "Laptop", "amount": 100, "art": "laptop" }, "carry": { "auto": true, "most": 5 },
+    "trips": [{ "id": "t", "name": "Baguio", "at": 1 }], "rounding": { "to": 5 }, "__proto__": { "odd": 2 }, "hasOwnProperty": 1
+  }`
+  const start = readData(JSON.parse(newer))!
+  assert.equal(start.skipped, 1, "one entry couldn't be read")
+  assert.deepEqual(
+    start.data.entries.map((e) => e.id),
+    ["x"],
+    "and it isn't counted as money"
+  )
+  let data = withGoal(addEntries(start.data, [entry("z", 9)]), start.data.goal, 9)
+  data = editEntry(data, entry("x", 1, { note: "dinner", people: start.data.entries[0].people, parts: start.data.entries[0].parts }), 9)
+  data = removeEntries(data, ["z"], 10).data
+  const saved = readData(JSON.parse(JSON.stringify(data)))!
+  assert.equal(saved.skipped, 0, "said once")
+  const older = readData({ entries: [entry("x", 1)], budget: 0 })!.data // a tab that never knew any of it
+  const raw = JSON.parse(newer)
+  for (const d of [saved.data, merge(saved.data, older), merge(older, saved.data), merge(saved.data, saved.data)]) {
+    const [x] = d.entries as unknown as Record<string, unknown>[]
+    assert.deepEqual([x.note, x.trip, x.constructor, Object.getOwnPropertyDescriptor(x, "__proto__")?.value], ["dinner", "t", 5, { odd: 1 }])
+    assert.deepEqual([x.people, x.parts], [raw.entries[0].people, raw.entries[0].parts])
+    assert.deepEqual(new Set(d.unread), new Set([raw.entries[1], raw.planned[0]]))
+    const top = d as unknown as Record<string, unknown>
+    assert.deepEqual([top.trips, top.rounding, top.hasOwnProperty], [raw.trips, raw.rounding, 1])
+    assert.deepEqual(Object.getOwnPropertyDescriptor(d, "__proto__")?.value, { odd: 2 })
+    assert.equal(Object.getPrototypeOf(d), Object.prototype)
+    assert.deepEqual([d.budgets, d.goal, d.carry], [raw.budgets, raw.goal, raw.carry])
+  }
+})
+
+test("a list this version doesn't know is put together item by item, and what was deleted stays deleted", () => {
+  const trips = (list: object[], extra: Partial<Data> = {}) => ({ ...EMPTY, ...extra, trips: list }) as Data
+  const [baguio, cebu] = [
+    { id: "t1", name: "Baguio", at: 1 },
+    { id: "t2", name: "Cebu", at: 2 },
+  ]
+  const sagada = { ...baguio, name: "Sagada", at: 5 }
+  assert.deepEqual(merge(trips([baguio, cebu]), trips([sagada])), trips([cebu, sagada]))
+  assert.deepEqual(merge(trips([sagada]), trips([baguio, cebu])), trips([cebu, sagada]))
+  assert.deepEqual(merge(trips([baguio, cebu]), { ...EMPTY, deleted: { t1: 9 } }), trips([cebu], { deleted: { t1: 9 } }))
+})
+
+test("something set aside comes back when a version can read it, and goes when it's deleted or replaced", () => {
+  const vet = entry("v", 5)
+  const aside: Data = { ...EMPTY, unread: [{ ...vet, category: "pets" }] }
+  const known = readData({ ...EMPTY, unread: [vet, { ...vet, id: "w", category: "pets" }] })!
+  assert.deepEqual([known.data.entries, known.data.unread?.length, known.skipped], [[vet], 1, 0])
+  const newer = { ...vet, updatedAt: 9 }
+  for (const [a, b] of [
+    [aside, { ...EMPTY, entries: [newer] }],
+    [{ ...EMPTY, entries: [newer] }, aside],
+    [aside, { ...EMPTY, deleted: { v: 9 } }],
+  ])
+    assert.equal(merge(a, b).unread, undefined)
+  // An older version of it here is shown until then, and the newer one is still kept.
+  const both = merge({ ...EMPTY, entries: [entry("v", 1)] }, aside)
+  assert.deepEqual([both.entries.length, both.unread?.length], [1, 1])
 })
 
 test("garbage never throws, and whatever is read from it can be merged and read again", () => {

@@ -8,7 +8,7 @@ import { BigPeso, PesoField } from "@/components/ui/Field"
 import { fullMonths, median } from "@/lib/advice/facts"
 import { bookOf, spentOn } from "@/lib/book"
 import { budgetFor, setBudget } from "@/lib/budget"
-import { monthName, monthOf } from "@/lib/dates"
+import { monthName, monthOf, shiftMonth } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import { withCarry } from "@/lib/ledger"
 import type { BudgetRow, Data } from "@/lib/model"
@@ -16,7 +16,7 @@ import { parseAmount } from "@/lib/parse"
 import { CategorySelect } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { change, useCategories } from "@/store/notebook"
-import { closeSheet, say } from "@/store/ui"
+import { closeSheet, hush, say } from "@/store/ui"
 
 type Row = { category: string; text: string }
 /** What a limit helps with most, first: spending that's a choice, before spending that isn't. */
@@ -35,6 +35,13 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
     return categories.all.flatMap(({ key }) => (set[key] ? [{ category: key, text: textOf(set[key]) }] : []))
   })
   const [auto, setAuto] = useState(!!data.carry?.auto)
+  const answer = data.carry?.months?.[month]
+  const before = monthName(shiftMonth(month, -1))
+  const askAgain = () =>
+    change((d) => {
+      const { [month]: _, ...months } = d.carry?.months ?? {}
+      return withCarry(d, { auto: false, ...d.carry, months }, Date.now())
+    })
 
   // What you usually spend, to start from: the middle of the last full months, all together and per category.
   const usual = useMemo(() => {
@@ -117,6 +124,14 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
           <Switch checked={auto} onChange={setAuto} hint="Up to a month's budget forward, or at most half taken back. Months with nothing logged are skipped.">
             Carry what's left into the next month
           </Switch>
+          {answer && !data.carry?.auto && (
+            <p className="flex items-center justify-between gap-3 text-row">
+              {answer === "carry" ? `${before} was carried over` : `${monthName(month)} started fresh`}
+              <Button kind="plain" size="small" onClick={askAgain}>
+                Ask again
+              </Button>
+            </p>
+          )}
         </div>
         {now && (
           <Button
@@ -125,6 +140,8 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
             onClick={() => {
               change((d) => setBudget(d, month, 0, undefined, Date.now()))
               closeSheet()
+              const undo = () => (change((d) => setBudget(d, month, now.amount, now.limits, Date.now())), hush())
+              say(`${monthName(month)}'s budget removed.`, { label: "Undo", run: undo })
             }}
           >
             Remove the budget

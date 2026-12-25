@@ -2,8 +2,9 @@
 import { isEmpty, isExpense, isIncome, isLoan, isSaving, spending, type Data, type Entry } from "./model.ts"
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { pad } from "./dates.ts"
+import { count } from "./format.ts"
 import { changedAt, restoreEntries } from "./ledger.ts"
-import { merge, readData } from "./merge.ts"
+import { changed, merge, readData } from "./merge.ts"
 
 export type Summary = { entries: number; first: string | null; last: string | null }
 
@@ -26,8 +27,49 @@ export type Restore = {
   data: Data
   added: number // entries that weren't here
   updated: number // entries the file had a newer version of
-  skipped: number // lines in the file that couldn't be read
+  also: string[] // what else it brings, in words: "a budget", "2 bills"
+  skipped: number // things in the file that can't be read. They're kept, out of every figure
   deletedHere: Entry[] // entries in the file that were deleted here later; kept out unless asked for
+}
+
+/**
+ * The file without what would replace something newer here, or remove it. A setting with no time on it is from before Tally
+ * kept them, so nothing says it's newer than the one here. merge() can't tell either and picks one by its text, which is
+ * right for two phones that have to agree, and wrong for a file put back by hand.
+ */
+function asAnAddition(here: Data, file: Data): Data {
+  const newer = (key: string) => (file.stamps?.[key] ?? 0) > (here.stamps?.[key] ?? 0)
+  const answers = Object.entries(here.bills ?? {}).filter(([item]) => !newer(`bill:${item}`))
+  // One budget for every month, filed under the file's first one, holds from there: any budget here from then on is kept.
+  const set = (month: string) => (here.budgets ? Object.keys(here.budgets).some((m) => m <= month) : here.budget > 0)
+  const budgets = Object.fromEntries(Object.entries(file.budgets ?? {}).filter(([month, row]) => row.at > 0 || !set(month)))
+  const ids = new Set([here.entries, here.planned ?? [], here.checks ?? [], here.categories ?? [], (here.unread ?? []) as { id: string }[]].flat().map((x: { id: string }) => x.id))
+  return {
+    ...file,
+    budget: here.budget ? 0 : file.budget,
+    budgets: Object.keys(budgets).length ? budgets : undefined,
+    goal: here.goal && !newer("goal") ? here.goal : file.goal,
+    carry: here.carry && !newer("carry") ? here.carry : file.carry,
+    bills: { ...file.bills, ...Object.fromEntries(answers) },
+    deleted: Object.fromEntries(Object.entries(file.deleted ?? {}).filter(([id]) => !ids.has(id))),
+  }
+}
+
+/** What a restore brings besides entries, in words. */
+function alsoBrings(here: Data, data: Data): string[] {
+  // As merge writes it, so only a real difference counts. What was deleted, and when things changed, isn't something to have.
+  const same = merge(here, here)
+  const differs = (key: "budgets" | "goal") => JSON.stringify(same[key]) !== JSON.stringify(data[key])
+  const added = (key: "planned" | "checks" | "categories") => (data[key]?.length ?? 0) - (same[key]?.length ?? 0)
+  const words = [
+    differs("budgets") && (here.budget ? "a change to the budget" : "a budget"),
+    differs("goal") && (here.goal ? "a newer goal" : "a goal"),
+    added("planned") > 0 && count(added("planned"), "bill"),
+    added("checks") > 0 && count(added("checks"), "balance"),
+    added("categories") > 0 && count(added("categories"), "category", "categories"),
+  ].filter((w) => typeof w === "string")
+  const rest = { entries: [], deleted: undefined, stamps: undefined, unread: undefined }
+  return words.length || !changed({ ...here, ...rest }, merge({ ...data, ...rest }, { ...data, ...rest })) ? words : ["a few settings"]
 }
 
 /** Restores a backup into this notebook. The newest version of each entry wins, nothing doubles, nothing here is lost. */
@@ -40,17 +82,14 @@ export function restoreBackup(current: Data, file: unknown): Restore {
   if (isEmpty(incoming)) throw new Error("That backup is empty: it has no entries.")
   const here = new Map(current.entries.map((e) => [e.id, e]))
   const theirs = new Map(incoming.entries.map((e) => [e.id, e]))
-  // An old file has one budget for every month, filed under its first one. A budget set here for that month or an earlier
-  // one is the later word, so the old number doesn't take over from there.
-  const start = Object.keys(incoming.budgets ?? {})[0]
-  const old = !(file as { budgets?: unknown }).budgets && start && Object.entries(current.budgets ?? {}).some(([month, row]) => month <= start && row.at > 0)
-  const data = merge(current, old ? { ...incoming, budgets: undefined, budget: 0 } : incoming)
+  const data = merge(current, asAnAddition(current, incoming))
   const now = new Set(data.entries.map((e) => e.id))
   return {
     data,
     added: data.entries.filter((e) => !here.has(e.id)).length,
     updated: data.entries.filter((e) => here.has(e.id) && theirs.has(e.id) && changedAt(e) > changedAt(here.get(e.id)!)).length,
-    skipped,
+    also: alsoBrings(current, data),
+    skipped: Math.max(skipped, incoming.unread?.length ?? 0),
     deletedHere: incoming.entries.filter((e) => !now.has(e.id) && !here.has(e.id)),
   }
 }

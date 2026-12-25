@@ -1,7 +1,8 @@
 // The main flows in a real browser at iPhone size: `npm run e2e` after `npm run build`. It serves dist/ and uses the app the
-// way a person does, storage and all. Playwright isn't a dependency, so `npm ci` stays light: install it once with
-// `npm i --no-save playwright && npx playwright install chromium webkit`. Pass webkit to run it on Safari's engine, and
-// set CHROME to use a browser that's already there.
+// way a person does, storage and all, under the same security headers as the real site (vercel.json). Playwright isn't a
+// dependency, so `npm ci` stays light: install it once with `npm i --no-save playwright@1.66.1 && npx playwright install chromium webkit`.
+// Pass webkit to run it on Safari's engine. CHROME uses a browser that's already there, PORT another port, ONLY just the
+// flows whose name has that text.
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 import { readFileSync } from "node:fs"
@@ -11,20 +12,23 @@ let playwright
 try {
   playwright = await import("playwright").catch(() => createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright"))
 } catch {
-  console.error("Playwright isn't installed. Run: npm i --no-save playwright && npx playwright install chromium webkit")
+  console.error("Playwright isn't installed. Run: npm i --no-save playwright@1.66.1 && npx playwright install chromium webkit")
   process.exit(1)
 }
 const engine = process.argv[2] === "webkit" ? "webkit" : "chromium"
-const server = await preview({ preview: { port: 4179, strictPort: true }, logLevel: "error" })
-const url = "http://localhost:4179/"
+const PORT = Number(process.env.PORT ?? 4179)
+const headers = Object.fromEntries((JSON.parse(readFileSync("vercel.json", "utf8")).headers ?? []).flatMap((rule) => rule.headers.map((h) => [h.key, h.value])))
+const server = await preview({ preview: { port: PORT, strictPort: true, headers }, logLevel: "error" })
+const url = `http://localhost:${PORT}/`
 const browser = await playwright[engine].launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
 const NOW = "2026-12-10T10:30:00+08:00"
 const failures = []
 
 /** Each flow gets a fresh phone: its own storage, with the first-launch help already seen unless asked for. */
-async function flow(name, seed, run, { first = false } = {}) {
+async function flow(name, seed, run, { first = false, worker = false } = {}) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return
   const { defaultBrowserType: _, ...iphone } = playwright.devices["iPhone 13"]
-  const context = await browser.newContext({ ...iphone, timezoneId: "Asia/Manila", serviceWorkers: "block", acceptDownloads: true })
+  const context = await browser.newContext({ ...iphone, timezoneId: "Asia/Manila", serviceWorkers: worker ? "allow" : "block", acceptDownloads: true })
   await context.clock.setFixedTime(new Date(NOW))
   await context.addInitScript(
     ([data, skip]) => {
@@ -40,6 +44,7 @@ async function flow(name, seed, run, { first = false } = {}) {
   page.setDefaultTimeout(8000)
   const errors = []
   page.on("pageerror", (e) => errors.push(e.message))
+  page.on("console", (m) => /Content Security Policy/.test(m.text()) && errors.push(m.text()))
   try {
     await page.goto(url)
     await run(page, context)
@@ -68,6 +73,26 @@ const notice = (page) => page.getByRole("status").locator("div").first()
 const sheet = (page) => page.getByRole("dialog")
 const entry = (id, date, pesos, note, extra = {}) => ({ id, date, amount: pesos * 100, income: false, note, category: "food", createdAt: Date.parse(`${date}T04:00:00Z`), ...extra })
 const day = (n) => `2026-12-${String(n).padStart(2, "0")}`
+/** What the second copy holds, and the daily versions beside it. */
+const second = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const request = indexedDB.open("tally", 1)
+        request.onerror = () => reject(request.error)
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction(["current", "snapshots"])
+          const current = tx.objectStore("current").get("notebook")
+          const days = tx.objectStore("snapshots").getAll()
+          tx.oncomplete = () => (db.close(), resolve({ current: current.result, days: days.result }))
+        }
+      })
+  )
+const notes = (data) => data.entries.map((e) => e.note)
+const settings = (page) => page.getByRole("button", { name: /^Settings/ }).click()
+const give = (page, file) => page.locator('input[type="file"]').setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) })
+const hand = (page) => page.getByRole("button", { name: /In hand/ })
 const coffees = { budget: 0, entries: [120, 130, 110, 120, 150].map((p, i) => entry(`c${i}`, day(i + 2), p, "coffee")) }
 
 await flow("two prices on one line are saved as two entries, and Undo takes both back", null, async (page) => {
@@ -192,8 +217,7 @@ await flow("what was left in November carries over, on its own line", november, 
   await page.getByRole("button", { name: "Carry it over" }).click()
   await page.getByText("+ ₱2,000 from November").waitFor()
   await page.getByText("₱11,500", { exact: true }).waitFor()
-  await page.getByRole("button", { name: "Do it every month" }).click()
-  assert.deepEqual((await stored(page)).carry, { auto: true, months: { "2026-12": "carry" } })
+  assert.deepEqual((await stored(page)).carry, { auto: false, months: { "2026-12": "carry" } })
 })
 
 await flow("a budget split into limits can't pass its total, and leaves last month's alone", november, async (page) => {
@@ -358,6 +382,373 @@ await flow(
       assert.ok(wide <= 0, `${name} is ${wide}px too wide`)
     }
   }
+)
+
+// Keeping the notebook safe.
+
+await flow("lines kept only in the second copy come back when the first one was full", coffees, async (page) => {
+  await page.waitForTimeout(400)
+  // Fill the rest of the phone's quick storage, down to the last few bytes.
+  await page.evaluate(() => {
+    let text = ""
+    for (let n = 2 ** 22; n >= 8;) {
+      try {
+        localStorage.setItem("junk", text + "x".repeat(n))
+        text += "x".repeat(n)
+      } catch {
+        n >>= 1
+      }
+    }
+  })
+  await type(page, "taho 50")
+  await type(page, "fishball 30")
+  await page.getByText(/storage for Tally is full/).waitFor()
+  assert.equal((await stored(page)).entries.length, 5, "the first copy couldn't take them")
+  await page.reload()
+  for (const note of ["taho", "fishball"]) await page.getByRole("listitem").getByText(note).waitFor()
+  await type(page, "isaw 20")
+  await page.waitForTimeout(400)
+  assert.deepEqual(notes((await second(page)).current).slice(-3), ["taho", "fishball", "isaw"])
+  await page.evaluate(() => localStorage.removeItem("junk"))
+  await type(page, "banana cue 25")
+  assert.equal((await stored(page)).entries.length, 9)
+  await page.getByText(/storage for Tally is full/).waitFor({ state: "detached" })
+})
+
+/** IndexedDB that takes its time, or doesn't answer the first time it's asked. */
+const slowly = (context, how) =>
+  context.addInitScript((how) => {
+    const open = indexedDB.open.bind(indexedDB)
+    let asked = 0
+    indexedDB.open = (...args) => {
+      const real = open(...args)
+      const first = ++asked === 1
+      Object.defineProperty(real, "onsuccess", { set: (f) => real.addEventListener("success", (e) => (how === "late" ? setTimeout(() => f(e), 1200) : first || f(e))) })
+      return real
+    }
+  }, how)
+
+for (const [how, wait] of [
+  ["late", 2000],
+  ["never the first time", 4500],
+])
+  await flow(`a line typed before the second copy answers joins it, never replaces it (it answers ${how})`, coffees, async (page, context) => {
+    await type(page, "taho 50")
+    await page.waitForTimeout(500)
+    await page.evaluate(() => localStorage.removeItem("tally:v1"))
+    await slowly(context, how)
+    await page.reload()
+    await type(page, "lugaw 45")
+    await page.waitForTimeout(wait)
+    if (how !== "late") await type(page, "isaw 20")
+    await page.getByText(/brought back 6 entries/).waitFor()
+    await page.waitForTimeout(400)
+    const all = [...coffees.entries.map((e) => e.note), "taho", "lugaw", ...(how === "late" ? [] : ["isaw"])].sort()
+    assert.deepEqual(notes(await stored(page)).sort(), all)
+    assert.deepEqual(notes((await second(page)).current).sort(), all)
+  })
+
+await flow("a notebook from a newer version keeps what this one doesn't know", null, async (page, context) => {
+  const goals = [{ id: "g1", name: "Laptop", amount: 4500000, at: 3 }]
+  const vet = entry("v", day(10), 900, "vet", { category: "pets" })
+  const newer = { ...coffees, trips: goals, entries: [...coffees.entries, vet, entry("w", day(10), 300, "dog food", { trip: "g1" })] }
+  await page.evaluate((d) => localStorage.setItem("tally:v1", JSON.stringify(d)), newer)
+  await page.reload()
+  await page.getByText(/couldn't read 1 line/).waitFor()
+  await type(page, "taho 50")
+  await page.getByRole("listitem").getByText("dog food").click()
+  await sheet(page).getByLabel("What it was").fill("dog treats")
+  await sheet(page).getByRole("button", { name: "Save" }).click()
+  const whole = (d) => {
+    assert.deepEqual(d.trips, goals)
+    assert.deepEqual(d.unread, [vet])
+    assert.deepEqual(notes(d).slice(-2), ["dog treats", "taho"])
+    assert.equal(d.entries.find((e) => e.id === "w").trip, "g1")
+  }
+  whole(await stored(page))
+  whole((await second(page)).current)
+  await page.reload()
+  await page.waitForTimeout(500)
+  assert.equal(await page.getByText(/couldn't read/).count(), 0, "said once")
+  await settings(page)
+  const [download] = await Promise.all([page.waitForEvent("download"), sheet(page).getByRole("button", { name: /^Back up/ }).click()]) // prettier-ignore
+  whole(JSON.parse(readFileSync(await download.path(), "utf8")))
+})
+
+await flow("an unreadable copy is kept once, handed over as a file, and only then removed", null, async (page, context) => {
+  const broken = '{"entries":[{"id":' + "x".repeat(200_000)
+  await context.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: { open: () => { throw new Error("blocked") } } })) // prettier-ignore
+  await page.evaluate((text) => localStorage.setItem("tally:v1", text), broken)
+  for (let i = 0; i < 3; i++) await page.reload()
+  await page.getByText(/couldn't read the notebook/).waitFor()
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => localStorage[k].startsWith('{"entries":[{"id":x')).length)
+  assert.equal(await kept(), 1)
+  await type(page, "taho 50")
+  await settings(page)
+  const [download] = await Promise.all([page.waitForEvent("download"), sheet(page).getByRole("button", { name: /^Save the unreadable copy/ }).click()]) // prettier-ignore
+  assert.equal(readFileSync(await download.path(), "utf8"), broken)
+  assert.equal(await kept(), 1, "saving it doesn't remove it")
+  await sheet(page)
+    .getByRole("button", { name: /^Remove the unreadable copy/ })
+    .click()
+  assert.equal(await kept(), 0)
+  assert.deepEqual(notes(await stored(page)), ["taho"])
+})
+
+await flow("each day's earlier version is the notebook as that day began, also when the app stays open", coffees, async (page, context) => {
+  for (const d of [10, 11, 12]) {
+    await context.clock.setFixedTime(new Date(`2026-12-${d}T10:00:00+08:00`))
+    await type(page, `line${d} 10`)
+    await page.waitForTimeout(300)
+  }
+  const { days } = await second(page)
+  assert.deepEqual(
+    days.map((s) => [s.day, s.data.entries.length]),
+    [
+      ["2026-12-10", 5],
+      ["2026-12-11", 6],
+      ["2026-12-12", 7],
+    ]
+  )
+})
+
+await flow("a restore says what else the file brings, and brings it", coffees, async (page) => {
+  await settings(page)
+  await give(page, {
+    app: "tally",
+    version: 2,
+    ...coffees,
+    budget: 2000000,
+    budgets: { "2026-12": { amount: 2000000, at: 5 } },
+    goal: { name: "Laptop", amount: 4500000 },
+    stamps: { goal: 5 },
+    planned: [{ id: "p", name: "Rent", amount: 650000, category: "bills", every: "month", from: "2026-12-15", at: 5 }],
+  })
+  await sheet(page)
+    .getByText(/a budget, a goal and 1 bill/)
+    .waitFor()
+  await sheet(page).getByRole("button", { name: "Restore", exact: true }).click()
+  await notice(page)
+    .getByText(/Restored/)
+    .waitFor()
+  const d = await stored(page)
+  assert.deepEqual([d.budget, d.goal.name, d.planned.length], [2000000, "Laptop", 1])
+  await settings(page)
+  await give(page, { app: "tally", version: 2, ...coffees })
+  await sheet(page).getByText("It's all here already").waitFor()
+})
+
+await flow("an old file adds its entries and leaves the budget and the goal here alone", { ...coffees, budget: 3000000, goal: { name: "Laptop", amount: 3000000 } }, async (page) => {
+  await type(page, "taho 50")
+  await settings(page)
+  await give(page, { app: "tally", version: 1, budget: 900000, goal: { name: "Phone", amount: 900000 }, entries: [coffees.entries[0], entry("old", day(7), 60, "jeep", { category: "transport" })] })
+  await sheet(page).getByRole("button", { name: "Restore", exact: true }).click()
+  const d = await stored(page)
+  assert.deepEqual([d.entries.length, d.budget, d.goal.name], [7, 3000000, "Laptop"])
+})
+
+await flow("logging what a balance found missing leaves the balance as it was typed", null, async (page, context) => {
+  for (const [i, text] of ["balance 10000", "lunch 500", "balance 8500"].entries()) {
+    await context.clock.setFixedTime(new Date(Date.parse(NOW) + i * 60_000))
+    await type(page, text)
+  }
+  await page.getByRole("button", { name: "Log it" }).click()
+  await tab(page, "Budget")
+  await hand(page).getByText("₱8,500", { exact: true }).waitFor()
+  await tab(page, "Today")
+  await type(page, "taho 50")
+  await tab(page, "Budget")
+  await hand(page).getByText("₱8,450", { exact: true }).waitFor()
+})
+
+// Taking things back.
+
+await flow("putting last month's rest in savings moves it today, after the balances typed before", november, async (page, context) => {
+  await context.clock.setFixedTime(new Date("2026-12-05T10:00:00+08:00"))
+  await type(page, "balance 10000")
+  await type(page, "savings balance 5000")
+  await context.clock.setFixedTime(new Date("2026-12-08T10:00:00+08:00"))
+  await page.reload()
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "Save it" }).click()
+  await hand(page).getByText("₱8,000", { exact: true }).waitFor()
+  assert.deepEqual([(await stored(page)).entries.at(-1).date, (await stored(page)).carry.months], [day(8), { "2026-12": "fresh" }])
+  await page.getByRole("button", { name: "Undo" }).click()
+  await hand(page).getByText("₱10,000", { exact: true }).waitFor()
+  await page.getByRole("button", { name: "Save it" }).waitFor()
+})
+
+await flow("carrying over and starting fresh can both be taken back, now or later", november, async (page) => {
+  await tab(page, "Budget")
+  for (const choice of ["Carry it over", "Start fresh"]) {
+    await page.getByRole("button", { name: choice }).click()
+    await page.getByRole("button", { name: choice }).waitFor({ state: "detached" })
+    await page.getByRole("button", { name: "Undo" }).click()
+    await page.getByRole("button", { name: choice }).waitFor()
+  }
+  await page.getByText("of ₱10,000", { exact: true }).waitFor()
+  await page.getByRole("button", { name: "Start fresh" }).click()
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  await sheet(page).getByRole("button", { name: "Ask again" }).click()
+  await sheet(page).getByRole("button", { name: "Close" }).click()
+  await page.getByRole("button", { name: "Start fresh" }).waitFor()
+})
+
+const limited = { ...coffees, budget: 1000000, budgets: { "2026-12": { amount: 1000000, at: 5, limits: { food: 300000 } } } }
+await flow("removing the budget can be undone, with its limits", limited, async (page) => {
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  await sheet(page).getByRole("button", { name: "Remove the budget" }).click()
+  await page.getByText("Give December a budget").waitFor()
+  await page.getByRole("button", { name: "Undo" }).click()
+  await page.getByText("of ₱10,000", { exact: true }).waitFor()
+  const { amount, limits } = (await stored(page)).budgets["2026-12"]
+  assert.deepEqual([amount, limits], [1000000, { food: 300000 }])
+})
+
+await flow("marking an old line as lent can be undone", { ...coffees, entries: [...coffees.entries, entry("l", day(5), 500, "ana borrowed", { category: "other" })] }, async (page) => {
+  const lent = async () => (await stored(page)).entries.find((e) => e.id === "l").people
+  await tab(page, "Insights")
+  await page.getByRole("button", { name: "Mark it" }).click()
+  assert.deepEqual(await lent(), [{ name: "Ana", amount: 50000 }])
+  await page.getByRole("button", { name: "Undo" }).click()
+  assert.equal(await lent(), undefined)
+})
+
+await flow("something logged and deleted on the same day can still come back days later", null, async (page, context) => {
+  await type(page, "shoes 2500")
+  await page.getByRole("listitem").getByText("shoes").click()
+  await sheet(page).getByRole("button", { name: "Delete" }).click()
+  await page.waitForTimeout(300)
+  await context.clock.setFixedTime(new Date("2026-12-13T10:00:00+08:00"))
+  await page.reload()
+  await settings(page)
+  await sheet(page)
+    .getByRole("button", { name: /^Recently deleted/ })
+    .click()
+  await sheet(page).getByRole("button", { name: "Bring back shoes" }).click()
+  await sheet(page)
+    .getByRole("button", { name: /^Recently deleted/ })
+    .waitFor({ state: "detached" })
+  const [e] = (await stored(page)).entries
+  assert.deepEqual([e.note, e.date], ["shoes", day(10)])
+})
+
+await flow("a message about the last line is gone once the next one is saved", coffees, async (page) => {
+  await type(page, "coffee 1200")
+  await notice(page)
+    .getByText(/An extra zero/)
+    .waitFor()
+  await type(page, "lunch 150")
+  await page.getByRole("listitem").getByText("lunch").waitFor()
+  assert.equal(await page.getByText(/An extra zero/).count(), 0)
+})
+
+await flow("a message in a sheet never covers its last buttons", coffees, async (page) => {
+  await page.getByRole("button", { name: "Previous day" }).click()
+  await type(page, "taho 50")
+  await type(page, "isaw 20")
+  await page.getByRole("listitem").getByText("taho").click()
+  await sheet(page).getByRole("button", { name: "Delete" }).click()
+  await sheet(page).waitFor({ state: "detached" })
+  await page.getByRole("listitem").getByText("isaw").click()
+  await sheet(page).getByRole("button", { name: "Undo" }).waitFor()
+  await sheet(page).getByRole("button", { name: "Delete" }).click({ timeout: 2000 })
+  await page.getByRole("listitem").getByText("isaw").waitFor({ state: "detached" })
+})
+
+await flow("correcting the category on a past day stays on that day", coffees, async (page) => {
+  await page.getByRole("button", { name: "Previous day" }).click()
+  await line(page).fill("zumbra 300")
+  await page.getByRole("button", { name: /Change the category/ }).click()
+  await sheet(page)
+    .getByRole("button", { name: /^Leisure/ })
+    .click()
+  await sheet(page).waitFor({ state: "detached" })
+  await page.getByRole("listitem").getByText("zumbra").waitFor()
+  await page.getByText("9 December").waitFor()
+  assert.equal(await line(page).inputValue(), "")
+  assert.ok(await line(page).evaluate((el) => el === document.activeElement), "ready for the next line")
+  // Typed on today's page for another day, it says where it went.
+  await page.getByRole("button", { name: "Next day" }).click()
+  await line(page).fill("yesterday zumbra 300")
+  await page.getByRole("button", { name: /Change the category/ }).click()
+  await sheet(page)
+    .getByRole("button", { name: /^Leisure/ })
+    .click()
+  await notice(page).getByText("Saved to 9 December.").waitFor()
+})
+
+await flow("a sheet that can't load says so, and messages after it still show", null, async (page, context) => {
+  await context.route(/SheetHost-/, (route) => route.abort())
+  await page.reload()
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole("button", { name: "Search", exact: true }).click()
+    await notice(page).getByText("This part didn't open. Your entries are safe.").waitFor()
+    await page.getByRole("button", { name: "Try again" }).waitFor()
+    await type(page, "balance 100")
+    await notice(page)
+      .getByText(/In hand: ₱100/)
+      .waitFor()
+  }
+})
+
+await flow("focus goes into a sheet, stays there, and comes back to what opened it", coffees, async (page) => {
+  const inside = () => page.evaluate(() => !!document.activeElement?.closest("[role=dialog]"))
+  const opener = page.getByRole("button", { name: /^Settings/ })
+  for (const open of [opener, page.getByRole("button", { name: "Search", exact: true })]) {
+    await open.focus()
+    await page.keyboard.press("Enter")
+    await sheet(page).waitFor()
+    await page.waitForTimeout(400)
+    for (let i = 0; i < 12; i++) {
+      assert.ok(await inside(), `after ${i} tabs`)
+      await page.keyboard.press("Tab")
+    }
+    await page.keyboard.press("Escape")
+    await sheet(page).waitFor({ state: "detached" })
+    await page.waitForTimeout(100)
+    assert.ok(await open.evaluate((el) => el === document.activeElement), "back where it was")
+  }
+  await opener.press("Enter")
+  await sheet(page).getByRole("button", { name: "Bills" }).press("Enter")
+  await sheet(page).getByRole("heading", { name: "Bills" }).waitFor()
+  assert.ok(await inside(), "in the sheet that took its place")
+  await page.keyboard.press("Escape")
+  await sheet(page).waitFor({ state: "detached" })
+  await page.waitForTimeout(100)
+  assert.ok(await opener.evaluate((el) => el === document.activeElement), "and still back to the first one")
+})
+
+await flow("a half-typed line survives a reload, on the day it was for", coffees, async (page) => {
+  await page.getByRole("button", { name: "Previous day" }).click()
+  await line(page).fill("lunch 15")
+  await page.reload()
+  assert.equal(await line(page).inputValue(), "lunch 15")
+  await page.getByText("9 December").waitFor()
+  await line(page).press("Enter")
+  await page.reload()
+  assert.equal(await line(page).inputValue(), "")
+  assert.equal((await stored(page)).entries.at(-1).date, day(9))
+})
+
+await flow(
+  "after one visit it opens and saves with no connection",
+  coffees,
+  async (page, context) => {
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}))
+    await context.setOffline(true)
+    await page.reload()
+    await type(page, "taho 50")
+    await tab(page, "Budget")
+    await page.getByText("Give December a budget").waitFor()
+    await tab(page, "Insights")
+    await settings(page)
+    await sheet(page).getByText("Paper").click()
+    await page.locator("html.light").waitFor()
+    assert.equal((await stored(page)).entries.length, 6)
+  },
+  { worker: true }
 )
 
 await browser.close()

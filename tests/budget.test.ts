@@ -7,7 +7,7 @@ import { bookOf, monthBook, spentOn } from "../src/lib/book.ts"
 import { budgetFor, budgetPlan, carryInto, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow, unlogged } from "../src/lib/cash.ts"
 import { dayLine } from "../src/lib/day.ts"
-import { addEntries, editEntry } from "../src/lib/ledger.ts"
+import { addEntries, editEntry, logMissing, withCheck } from "../src/lib/ledger.ts"
 import { peopleOf, payback } from "../src/lib/people.ts"
 import type { Data, Entry } from "../src/lib/model.ts"
 
@@ -182,4 +182,25 @@ test("an entry typed after a balance comes off it, even if the clock was set bac
   const after = addEntries(data, [typed])
   assert.equal(cashNow(after, "2026-12-10").amount, 88000)
   assert.equal(cashNow(editEntry(after, { ...typed, amount: 20000 }, 9_000), "2026-12-10").amount, 80000, "and after an edit")
+})
+
+test("the balance typed last is the one that counts, even if the clock was set back", () => {
+  const check = (id: string, at: number, pesos: number, of: "cash" | "savings" = "cash") => ({ id, of, date: "2026-12-10", at, amount: pesos * 100 })
+  const first = addEntries(withCheck(book([]), check("a", 10_000, 10000)), [{ ...entry("2026-12-10", 500), createdAt: 11_000 }])
+  const second = withCheck(first, check("b", 4_000, 8000))
+  assert.equal(cashNow(second, "2026-12-10").amount, 800000, "and the lunch before it is already in it")
+  assert.equal(cashNow(addEntries(second, [{ ...entry("2026-12-10", 50), createdAt: 5_000 }]), "2026-12-10").amount, 795000)
+  const both = withCheck(second, check("c", 4_000, 300, "savings"))
+  assert.deepEqual([cashNow(both, "2026-12-10").amount, savingsNow(both, "2026-12-10").amount], [800000, 30000])
+})
+
+test("logging what a balance found missing doesn't take it off twice", () => {
+  const check = { id: "b", of: "cash" as const, date: "2026-12-10", at: 20_000, amount: 850000 }
+  const before = addEntries(withCheck(book([]), { ...check, id: "a", at: 10_000, amount: 1000000 }), [{ ...entry("2026-12-10", 500), createdAt: 11_000 }])
+  assert.equal(unlogged(before, check, "2026-12-10"), 100000)
+  const missing = { ...entry("2026-12-10", 1000, "not logged"), createdAt: 25_000 }
+  const typed = addEntries(withCheck(before, check), [{ ...entry("2026-12-10", 50), createdAt: 21_000 }])
+  const after = logMissing(typed, missing, "b")
+  assert.equal(cashNow(after, "2026-12-10").amount, 845000)
+  assert.equal(monthBook(bookOf(after.entries), "2026-12").spent, 155000, "and it's in the month's spending")
 })

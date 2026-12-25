@@ -35,6 +35,9 @@ export async function exportBackup(data: Data): Promise<string | null> {
   return `Backed up ${entries.toLocaleString("en")} ${entries === 1 ? "entry" : "entries"}.`
 }
 
+/** The notebook copies that couldn't be read, as they were, for someone who can repair them. */
+export const exportUnreadable = (text: string) => shareFile(new File([text], `tally-unreadable-${localDate()}.json`, { type: "application/json" }))
+
 /** Every entry as a CSV for Numbers, Excel or Google Sheets. It's a copy to read, not a backup. */
 export const exportCsv = (data: Data) => shareFile(new File([toCsv(data.entries, categoriesOf(data.categories))], `tally-entries-${localDate()}.csv`, { type: "text/csv" }))
 
