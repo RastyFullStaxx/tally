@@ -86,7 +86,9 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
       ...(total === now?.amount ? [] : [`budget ${pesos(total)}`]),
       ...categories.all.flatMap(({ key, name }) => (set[key] === now?.limits?.[key] ? [] : [set[key] ? `${name} ${pesos(set[key])}` : `no limit for ${name}`])),
     ]
-    say(now && changes.length ? `${asks ? (only ? `Only ${name}` : `${name} and after`) : name}: ${changes.join(", ")}.` : `${name}'s budget is ${pesos(total)}.`)
+    const held = data.budgets?.[after]
+    const long = asks ? (only ? `Only ${name}` : `${name} and after`) : held ? `Only ${name}` : name
+    say(now && changes.length ? `${long}: ${changes.join(", ")}.${held?.amount ? ` ${monthName(after)} keeps ${pesos(held.amount)}.` : ""}` : `${name}'s budget is ${pesos(total)}.`)
   }
 
   return (
@@ -134,7 +136,7 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
                 label={`Limit for ${categories.get(r.category).name}`}
                 value={r.text}
                 onChange={(e) => setRows(rows.map((x) => (x === r ? { ...x, text: e.target.value } : x)))}
-                className="flex-[1_1_5rem]"
+                className="flex-[1_1_5rem] max-[359px]:px-2"
               />
               <IconButton label={`Remove the ${categories.get(r.category).name} limit`} onClick={() => setRows(rows.filter((x) => x !== r))} className="-mx-1.5">
                 <CloseIcon />
@@ -180,9 +182,13 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
             kind="danger"
             className="-ml-4"
             onClick={() => {
-              change((d) => setBudget(d, month, 0, undefined, Date.now()))
+              change((d) => {
+                const later = budgetFor(d, after)
+                const without = setBudget(d, month, 0, undefined, Date.now())
+                return asks && only ? setBudget(without, after, later?.amount ?? 0, later?.limits, Date.now()) : without
+              })
               closeSheet()
-              say(`${name}'s budget removed.`, { label: "Undo", run: () => (change((d) => setBudget(d, month, now.amount, now.limits, Date.now())), hush()) })
+              say(`${asks && !only ? `${name} and after` : `Only ${name}`}: no budget.`, { label: "Undo", run: () => (change((d) => setBudget(d, month, now.amount, now.limits, Date.now())), hush()) })
             }}
           >
             Remove the budget

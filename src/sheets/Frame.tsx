@@ -29,7 +29,7 @@ export function Frame({ title, action, back, tall, foot, children }: Props) {
         <IconButton label={back ? "Back" : "Close"} onClick={back ?? closeSheet} className="group -ml-1.5 active:bg-transparent">
           <span className="flex size-8 items-center justify-center rounded-full bg-press text-body group-active:opacity-70">{back ? <LeftIcon /> : <CloseIcon />}</span>
         </IconButton>
-        <Drawer.Title className="truncate text-center text-body font-semibold max-[359px]:text-row">{title}</Drawer.Title>
+        <Drawer.Title className="line-clamp-2 text-center sheet-title">{title}</Drawer.Title>
         <span className="flex justify-end">
           {action && (
             <Button size="small" type={action.form ? "submit" : "button"} form={action.form} onClick={action.run} disabled={action.off}>

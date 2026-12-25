@@ -305,6 +305,12 @@
 
 /* The title beside a screen's buttons. Very large text stops growing where it would run into them, and on the narrowest
    phones it's a step smaller, so "28 September" keeps to one line. */
+/* Like a page's title, a sheet's stops growing with the text at some point: cut to one letter it says nothing. */
+@utility sheet-title {
+  font-size: min(var(--text-body), 5vw);
+  line-height: 1.25;
+  font-weight: 600;
+}
 @utility page-title {
   font-size: min(var(--text-title), 9vw);
   line-height: 1.75rem;

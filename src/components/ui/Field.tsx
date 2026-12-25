@@ -39,10 +39,15 @@ const grouped = (text: string) => (/^\d{4,}(\.\d*)?$/.test(text) ? text.replace(
 /** A tap on an amount selects all of it, so typing replaces it. The next tap places the cursor. */
 const selectAll = ({ currentTarget: input }: FocusEvent<HTMLInputElement>) => requestAnimationFrame(() => input.setSelectionRange(0, input.value.length))
 
-/** Takes the commas back out of what was typed. They return when it's shown, and the cursor stays where it was, counted from the end. */
-function withoutCommas({ currentTarget: input }: ChangeEvent<HTMLInputElement>): string {
-  const after = input.value.length - (input.selectionEnd ?? input.value.length)
-  input.value = input.value.replaceAll(",", "")
+/**
+ * Takes the commas back out of what was typed. They return when it's shown, and the cursor stays where it was, counted from
+ * the end. Deleting just after a comma deletes the digit before it: the comma itself would only come back.
+ */
+function withoutCommas({ currentTarget: input, nativeEvent }: ChangeEvent<HTMLInputElement>, before: string): string {
+  const cursor = input.selectionEnd ?? input.value.length
+  const after = input.value.length - cursor
+  const onlyComma = input.value.replaceAll(",", "") === before && (nativeEvent as InputEvent).inputType === "deleteContentBackward"
+  input.value = (onlyComma ? input.value.slice(0, cursor - 1) + input.value.slice(cursor) : input.value).replaceAll(",", "")
   if (after) requestAnimationFrame(() => input.setSelectionRange(input.value.length - after, input.value.length - after))
   return input.value
 }
@@ -61,7 +66,7 @@ export function PesoField({ label, className, value, onChange, ...props }: Omit<
         {...AMOUNT}
         value={grouped(value)}
         onChange={(e) => {
-          withoutCommas(e)
+          withoutCommas(e, value)
           onChange?.(e)
         }}
         className="w-full min-w-0 bg-transparent text-ink money outline-none"
@@ -88,7 +93,7 @@ export function BigPeso({ value, onText, label, invalid, ...props }: BigProps) {
           {...props}
           {...AMOUNT}
           value={shown}
-          onChange={(e) => onText(withoutCommas(e))}
+          onChange={(e) => onText(withoutCommas(e, value))}
           placeholder="0"
           style={{ width: `${Math.max(shown.length, 1) + 0.4}ch`, "--long": Math.max(shown.length, 6) + 1 } as CSSProperties}
           className={cx("max-w-[74vw] border-b-2 bg-transparent hero caret-gold outline-none", shown ? "border-transparent" : "border-gold", invalid && "text-coral")}

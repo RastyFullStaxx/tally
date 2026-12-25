@@ -2,7 +2,7 @@
 // Carry-over is worked out from the entries every time and never stored, so an entry added late for last month
 // corrects this month by itself.
 import { type BudgetRow, type Data } from "./model.ts"
-import { between, bookOf, monthBook, spentOn, total, type Spend } from "./book.ts"
+import { between, bookOf, monthBook, spentOn, type Spend } from "./book.ts"
 import { categoriesOf } from "./categories.ts"
 import { dayOf, daysIn, monthOf, shiftMonth } from "./dates.ts"
 import { keptFor } from "./goals.ts"
@@ -26,7 +26,8 @@ export function budgetFor(data: Pick<Data, "budget" | "budgets">, month: string)
 export function setBudget(data: Data, month: string, amount: number, limits: BudgetRow["limits"], now: number): Data {
   const budgets = { ...data.budgets }
   const first = bookOf(data.entries).first
-  if (!data.budgets && data.budget > 0 && first && monthOf(first) < month) budgets[monthOf(first)] = { amount: data.budget, at: 0 }
+  const since = first ? monthOf(first) : shiftMonth(month, -1)
+  if (!data.budgets && data.budget > 0 && since < month) budgets[since] = { amount: data.budget, at: 0 }
   const kept = Object.entries(limits ?? {}).filter(([, n]) => n > 0)
   while (amount > 0 && kept.reduce((n, [, x]) => n + x, 0) > amount) kept.splice(kept.indexOf(kept.reduce((a, b) => (b[1] < a[1] ? b : a))), 1)
   const { limits: _, ...row } = budgets[month] ?? {}
@@ -95,10 +96,15 @@ export type BudgetPlan = {
 }
 
 /**
- * What a day itself cost. Paying a bill isn't in it: that was set aside for, and it's gone whichever day it's paid. Nor is
- * money back: it belongs to the month, and is shared over the days left like the rest of what's left.
+ * What a day itself cost. Paying a bill isn't in it: that was set aside for, and it's gone whichever day it's paid. Money
+ * back undoes what was bought in its category that day, like an order that was cancelled. The rest of it belongs to the
+ * month, and is shared over the days left.
  */
-export const everyday = (spends: readonly Spend[]) => total(spends.filter((s) => s.base !== "bills" && s.amount > 0))
+export function everyday(day: readonly Spend[]): number {
+  const cost = new Map<string, number>()
+  for (const s of day) if (s.base !== "bills") cost.set(s.category, (cost.get(s.category) ?? 0) + s.amount)
+  return [...cost.values()].reduce((n, x) => n + Math.max(0, x), 0)
+}
 
 /** What each day after today can take, bills set aside. Null on the last day of the month. */
 export const fromTomorrow = (plan: BudgetPlan) => (plan.daysLeft > 1 ? Math.max(0, (plan.left - plan.due) / (plan.daysLeft - 1)) : null)

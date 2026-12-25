@@ -60,7 +60,9 @@ export const startLine = () => document.getElementById("entry-line")?.focus()
 /** Opens a tab. Tapping the one you're on goes back to its top: on Today that's back to today, and from there to the line. */
 export const goTo = (tab: Tab) => {
   window.scrollTo(0, 0)
-  if (tab !== "today" || state.tab !== "today") return set({ tab })
+  // From another screen Today means today, unless a line is half typed: that one stays on the day it's for.
+  if (state.tab !== tab) return set({ tab, ...(tab === "today" && !halfTyped()?.text ? { day: null } : {}) })
+  if (tab !== "today") return
   if (state.day) set({ day: null })
   else startLine()
 }

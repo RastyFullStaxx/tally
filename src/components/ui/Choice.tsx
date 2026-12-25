@@ -12,7 +12,7 @@ export function Segments<T extends string>({ label, value, options, onChange }: 
           <label
             key={o.value}
             className={cx(
-              "flex min-h-10 items-center justify-center rounded-control py-1 text-center text-row leading-tight transition-colors has-focus-visible:outline-2 has-focus-visible:outline-gold",
+              "flex min-h-11 items-center justify-center rounded-control py-1 text-center text-row leading-tight transition-colors has-focus-visible:outline-2 has-focus-visible:outline-gold",
               on ? "bg-chosen font-semibold text-ink ring-1 ring-rule" : "text-muted active:text-ink"
             )}
           >

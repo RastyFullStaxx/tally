@@ -179,7 +179,8 @@ function Where({ month, facts }: { month: MonthBook; facts: Facts | null }) {
   // Beside a share of the month, the bar is that share of its track. Beside "above usual" there's no whole to fill, so it
   // has no track and only says which category is bigger.
   const compared = usual.size > 0
-  const full = compared ? Math.max(...rows.map((r) => r.total), 1) : Math.max(month.spent, 1)
+  const above = rows.map((r) => Math.max(0, r.total))
+  const full = Math.max(1, compared ? Math.max(...above) : above.reduce((n, x) => n + x, 0))
   return (
     <Card>
       <CardTitle>Where it went</CardTitle>

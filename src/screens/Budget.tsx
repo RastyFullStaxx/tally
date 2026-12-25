@@ -203,7 +203,10 @@ function Next({ facts, month, plan }: { facts: Facts; month: string; plan: Budge
   const due = dueIn(facts.bills, month)
   const bills = total(due)
   const name = monthName(month)
-  const each = plan ? (plan.amount - plan.kept - bills) / daysIn(month) : 0
+  // An overspent month takes from this one. What's left of a good one isn't promised before it's over.
+  const back = plan ? Math.max(0, -plan.carried) : 0
+  const amount = plan ? plan.amount - back : 0
+  const each = plan ? (amount - plan.kept - bills) / daysIn(month) : 0
   const takes = [bills > 0 && `bills take ${pesos(bills)}`, !!plan?.kept && `your goals ${bills > 0 ? "" : "take "}${pesos(plan.kept)}`].filter((x) => typeof x === "string")
   return (
     <>
@@ -212,12 +215,14 @@ function Next({ facts, month, plan }: { facts: Facts; month: string; plan: Budge
           {plan ? (
             <>
               <h2>
-                <Hero room="62vw">{pesos(plan.amount)}</Hero>
+                <Hero room="62vw">{pesos(amount)}</Hero>
                 <span className="block text-row">to spend in {name}</span>
               </h2>
               <p className="text-small text-muted money">
                 {!takes.length ? `${pesos(roundDown(each))} a day.` : `${capitalize(takes.join(" and "))}. ${each > 0 ? `That leaves ${pesos(roundDown(each))} a day.` : "That's all of it."}`}
-                {facts.data.carry?.auto && ` What ${monthName(facts.month)} leaves is added on the 1st.`}
+                {back > 0
+                  ? ` That's ${pesos(plan.amount)} less ${pesos(back)}, if ${monthName(facts.month)} ends like this.`
+                  : facts.data.carry?.auto && ` What ${monthName(facts.month)} leaves is added on the 1st.`}
               </p>
             </>
           ) : (
@@ -239,8 +244,10 @@ function Next({ facts, month, plan }: { facts: Facts; month: string; plan: Budge
             {due.map(({ bill, date, amount }) => (
               <li key={bill.source + bill.key + date} className="flex min-h-12 items-center gap-3 text-row">
                 <DateTile date={date} />
-                <span className="min-w-0 flex-1 truncate">{capitalize(bill.name)}</span>
-                <span className="font-medium money">{pesos(amount)}</span>
+                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3">
+                  <span className="min-w-0 flex-[1_1_4rem] truncate">{capitalize(bill.name)}</span>
+                  <span className="font-medium money">{pesos(amount)}</span>
+                </span>
               </li>
             ))}
           </ul>

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button"
 import { Field, PesoField, Select } from "@/components/ui/Field"
 import { billsOf, type Bill } from "@/lib/bills"
 import { cx } from "@/lib/cx"
-import { shortDate } from "@/lib/dates"
+import { localDate, shortDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import { withBill, withoutPlanned, withPlanned } from "@/lib/ledger"
 import { filedUnder } from "@/lib/categories"
@@ -47,10 +47,12 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
                   onClick={() => setEditing(b.source + b.key)}
                   className="-mx-2 flex min-h-15 w-[calc(100%+1rem)] flex-wrap items-center justify-end gap-x-3 rounded-control px-2 py-2 text-left active:bg-press"
                 >
-                  <DateTile date={b.due} late={b.late} />
-                  <span className="min-w-0 flex-[1_1_7rem]">
-                    <span className="block truncate text-row font-medium">{capitalize(b.name)}</span>
-                    <span className={cx("block text-small", b.late ? "text-coral" : "text-faint")}>{b.late ? `Expected ${shortDate(b.due)}` : rhythm(b)}</span>
+                  <span className="flex min-w-0 flex-[1_1_9.5rem] items-center gap-3">
+                    <DateTile date={b.due} late={b.late} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-row font-medium">{capitalize(b.name)}</span>
+                      <span className={cx("block text-small", b.late ? "text-coral" : "text-faint")}>{b.late ? `Expected ${shortDate(b.due)}` : rhythm(b)}</span>
+                    </span>
                   </span>
                   <span className="text-right money">
                     <span className="block text-row font-medium">{formatPeso(b.amount)}</span>
@@ -91,8 +93,14 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
 function drop(data: Data, bill: Bill) {
   const planned = data.planned?.find((p) => p.name.toLowerCase() === bill.name.toLowerCase())
   if (bill.source === "planned" && planned) {
-    change((d) => withoutPlanned(d, planned.id, Date.now()))
-    say(`${bill.name} removed.`, { label: "Undo", run: () => (change((d) => withPlanned(d, { ...planned, at: Date.now() })), hush()) })
+    // Without the plan, Tally would find the same bill in the entries again.
+    const today = localDate()
+    const found = (d: Data) => billsOf(d, today).filter((b) => b.source === "found")
+    const had = new Set(found(data).map((b) => b.key))
+    const again = found(withoutPlanned(data, planned.id, Date.now())).filter((b) => !had.has(b.key))
+    change((d) => again.reduce((next, b) => withBill(next, b.key, "not", Date.now()), withoutPlanned(d, planned.id, Date.now())))
+    const undo = () => (change((d) => again.reduce((next, b) => withBill(next, b.key, null, Date.now()), withPlanned(d, { ...planned, at: Date.now() }))), hush())
+    say(`${bill.name} removed.`, { label: "Undo", run: undo })
   } else {
     const before = Object.hasOwn(data.bills ?? {}, bill.key) ? data.bills![bill.key] : null
     change((d) => withBill(d, bill.key, "not", Date.now()))

@@ -337,6 +337,59 @@ await flow("removing a budget can be undone", november, async (page) => {
   await page.getByText("left in December", { exact: true }).waitFor()
 })
 
+await flow("removing a budget for one month leaves the months after it", november, async (page) => {
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  await sheet(page).getByText("Only December").click()
+  await sheet(page).getByRole("button", { name: "Remove the budget" }).click()
+  await page.getByText("Only December: no budget.").waitFor()
+  assert.deepEqual(Object.entries((await stored(page)).budgets).map(([m, b]) => [m, b.amount]).sort(), [["2026-11", 1000000], ["2026-12", 0], ["2027-01", 1000000]]) // prettier-ignore
+})
+
+await flow(
+  "next month doesn't promise what an overspent one will take",
+  { ...november, carry: { auto: true }, entries: [...november.entries, entry("tv", day(9), 14500, "tv", { category: "shopping" })] },
+  async (page) => {
+    await tab(page, "Budget")
+    await page.getByRole("button", { name: "Next month" }).click()
+    await page.getByText("₱5,000", { exact: true }).waitFor()
+    await page.getByText(/₱10,000 less ₱5,000, if December ends like this/).waitFor()
+  }
+)
+
+await flow(
+  "a bill you changed and then removed is gone, also the one Tally found",
+  { budget: 0, entries: ["2026-08-28", "2026-09-28", "2026-10-28", "2026-11-28"].map((d, i) => entry(`r${i}`, d, 8000, "rent", { category: "bills" })) },
+  async (page) => {
+    await tab(page, "Budget")
+    await page.getByRole("button", { name: "All bills" }).click()
+    const rent = sheet(page).getByRole("button", { name: /Rent/ })
+    await rent.click()
+    await sheet(page).getByRole("button", { name: "Save" }).click()
+    await rent.click()
+    await sheet(page).getByRole("button", { name: "Remove this bill" }).click()
+    await page.getByText("Rent removed.").waitFor()
+    assert.equal(await sheet(page).getByRole("listitem").count(), 0)
+    await page.getByRole("button", { name: "Undo" }).click()
+    await rent.waitFor()
+    assert.equal(await sheet(page).getByRole("listitem").count(), 1)
+  }
+)
+
+await flow("the Today tab opens today, unless a line is half typed for another day", coffees, async (page) => {
+  const back = () => page.getByRole("button", { name: "Previous day" }).click()
+  await back()
+  await tab(page, "Budget")
+  await tab(page, "Today")
+  await page.getByRole("textbox", { name: "New entry for today" }).waitFor()
+  await back()
+  await line(page).fill("dinner 45")
+  await tab(page, "Budget")
+  await tab(page, "Today")
+  assert.equal(await line(page).inputValue(), "dinner 45")
+  assert.equal(await page.getByRole("textbox", { name: "New entry for today" }).count(), 0)
+})
+
 await flow("the way back through the months stays under the finger", november, async (page) => {
   await tab(page, "Budget")
   const spot = await page.getByRole("button", { name: "Previous month" }).boundingBox()
@@ -380,6 +433,11 @@ await flow("tapping an amount selects it, so typing replaces it, and commas look
   await page.waitForTimeout(100)
   await page.keyboard.type("4")
   assert.equal(await amount.inputValue(), "294,185")
+  // Just after a comma, the digit before it goes.
+  await amount.evaluate((el) => el.setSelectionRange(4, 4))
+  await page.keyboard.press("Backspace")
+  assert.equal(await amount.inputValue(), "29,185")
+  await amount.fill("294185")
   await sheet(page).getByRole("button", { name: "Save" }).click()
   assert.equal((await stored(page)).entries.at(-1).amount, 29418500)
 })

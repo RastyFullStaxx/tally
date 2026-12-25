@@ -28,7 +28,7 @@ export function ScreenHeader({ over, title, previous, next, home }: Props) {
             <button
               type="button"
               onClick={home.go}
-              className="relative z-10 shrink-0 animate-fade font-medium text-gold after:absolute after:-inset-x-2.5 after:-top-3 after:-bottom-3.5 active:opacity-70"
+              className="relative z-10 shrink-0 animate-fade font-medium text-gold after:absolute after:-inset-x-2.5 after:-top-5 after:-bottom-1.5 active:opacity-70"
             >
               {home.label}
             </button>

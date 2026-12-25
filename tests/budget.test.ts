@@ -33,6 +33,8 @@ test("changing the budget never rewrites the months before", () => {
     [undefined, 1000000, 500000, 500000]
   )
   assert.equal(data.budget, 500000, "older builds read this one")
+  const planned = setBudget(book([], { budget: 1000000 }), "2027-01", 500000, undefined, 1)
+  assert.equal(budgetFor(planned, "2026-12")?.amount, 1000000, "also before anything is written down")
   data = setBudget(data, "2026-12", 0, undefined, 2)
   assert.equal(budgetFor(data, "2026-12"), null, "removing it starts that month")
   assert.equal(budgetFor(data, "2026-11")?.amount, 500000)
@@ -183,6 +185,23 @@ test("money back is shared over the days left, not handed to today", () => {
   const plan = (data: Data) => budgetPlan(data, "2026-12", "2026-12-12")!
   assert.equal(plan(back).perDay - plan(plain).perDay, 10000, "₱2,000 over 20 days")
   assert.deepEqual([dayLine(plain, "2026-12-12", "2026-12-12").amount, dayLine(back, "2026-12-12", "2026-12-12").amount], ["₱300", "₱400"])
+})
+
+test("something bought and refunded the same day costs the day nothing", () => {
+  const plain = book([entry("2026-12-01", 100), entry("2026-12-12", 200)], { budget: 1010000 })
+  const order = [entry("2026-12-12", 3000, "lazada", { category: "shopping" }), entry("2026-12-12", 3000, "refund lazada", { category: "shopping", income: true })]
+  const at = (entries: Entry[]) => dayLine({ ...plain, entries: [...plain.entries, ...entries] }, "2026-12-12", "2026-12-12")
+  assert.deepEqual(at(order), at([]))
+  assert.equal(at([order[0], { ...order[1], amount: 100000 }]).amount, "₱0", "₱2,000 of it was still spent")
+})
+
+test("a past day is held against a usual day with its bills apart", () => {
+  const lunches = Array.from({ length: 12 }, (_, i) => entry(`2026-11-${10 + i}`, 200))
+  const on = (...extra: Entry[]) => dayLine(book([...lunches, ...extra]), "2026-12-05", "2026-12-10")
+  const rent = entry("2026-12-05", 6500, "rent", { category: "bills" })
+  assert.deepEqual([on(entry("2026-12-05", 200), rent).amount, on(entry("2026-12-05", 200), rent).detail], ["₱6,700", "About a usual day"])
+  assert.equal(on(rent).detail, "Bills only")
+  assert.equal(on(entry("2026-12-05", 600), rent).detail, "About 3 times a usual day")
 })
 
 test("over the budget, Today still has a figure to hold to: one of your own light days", () => {

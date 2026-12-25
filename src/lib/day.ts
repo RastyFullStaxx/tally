@@ -1,7 +1,7 @@
 // The two lines at the top of Today: what's left for the day showing, and for its month. Small on purpose: it loads
 // with the app, before anything else.
 import { billsOf, dueTotal } from "./bills.ts"
-import { between, bookOf, total, type Book } from "./book.ts"
+import { between, bookOf, total, type Book, type Spend } from "./book.ts"
 import { budgetPlan, everyday, fromTomorrow } from "./budget.ts"
 import { monthName, monthOf, shiftDay } from "./dates.ts"
 import { count, formatPesoWhole as pesos, roundDown } from "./format.ts"
@@ -12,9 +12,12 @@ export type DayLine = { main: string; amount: string | null; detail: string; ove
 
 /** What a day costs you, bills apart, going by the 28 before this one: the middle one, and one of the lightest. Null before there are 7. */
 function usualDays(book: Book, date: string): { usual: number; light: number } | null {
-  const cost = new Map<string, number>()
-  for (const s of between(book.spends, shiftDay(date, -28), shiftDay(date, -1))) cost.set(s.date, (cost.get(s.date) ?? 0) + everyday([s]))
-  const days = [...cost.values()].filter((n) => n > 0).sort((a, b) => a - b)
+  const byDay = new Map<string, Spend[]>()
+  for (const s of between(book.spends, shiftDay(date, -28), shiftDay(date, -1))) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s])
+  const days = [...byDay.values()]
+    .map(everyday)
+    .filter((n) => n > 0)
+    .sort((a, b) => a - b)
   return days.length >= 7 ? { usual: days[days.length >> 1], light: days[days.length >> 2] } : null
 }
 
@@ -24,15 +27,19 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
   if (date !== today) {
     const spent = total(day)
     const usual = usualDays(book, date)?.usual
+    // Bills apart, like the usual it's held against.
+    const cost = everyday(day)
     const detail = !spent
       ? "Nothing spent"
       : !usual
         ? "That day"
-        : spent >= usual * 1.5
-          ? `About ${Math.round((spent / usual) * 2) / 2} times a usual day`
-          : spent <= usual * 0.6
-            ? "Lighter than a usual day"
-            : "About a usual day"
+        : !cost
+          ? "Bills only"
+          : cost >= usual * 1.5
+            ? `About ${Math.round((cost / usual) * 2) / 2} times a usual day`
+            : cost <= usual * 0.6
+              ? "Lighter than a usual day"
+              : "About a usual day"
     return { main: spent ? "spent" : "", amount: spent ? pesos(spent) : null, detail }
   }
   const month = monthName(today)
