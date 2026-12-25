@@ -18,6 +18,7 @@ export type Sheet =
   | { kind: "person"; who: string }
   | { kind: "search"; text?: string; category?: string }
   | { kind: "settings" }
+  | { kind: "watch" }
   | { kind: "help" }
   | { kind: "install" }
   | { kind: "categories"; add?: boolean }

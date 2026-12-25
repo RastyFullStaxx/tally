@@ -11,6 +11,7 @@ import { CategoriesSheet } from "@/sheets/CategoriesSheet"
 import { HelpSheet, InstallSheet } from "@/sheets/HelpSheets"
 import { SearchSheet } from "@/sheets/SearchSheet"
 import { RestoreSheet, SettingsSheet } from "@/sheets/SettingsSheet"
+import { WatchSheet } from "@/sheets/WatchSheet"
 import type { Data } from "@/lib/model"
 import { closeSheet, forgetSheet, useUi, type Sheet } from "@/store/ui"
 
@@ -34,6 +35,8 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
       return <SearchSheet data={data} today={today} start={sheet.text} category={sheet.category} />
     case "settings":
       return <SettingsSheet data={data} />
+    case "watch":
+      return <WatchSheet data={data} today={today} />
     case "help":
       return <HelpSheet />
     case "install":

@@ -5,6 +5,7 @@ import { AskTally } from "@/components/AskTally"
 import { Cat } from "@/components/Cat"
 import { artColor, CategoryArt } from "@/components/category"
 import { Heatmap } from "@/components/Heatmap"
+import { NewsCard } from "@/components/NewsCard"
 import { PaceChart } from "@/components/PaceChart"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Button } from "@/components/ui/Button"
@@ -53,6 +54,14 @@ export function Insights({ data, today }: { data: Data; today: string }) {
           {m.spends.length > 0 && <Where month={m} facts={current ? facts : null} />}
           <Days month={m} today={today} data={data} />
           <Months book={facts.book} month={month} today={today} onPick={setPicked} />
+          {current && (
+            <>
+              <NewsCard data={data} today={today} />
+              <Button kind="plain" size="small" onClick={() => openSheet({ kind: "watch" })} className="self-center">
+                Choose what Tally watches
+              </Button>
+            </>
+          )}
         </div>
       )}
     </div>

@@ -27,6 +27,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,webp,ico,woff2}"],
         // Inter only stands in for SF Pro off Apple devices: keep the subsets holding Latin text and the ₱ sign.
+        // The news is a request, not a page of the app.
+        navigateFallbackDenylist: [/^\/api\//],
         globIgnores: ["**/inter-{cyrillic,cyrillic-ext,greek,greek-ext,vietnamese}-*"],
       },
     }),

@@ -17,6 +17,7 @@
     "eval:bills": "node scripts/eval-bills.ts",
     "bench": "node scripts/bench-search.ts",
     "sizes": "node scripts/sizes.mjs",
+    "facts": "node scripts/facts.ts",
     "e2e": "node scripts/e2e.mjs",
     "check:vault": "node scripts/vault-rules.mjs",
     "icons": "node scripts/icons.mjs",
