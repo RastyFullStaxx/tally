@@ -61,7 +61,8 @@ function meaningOf(d: Draft, categories: Categories, savings: Pots): string | nu
   const pot = savings.goals.find((g) => g.goal.id === d.goal)
   if (pot && isSaving(d)) {
     const { name, amount } = pot.goal
-    return `${name} then has ${formatPeso(Math.max(0, pot.saved + (d.income ? -d.amount : d.amount)))}${!d.income && amount ? ` of ${formatPeso(amount)}` : ""}`
+    const then = pot.saved + (d.income ? -d.amount : d.amount)
+    return then < 0 && d.income ? `That's ${formatPeso(-then)} more than ${name} holds` : `${name} then has ${formatPeso(Math.max(0, then))}${!d.income && amount ? ` of ${formatPeso(amount)}` : ""}`
   }
   const from = fromSavings(d)
   if (from) return `${potOf(d, savings.goals.map((g) => g.goal))}${from < d.amount ? "" : ", not from your budget"}` // prettier-ignore

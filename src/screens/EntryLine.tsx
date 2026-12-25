@@ -22,6 +22,7 @@ import { openSheet, useUi } from "@/store/ui"
 /** What the line will become, said before it's saved. `cameIn` saves it as income, for a line whose words don't say which it was. */
 function Preview({ reading, date, today, savings, cameIn }: { reading: Exclude<Reading, { kind: "hint" }>; date: string; today: string; savings: Pots; cameIn: (() => void) | null }) {
   const categories = useCategories()
+  const { checks } = useNotebook().data
   if (reading.kind === "balance")
     return (
       <p className="truncate text-small text-muted">
@@ -32,7 +33,9 @@ function Preview({ reading, date, today, savings, cameIn }: { reading: Exclude<R
   const on = reading.date ?? date
   const amount = amountOf(draft)
   const chip = <CategoryChip category={isLoan(draft) ? "other" : keyOf(draft)} label={labelOf(draft, categories)} />
-  const more = previewOf(draft, today, categories, savings)
+  // A savings balance typed for a later day already has it in it, so then a goal's total doesn't move.
+  const counted = checks?.every((x) => x.of !== "savings" || x.date <= on) ?? true
+  const more = previewOf(draft, today, categories, counted || !isSaving(draft) ? savings : undefined)
   if (reading.kind === "later")
     return (
       <>

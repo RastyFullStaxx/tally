@@ -8,7 +8,7 @@ import { budgetPlan, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow } from "../src/lib/cash.ts"
 import { shiftDay, shiftMonth } from "../src/lib/dates.ts"
 import { detailOf, previewOf } from "../src/lib/describe.ts"
-import { goalNamed, goalNews, isUsed, paceOf, reachOf, replanned, savingsOf } from "../src/lib/goals.ts"
+import { goalNamed, goalNews, isUsed, paceOf, reachOf, refundOf, replanned, savingsOf } from "../src/lib/goals.ts"
 import { intoGoal, withGoal, withoutGoal } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import type { Data, Entry, SavingGoal } from "../src/lib/model.ts"
@@ -566,6 +566,15 @@ test("the button on every goal writes a line that comes back to it", () => {
   }
 })
 
+test("money back for something savings paid for is matched to it", () => {
+  const laptop: Entry = { id: "l", date: "2026-12-01", amount: 3900000, income: false, note: "asus laptop", category: "shopping", createdAt: 1, goal: "goal" }
+  const refund = (pesos: number, note: string): Entry => ({ id: "r", date: "2026-12-08", amount: pesos * 100, income: true, note, category: "shopping", createdAt: 9 })
+  const of = (r: Entry) => refundOf({ entries: [{ ...laptop, id: "older", date: "2026-11-01" }, laptop, r] }, r)?.id
+  assert.deepEqual([of(refund(39000, "refund laptop")), of(refund(500, "refund from asus"))], ["l", "l"])
+  assert.deepEqual([of(refund(40000, "refund laptop")), of(refund(500, "refund lazada")), of(refund(500, "refund"))], [undefined, undefined, undefined])
+  assert.equal(refundOf({ entries: [{ ...laptop, goal: undefined }] }, refund(500, "refund laptop")), undefined, "this month paid for that one")
+})
+
 test("a goal named like someone you know leaves their name to them", () => {
   const savings: Pots = { total: 100000, goals: [{ goal: { id: "a", name: "Ana", amount: 100000 }, saved: 100000 }] }
   const read = readLine("500 from ana", { today: TODAY, savings, people: [{ name: "Ana", balance: 50000 }] })
@@ -579,6 +588,7 @@ test("what a saving does is said before it's saved, and what paid stays with the
   }
   assert.equal(preview("save 500 laptop"), "Laptop then has ₱40,500 of ₱45,000")
   assert.equal(preview("withdraw 500 laptop"), "Laptop then has ₱39,500")
+  assert.equal(preview("withdraw 45000 laptop"), "That's ₱5,000 more than Laptop holds")
   assert.equal(preview("laptop 39000 from savings"), "Paid from Laptop, not from your budget")
   assert.equal(preview("laptop 45000 from savings"), "₱40,000 of it from Laptop")
   assert.equal(preview("medicine 700 from savings"), "Paid from savings, not from your budget")

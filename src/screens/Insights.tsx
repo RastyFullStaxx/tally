@@ -45,7 +45,7 @@ export function Insights({ data, today }: { data: Data; today: string }) {
       ) : (
         <div key={month} className={cx("flex flex-col gap-3 px-4", turn)}>
           {current ? <Now data={data} facts={facts} /> : <Then data={data} month={m} today={today} />}
-          {m.spends.length > 0 && (
+          {(m.spends.length > 0 || m.paid > 0) && (
             <>
               <Where month={m} facts={current ? facts : null} />
               <Days month={m} />
@@ -122,7 +122,7 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
 /** A finished month: how it ended. Advice is only for days still ahead. */
 function Then({ data, month, today }: { data: Data; month: MonthBook; today: string }) {
   const plan = budgetPlan(data, month.key, today)
-  if (!month.spends.length && !month.incomes.length)
+  if (!month.spends.length && !month.incomes.length && !month.saved && !month.paid)
     return (
       <Card className="flex items-center gap-3">
         <Cat pose="resting" size={96} className="-ml-2" />

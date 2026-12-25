@@ -4,7 +4,7 @@
 import { bookOf, type Money } from "./book.ts"
 import { savingsNow } from "./cash.ts"
 import { dayOf, daysBetween, monthOf, shiftDay, shiftMonth, toMonths } from "./dates.ts"
-import { fromSavings, isSaving, type Data, type Entry, type SavingGoal } from "./model.ts"
+import { fromSavings, isRefund, isSaving, type Data, type Entry, type SavingGoal } from "./model.ts"
 import { wordsOf } from "./words.ts"
 
 /** The first month it's likely to be there, and the last one when that isn't too far off to mean anything. */
@@ -224,6 +224,18 @@ export function goalNews(data: Data, entry: Entry, today: string): { goal: Savin
   if (isSaving(entry)) return !entry.income && left === 0 && saved + bought - entry.amount < goal.amount ? { goal, news: "full" } : null
   // Half of it or more: this was the thing itself.
   return fromSavings(entry) * 2 >= goal.amount ? { goal, news: "bought" } : null
+}
+
+const ABOUT_REFUND = /^(?:refund|refunded|cashback|money|back|from|for|my|the|ng|sa)$/
+/**
+ * What savings paid for that this money back is about: the last thing with the same words that cost at least as much. The
+ * money came out of savings, so that's where it goes back to.
+ */
+export function refundOf(data: Pick<Data, "entries">, entry: Entry): Entry | undefined {
+  const words = isRefund(entry) ? wordsOf(entry.note).filter((w) => !ABOUT_REFUND.test(w)) : []
+  if (!words.length) return
+  const paid = data.entries.filter((e) => fromSavings(e) > 0 && e.amount >= entry.amount && e.date <= entry.date)
+  return paid.filter((e) => ((said) => words.every((w) => said.includes(w)))(wordsOf(e.note))).sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1))[0]
 }
 
 /** The month a goal gets there at its pace, for suggesting another date. Null without a pace, or past five years. */

@@ -5,10 +5,11 @@ import { EntryRow } from "@/components/EntryRow"
 import { CloseIcon, SearchIcon } from "@/components/icons"
 import { HistoryIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
+import { bookOf } from "@/lib/book"
 import { dayLabel, monthName, monthOf } from "@/lib/dates"
 import { count, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import type { Categories } from "@/lib/categories"
-import { paidOfMine, type Data } from "@/lib/model"
+import { fromSavings, paidOfMine, type Data } from "@/lib/model"
 import { search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
 import { Frame } from "@/sheets/Frame"
 import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
@@ -57,7 +58,13 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
   }
 
   // Bought all the same, and not out of any month's budget.
-  const paid = useMemo(() => found?.hits.reduce((n, hit) => (hit.part ? n : n + paidOfMine(hit.entry)), 0) ?? 0, [found])
+  const paid = useMemo(() => {
+    const hits = found?.hits.filter((hit) => fromSavings(hit.entry)) ?? []
+    if (!hits.length) return 0
+    // Of one part of a receipt, it's what the Book left out of that category.
+    const spent = new Map(bookOf(data.entries).spends.map((s) => [`${s.id} ${s.category}`, s.amount]))
+    return hits.reduce((n, { entry, part, amount }) => n + (part ? amount - (spent.get(`${entry.id} ${part}`) ?? 0) : paidOfMine(entry)), 0)
+  }, [found, data.entries])
   const months = useMemo(() => {
     // The best matches come first, so the same month can turn up again further down: one heading holds them all.
     const groups = new Map<string, Hit[]>()

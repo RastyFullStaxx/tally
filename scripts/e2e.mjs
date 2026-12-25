@@ -689,6 +689,51 @@ await flow("a category of your own takes the past entries that name it, and Undo
   assert.equal(await filed(), 5)
 })
 
+const saving = {
+  budget: 2000000,
+  goals: [
+    { id: "goal", name: "First 100k", amount: 10000000, rest: true, at: 1 },
+    { id: "g2", name: "Laptop", amount: 4500000, at: 2 },
+  ],
+  entries: [entry("l", day(2), 500, "lunch"), entry("s", day(1), 40000, "laptop", { category: "savings", goal: "g2" })],
+}
+await flow("a goal's own buttons write lines that come back to it, whatever it's called", saving, async (page) => {
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: /First 100k/ }).click()
+  await sheet(page).getByRole("button", { name: "Put in" }).click()
+  await page.getByText(/First 100k then has/).waitFor()
+  await line(page).press("Enter")
+  const { entries } = await stored(page)
+  assert.equal(entries.length, 3)
+  assert.deepEqual([entries.at(-1).category, entries.at(-1).goal], ["savings", "goal"])
+})
+
+await flow("money back for something savings paid for can go back there", saving, async (page) => {
+  await type(page, "laptop 39000 from savings")
+  await page.getByRole("button", { name: "Yes" }).waitFor()
+  await type(page, "refund 39000 laptop")
+  await page.getByText("Laptop paid for that. Put it back there?").waitFor()
+  await page.getByRole("button", { name: "Put it back" }).click()
+  const back = (await stored(page)).entries.at(-1)
+  assert.deepEqual([back.category, back.income, back.goal, back.amount], ["savings", false, "g2", 3900000])
+  await page.getByText(/₱19,500 left in December/).waitFor()
+})
+
+await flow("changing what paid for something counts the same savings once", saving, async (page) => {
+  await type(page, "laptop 39000 from savings")
+  await page.getByRole("listitem").filter({ hasText: "Paid from Laptop" }).click()
+  const from = sheet(page).getByLabel("Paid from")
+  await from.selectOption({ label: "Savings" })
+  await sheet(page).getByRole("button", { name: "Save" }).click()
+  await page.getByText(/₱19,500 left in December/).waitFor()
+  await page.getByRole("listitem").filter({ hasText: "Paid from savings" }).click()
+  await from.selectOption({ label: "Laptop" })
+  await sheet(page).getByLabel("Amount in pesos").fill("45000")
+  await sheet(page).getByRole("button", { name: "Save" }).click()
+  const bought = (await stored(page)).entries.find((e) => e.category === "shopping")
+  assert.deepEqual([bought.goal, bought.amount, bought.covered], ["g2", 4500000, 4000000])
+})
+
 await flow("a goal takes the savings that name it, and pays for the thing itself", { budget: 2000000, entries: [entry("l", day(2), 500, "lunch")] }, async (page) => {
   await tab(page, "Budget")
   await page.getByRole("button", { name: "Set a goal" }).click()

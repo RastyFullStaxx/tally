@@ -5,7 +5,7 @@ import { bookOf } from "@/lib/book"
 import { savingsNow, unlogged } from "@/lib/cash"
 import { localDate, fullDate, longDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
-import { goalNews } from "@/lib/goals"
+import { goalNews, refundOf } from "@/lib/goals"
 import { addEntries, editEntry, intoGoal, logMissing, newEntry, removeEntries, restoreEntries, withCheck, withGoal, withoutCheck, withoutGoal, withoutPlanned, withPlanned } from "@/lib/ledger"
 import { FIRST_GOAL, fromSavings, isLoan, isSaving, othersShare, type Data, type Entry, type SavingGoal } from "@/lib/model"
 import { describeOdd, oddAmount } from "@/lib/odd"
@@ -38,6 +38,19 @@ function afterSaving(entry: Entry, shown: string) {
   if (((isSaving(entry) && entry.income) || fromSavings(entry)) && savingsNow(data, entry.date).amount < 0)
     return say("That's more than you've logged as saved.", { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
   if (goalMet(data, entry)) return
+  const bought = refundOf(data, entry)
+  if (bought) {
+    const goal = data.goals?.find((g) => g.id === bought.goal)
+    const { id, date, amount, note, createdAt } = entry
+    const back: Entry = { id, date, amount, note, createdAt, income: false, category: "savings", ...(goal ? { goal: goal.id } : {}) }
+    return say(`${goal?.name ?? "Savings"} paid for that. Put it back there?`, {
+      label: "Put it back",
+      run: () => {
+        change((d) => editEntry(d, back, Date.now()))
+        say(`${formatPeso(amount)} is back in ${goal?.name ?? "savings"}.`, { label: "Undo", run: () => (change((d) => editEntry(d, entry, Date.now())), hush()) })
+      },
+    })
+  }
   const paid = mayHavePaid(data, entry, localDate())
   if (paid)
     return say(`Was this ${capitalize(paid.plan.name)}?`, {
