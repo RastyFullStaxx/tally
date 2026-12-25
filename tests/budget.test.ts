@@ -7,6 +7,7 @@ import { bookOf, monthBook } from "../src/lib/book.ts"
 import { budgetFor, budgetPlan, carryInto, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow, unlogged } from "../src/lib/cash.ts"
 import { dayLine } from "../src/lib/day.ts"
+import { addEntries, editEntry } from "../src/lib/ledger.ts"
 import { peopleOf, payback } from "../src/lib/people.ts"
 import type { Data, Entry } from "../src/lib/model.ts"
 
@@ -170,4 +171,12 @@ test("the figure on Today always means what's left for today", () => {
   const past = spent(1450)
   assert.deepEqual([past.main, past.amount, past.tone], ["left for today", "₱0", "plain"])
   assert.equal(past.detail, "₱950 past it. ₱450 a day from tomorrow still works")
+})
+
+test("an entry typed after a balance comes off it, even if the clock was set back", () => {
+  const data = book([entry("2026-12-10", 500)], { checks: [{ id: "c", of: "cash", date: "2026-12-10", at: 10_000, amount: 100000 }] })
+  const typed = { ...entry("2026-12-10", 120), createdAt: 8_000 }
+  const after = addEntries(data, [typed])
+  assert.equal(cashNow(after, "2026-12-10").amount, 88000)
+  assert.equal(cashNow(editEntry(after, { ...typed, amount: 20000 }, 9_000), "2026-12-10").amount, 80000, "and after an edit")
 })

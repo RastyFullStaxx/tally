@@ -46,7 +46,7 @@ The round button beside the tabs. Words, amounts and dates together: `grab last 
 Two copies on the phone, and a daily snapshot for two weeks. If the first copy is lost, the second one takes over by itself. Neither survives a lost phone
 or a deleted icon, so **make a backup**: tap the cat, then Back up. Restoring adds what's missing and never removes anything.
 
-On an iPhone, use Tally from its Home Screen icon. A Safari tab keeps its own separate notebook, which Safari may clear.
+On an iPhone, use Tally from its Home Screen icon. A Safari tab keeps its own separate notebook, which Safari may clear. It needs iOS 16.4 or later.
 
 ## Developing
 

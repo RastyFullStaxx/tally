@@ -94,11 +94,12 @@ type Found = { amount: number; rest: string[]; plus: boolean }
 
 /**
  * The largest amount among the words, the words without it, and whether the line has a plus. A number that is a name
- * doesn't count next to a real price: the year in "planner 2027 350", the store in "711 85".
+ * doesn't count next to a real price: the year in "planner 2027 350", the store in "711 85", the distance in "fun run 5k 800".
  */
 function takeAmount(words: string[], today: string): Found | null {
   const year = Number(today.slice(0, 4))
-  const isName = (w: string, i: number) => (i === 0 && w === "711") || (/^20\d\d$/.test(w) && Math.abs(Number(w) - year) <= 1)
+  const race = words.some((w) => /^(run|runs|running|marathon|race|jog|walk)$/i.test(w))
+  const isName = (w: string, i: number) => (i === 0 && w === "711") || (race && /^\d{1,2}k$/i.test(w)) || (/^20\d\d$/.test(w) && Math.abs(Number(w) - year) <= 1)
   const amounts = words.map(parseAmount)
   const priced = amounts.some((n, i) => n !== null && n >= 2000 && !isName(words[i], i))
   let at = -1

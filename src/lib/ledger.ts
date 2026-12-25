@@ -9,14 +9,22 @@ export const changedAt = (e: Pick<Entry, "createdAt" | "updatedAt">) => e.update
 
 export const newEntry = (draft: Draft, date: string, id: string, now: number): Entry => ({ id, date, createdAt: now, ...draft })
 
-export const addEntries = (data: Data, entries: Entry[]): Data => (entries.length ? { ...data, entries: [...data.entries, ...entries] } : data)
+/**
+ * Adds entries just typed. On the day of a balance check the order of typing decides what the balance already includes, so
+ * they always come after it, even when the phone's clock was set back in between.
+ */
+export function addEntries(data: Data, entries: Entry[]): Data {
+  if (!entries.length) return data
+  const checked = (date: string) => (data.checks ?? []).reduce((at, c) => (c.date === date ? Math.max(at, c.at) : at), 0)
+  return { ...data, entries: [...data.entries, ...entries.map((e, i) => ({ ...e, createdAt: Math.max(e.createdAt, checked(e.date) + 1 + i) }))] }
+}
 
 /** Replaces the entry with the same id where it sits. Its category counts as fresh for the learner. */
 export function editEntry(data: Data, entry: Entry, now: number): Data {
   const at = data.entries.findIndex((e) => e.id === entry.id)
   // Deleted elsewhere while it was being edited: the edit is the later word, so it comes back.
   if (at < 0) return restoreEntries(data, [entry], now)
-  return { ...data, entries: data.entries.with(at, { ...entry, updatedAt: stamp(now, changedAt(data.entries[at])) }) }
+  return { ...data, entries: data.entries.with(at, { ...entry, createdAt: data.entries[at].createdAt, updatedAt: stamp(now, changedAt(data.entries[at])) }) }
 }
 
 /** Removes entries, keeping a note of when, and hands them back for Undo. */

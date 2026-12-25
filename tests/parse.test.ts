@@ -368,3 +368,12 @@ test("two prices on one line are two entries, and one thing with a number isn't"
     assert.equal(several(text), undefined, text)
   }
 })
+
+test("a distance isn't the price of a race", () => {
+  const read = (text: string) => [draft(text).note, draft(text).amount / 100]
+  assert.deepEqual(read("fun run 5k 800"), ["fun run 5k", 800])
+  assert.deepEqual(read("800 marathon 21k"), ["marathon 21k", 800])
+  assert.deepEqual(read("fun run 1k"), ["fun run", 1000], "with no other price it is the price")
+  assert.deepEqual(read("rent 5k"), ["rent", 5000])
+  assert.deepEqual(read("laptop 25k 500 shipping"), ["laptop 500 shipping", 25000])
+})
