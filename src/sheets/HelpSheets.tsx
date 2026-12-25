@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react"
 
 import { exportAll } from "@/app/actions"
 import { Cat } from "@/components/Cat"
-import { AddSquareIcon, ShareIcon } from "@/components/icons"
+import { AddSquareIcon, ShareIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { count } from "@/lib/format"
 import type { Data } from "@/lib/model"

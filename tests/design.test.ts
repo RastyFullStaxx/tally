@@ -69,7 +69,7 @@ test("both themes define the same tokens", () => assert.deepEqual(Object.keys(TH
 
 const sources = ["app", "components", "components/ui", "screens", "sheets"].flatMap((dir) =>
   readdirSync(new URL(`../src/${dir}/`, import.meta.url))
-    .filter((f) => f.endsWith(".tsx") && f !== "icons.tsx")
+    .filter((f) => f.endsWith(".tsx") && !f.startsWith("icons"))
     .map((f) => [`${dir}/${f}`, readFileSync(new URL(`../src/${dir}/${f}`, import.meta.url), "utf8")] as const)
 )
 

@@ -1,6 +1,6 @@
 import { useState } from "react"
 
-import { LinkIcon } from "@/components/icons"
+import { LinkIcon } from "@/components/icons-more"
 import { Switch } from "@/components/ui/Choice"
 import { TOPICS, type Topic } from "@/lib/advice/rules"
 import { fact, FACT_GROUPS } from "@/lib/advice/sources"

@@ -1,7 +1,8 @@
 import { useId, useMemo, useState, type FormEvent } from "react"
 
 import { CategoryArt } from "@/components/category"
-import { CloseIcon, PlusIcon } from "@/components/icons"
+import { CloseIcon } from "@/components/icons"
+import { PlusIcon } from "@/components/icons-more"
 import { Button, IconButton } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { BigPeso, PesoField } from "@/components/ui/Field"

@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type FormEvent } from "react"
 
 import { Art } from "@/components/category"
-import { PlusIcon } from "@/components/icons"
+import { PlusIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { Switch } from "@/components/ui/Choice"
 import { Field } from "@/components/ui/Field"

@@ -1,5 +1,6 @@
 import { CategoryArt } from "@/components/category"
-import { CheckIcon, RightIcon } from "@/components/icons"
+import { RightIcon } from "@/components/icons"
+import { CheckIcon } from "@/components/icons-more"
 import { Select } from "@/components/ui/Field"
 import type { Category } from "@/lib/categories"
 import { cx } from "@/lib/cx"

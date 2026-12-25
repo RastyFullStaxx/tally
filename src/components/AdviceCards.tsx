@@ -1,7 +1,8 @@
 import { useState } from "react"
 
 import { act } from "@/app/actions"
-import { AlertIcon, BulbIcon, CalendarIcon, CheckCircleIcon, DownIcon, LinkIcon, ThumbDownIcon, ThumbUpIcon } from "@/components/icons"
+import { AlertIcon, DownIcon } from "@/components/icons"
+import { BulbIcon, CalendarIcon, CheckCircleIcon, LinkIcon, ThumbDownIcon, ThumbUpIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
 import { isSafety, type Card as Advice } from "@/lib/advice/rules"

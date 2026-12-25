@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 
-import { LinkIcon } from "@/components/icons"
+import { LinkIcon } from "@/components/icons-more"
 import { Card, CardTitle } from "@/components/ui/Card"
 import { shortDate, localDate } from "@/lib/dates"
 import type { Data } from "@/lib/model"

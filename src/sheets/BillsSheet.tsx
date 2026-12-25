@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent } from "react"
 
 import { DateTile } from "@/components/DateTile"
-import { PlusIcon, RightIcon } from "@/components/icons"
+import { RightIcon } from "@/components/icons"
+import { PlusIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { Field, PesoField, Select } from "@/components/ui/Field"
 import { billsOf, type Bill } from "@/lib/bills"
