@@ -28,8 +28,8 @@ turning it on are the owner's call (see "Still to choose").
 3. **Save only over the version you read.** If another phone saved first, read again, merge and retry, three times at
    most. The database raises the version itself, so no build can forget to.
 4. **A copy that can't be read whole is left alone.** Not merged, not overwritten. That covers a wrong key, a damaged
-   copy, and a copy from a newer Tally with a field or category this build doesn't know. Phones update at different
-   times, and an old build would otherwise erase what the new one added.
+   copy, and a copy from a newer Tally with a kind of entry this build can't read, whose money would be missing from every
+   figure. A field this build doesn't know is kept and sent back as it came.
 5. **A random key and a recovery code.** The key seals the notebook. It's stored beside the copy, wrapped by a code of
    28 letters and digits (140 random bits). A code like that is stronger than a password people choose, and needs no slow
    hashing library. The phone keeps the key, so the code is only typed on a new phone.

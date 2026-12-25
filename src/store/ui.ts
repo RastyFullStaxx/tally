@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react"
 import type { BudgetRow, Entry } from "@/lib/model"
 import type { Draft } from "@/lib/parse"
 import type { Restore } from "@/lib/backup"
+import { halfTyped } from "@/store/device"
 
 export type Tab = "today" | "budget" | "insights"
 
@@ -36,9 +37,10 @@ type Ui = {
   ask: { id: string; key: number } | null // a question to open on Insights
 }
 
-let state: Ui = { tab: "today", day: null, sheet: null, open: false, notice: null, line: null, ask: null }
+let state: Ui = { tab: "today", day: halfTyped()?.day ?? null, sheet: null, open: false, notice: null, line: null, ask: null }
 const listeners = new Set<() => void>()
 let keys = 0
+let opener: Element | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
 
 function set(next: Partial<Ui>) {
@@ -60,10 +62,18 @@ export const goTo = (tab: Tab) => {
 }
 export const showDay = (day: string | null) => set({ day })
 /** Opens a sheet. A message about the screen before it goes away, so it can't cover the sheet. An Undo stays in reach. */
-export const openSheet = (sheet: Sheet) => set({ sheet: { ...sheet, key: ++keys }, open: true, notice: state.notice?.action?.label === "Undo" ? state.notice : null })
+export function openSheet(sheet: Sheet) {
+  if (!state.open) opener = document.activeElement
+  set({ sheet: { ...sheet, key: ++keys }, open: true, notice: state.notice?.action?.label === "Undo" ? state.notice : null })
+}
+/** What had the focus before the first sheet opened, to give it back after the last one. Null when it's gone. */
+export const sheetOpener = () => (opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : null)
 export const closeSheet = () => set({ open: false })
 /** Once it has slid away, what was in it can go. */
 export const forgetSheet = () => !state.open && set({ sheet: null })
+
+/** Empties the entry field and leaves the page where it is. */
+export const clearLine = () => set({ line: { text: "", key: ++keys } })
 
 /** Puts a line in the entry field on Today, ready to check and save. */
 export function writeLine(text: string) {

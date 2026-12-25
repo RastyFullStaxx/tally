@@ -1,5 +1,6 @@
 // Small choices that belong to this phone and stay out of backups: theme, whether the cat moves, recent searches, when
 // the last backup was made. Blocked storage means the choice lasts until the app closes, which is harmless.
+import { readEntry, type Entry } from "@/lib/model"
 import type { Theme } from "@/lib/theme"
 
 function read(key: string): string | null {
@@ -49,10 +50,43 @@ export type LastBackup = { at: number; entries: number }
 export const lastBackup = () => readJson<LastBackup | null>("tally:last-backup", null)
 export const saveLastBackup = (b: LastBackup) => write("tally:last-backup", JSON.stringify(b))
 
+/**
+ * The last entries deleted on this phone, whole and newest first. The daily versions don't have one that was typed and
+ * deleted on the same day. They stay out of the notebook and its backups: what you deleted shouldn't travel with it.
+ */
+export type Deleted = { at: number; entry: Entry }
+const BIN = 30
+const BIN_DAYS = 14
+export const recentlyDeleted = (now = Date.now()) =>
+  readJson<Deleted[]>("tally:deleted", []).flatMap(({ at, entry }) => {
+    const known = readEntry(entry)
+    return known && at > now - BIN_DAYS * 86_400_000 ? [{ at, entry: known }] : []
+  })
+export const rememberDeleted = (entry: Entry, now = Date.now()) =>
+  write("tally:deleted", JSON.stringify([{ at: now, entry }, ...recentlyDeleted(now).filter((d) => d.entry.id !== entry.id)].slice(0, BIN)))
+
 /** Reminders put off, by name, until a time. */
 export const snoozed = (name: string, now = Date.now()) => (readJson<Record<string, number>>("tally:snoozed", {})[name] ?? 0) > now
 export const snooze = (name: string, days: number, now = Date.now()) =>
   write("tally:snoozed", JSON.stringify({ ...readJson<Record<string, number>>("tally:snoozed", {}), [name]: now + days * 86_400_000 }))
+
+/** The line being typed and the past day it's for, so a reload doesn't lose it: taking an update reloads every window. */
+type HalfTyped = { text: string; day: string | null }
+export function halfTyped(): HalfTyped | null {
+  try {
+    return JSON.parse(sessionStorage.getItem("tally:line") ?? "null") as HalfTyped | null
+  } catch {
+    return null
+  }
+}
+export function keepHalfTyped(line: HalfTyped) {
+  try {
+    if (line.text) sessionStorage.setItem("tally:line", JSON.stringify(line))
+    else sessionStorage.removeItem("tally:line")
+  } catch {
+    // Then it's lost, as any page's fields are.
+  }
+}
 
 /** Whether this is the Home Screen app. A browser tab on an iPhone keeps a separate notebook that Safari may clear. */
 export const isInstalled = () => matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true

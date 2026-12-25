@@ -1,6 +1,7 @@
 // Tally's data model: what an entry is, the categories, and what's stored in `tally:v1`.
 // Money is integer centavos everywhere. Dates are the phone's local day as YYYY-MM-DD.
-// The stored shape only ever grows by optional fields, so an older build still opens a newer notebook.
+// The stored shape only ever grows by optional fields, so an older build still opens a newer notebook. What an older build
+// doesn't know in it, it keeps as it came: see `unknownIn` below and `readData` in merge.ts.
 import { isRealDay } from "./dates.ts"
 
 export const CATEGORIES = {
@@ -137,12 +138,13 @@ export type Data = {
   quiet?: string[] // days marked "nothing spent": a zero, not a gap
   deleted?: Record<string, number> // ids removed and when, so a merge doesn't bring them back
   stamps?: Record<string, number> // when each setting last changed ("goal", "carry", "bill:meralco"), for merging
+  unread?: unknown[] // what this version can't read, damaged or from a newer one: kept as it came, never counted as money
 }
 
 export const EMPTY: Data = { entries: [], budget: 0 }
 
 /** Whether the notebook holds anything worth keeping. */
-export const isEmpty = (d: Data) => !d.entries.length && !d.budget && !d.goal && !d.goals?.length && !d.planned?.length && !d.checks?.length
+export const isEmpty = (d: Data) => !d.entries.length && !d.budget && !d.goal && !d.goals?.length && !d.planned?.length && !d.checks?.length && !d.unread?.length
 
 /** The items you said aren't bills: insights stop treating them as bills. */
 export const notBills = (data: Pick<Data, "bills">) => Object.keys(data.bills ?? {}).filter((item) => data.bills![item] === "not")
@@ -183,16 +185,32 @@ export const isOwnId = (x: unknown): x is string => typeof x === "string" && /^o
 const isTime = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x)
 export const isMonth = (x: unknown): x is string => typeof x === "string" && isDay(`${x}-01`)
 
+/** Every field a thing can have, so leaving one out here doesn't compile. */
+export const fields = <T>(all: Record<keyof T, 1>): ReadonlySet<string> => new Set(Object.keys(all))
+const ENTRY = fields<Entry>({ id: 1, date: 1, amount: 1, income: 1, note: 1, category: 1, own: 1, createdAt: 1, updatedAt: 1, parts: 1, people: 1, goal: 1, covered: 1 })
+
 /**
- * An entry from outside (a backup, another tab, a synced copy), rebuilt from the fields Tally knows, or null when it
- * can't be one. Shares or parts that don't add up are dropped and the entry is kept: the money that moved is certain.
+ * What's in `x` under names this version doesn't know. A newer version put it there, so it's carried along untouched: this
+ * one can be open in another tab, or be what a rollback goes back to, and must not erase what the other added.
+ */
+export function unknownIn(x: object, known: ReadonlySet<string>): Record<string, unknown> {
+  const names = Object.keys(x).filter((name) => !known.has(name))
+  // Built from pairs, never by assigning: a field called "__proto__" is then a field like any other.
+  return Object.fromEntries(names.map((name) => [name, (x as Record<string, unknown>)[name]]))
+}
+export const unknownInEntry = (e: Entry) => unknownIn(e, ENTRY)
+
+/**
+ * An entry from outside (a backup, another tab, a synced copy), rebuilt from the fields Tally knows with the others beside
+ * them, or null when it can't be one. Shares or parts that don't add up are dropped and the entry is kept: the money that
+ * moved is certain.
  */
 export function readEntry(x: unknown): Entry | null {
   if (!x || typeof x !== "object") return null
   const e = x as Record<string, unknown>
   if (typeof e.id !== "string" || !e.id || !isDay(e.date) || !isAmountLike(e.amount) || typeof e.income !== "boolean" || typeof e.note !== "string") return null
   if (typeof e.category !== "string" || !Object.hasOwn(CATEGORIES, e.category) || !isTime(e.createdAt)) return null
-  const entry: Entry = { id: e.id, date: e.date, amount: e.amount, income: e.income, note: e.note, category: e.category as CategoryId, createdAt: e.createdAt }
+  const entry: Entry = { ...unknownIn(e, ENTRY), id: e.id, date: e.date, amount: e.amount, income: e.income, note: e.note, category: e.category as CategoryId, createdAt: e.createdAt }
   if (isTime(e.updatedAt)) entry.updatedAt = e.updatedAt
   if (typeof e.goal === "string" && (isSaving(entry) || isExpense(entry))) {
     entry.goal = e.goal
@@ -201,13 +219,13 @@ export function readEntry(x: unknown): Entry | null {
   if (isSaving(entry)) return entry
   if (isOwnId(e.own) && isExpenseId(entry.category)) entry.own = e.own
   if (Array.isArray(e.people)) {
-    const people = e.people.filter((p): p is Share => !!p && typeof p.name === "string" && isAmountLike(p.amount)).map(({ name, amount }) => ({ name, amount }))
+    const people = e.people.filter((p): p is Share => !!p && typeof p.name === "string" && isAmountLike(p.amount)).map((p) => ({ ...p }))
     if (people.length && people.length === e.people.length && othersShare({ people }) <= entry.amount) entry.people = people
   }
   if (Array.isArray(e.parts) && isExpense(entry)) {
     const parts = e.parts
       .filter((p): p is Part => !!p && isExpenseId(p.category) && isAmountLike(p.amount))
-      .map(({ category, own, amount, note }) => ({ category, ...(isOwnId(own) ? { own } : {}), amount, ...(typeof note === "string" && note ? { note } : {}) }))
+      .map(({ category, own, amount, note, ...unknown }) => ({ ...unknown, category, ...(isOwnId(own) ? { own } : {}), amount, ...(typeof note === "string" && note ? { note } : {}) }))
     if (parts.length && parts.length === e.parts.length && parts.reduce((n, p) => n + p.amount, 0) < mine(entry)) entry.parts = parts
   }
   return entry

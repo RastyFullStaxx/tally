@@ -13,11 +13,12 @@ import type { Draft } from "@/lib/parse"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { useCategories } from "@/store/notebook"
-import { closeSheet, showDay, useUi, writeLine } from "@/store/ui"
+import { clearLine, closeSheet, showDay, useUi } from "@/store/ui"
 
 /** Opened from the guess on the entry line: tapping a category saves the line with it, and Tally learns it. */
-export function CategorySheet({ draft, date }: { draft: Draft; date: string }) {
+export function CategorySheet({ draft, date, today }: { draft: Draft; date: string; today: string }) {
   const categories = useCategories()
+  const page = useUi((ui) => ui.day) ?? today
   return (
     <Frame title={draft.note ? `What is “${draft.note}”?` : "Which category?"}>
       <p className="mb-2 text-center text-small text-muted">
@@ -27,9 +28,9 @@ export function CategorySheet({ draft, date }: { draft: Draft; date: string }) {
         value={isExpenseId(draft.category) ? keyOf(draft) : undefined}
         onPick={(key) => {
           const { own: _, ...rest } = draft
-          writeLine("")
+          clearLine()
           closeSheet()
-          saveReading({ kind: "entry", date, draft: { ...rest, ...filedUnder(key, categories), parts: undefined } }, date)
+          saveReading({ kind: "entry", date, draft: { ...rest, ...filedUnder(key, categories), parts: undefined } }, page)
         }}
       />
     </Frame>

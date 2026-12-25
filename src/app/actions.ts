@@ -6,12 +6,13 @@ import { bookOf } from "@/lib/book"
 import { savingsNow, unlogged } from "@/lib/cash"
 import { localDate, fullDate, longDate, monthOf } from "@/lib/dates"
 import { capitalize, formatPeso } from "@/lib/format"
-import { addEntries, editEntry, newEntry, removeEntries, restoreEntries, withBill, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
+import { addEntries, editEntry, logMissing, newEntry, removeEntries, restoreEntries, withBill, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
 import { FIRST_GOAL, isLoan, isSaving, othersShare, type Entry, type SavingGoal } from "@/lib/model"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { markLoans, oldLoans } from "@/lib/tidy"
+import { rememberDeleted } from "@/store/device"
 import { change, currentData } from "@/store/notebook"
 import { askTally, hush, openSheet, say, showDay, writeLine } from "@/store/ui"
 
@@ -64,20 +65,21 @@ function keep({ draft, date }: Extract<Reading, { kind: "later" }>) {
 
 /** Saves a line read on Today. `day` is the page it was typed on; the line itself may name another. */
 export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: string) {
+  // A message about the line before would read as one about this line.
+  hush()
   if (reading.kind === "later") return keep(reading)
   if (reading.kind === "balance") {
-    const at = Date.now()
-    const check = { id: crypto.randomUUID(), of: reading.of, date: localDate(), at, amount: reading.amount }
+    const check = { id: crypto.randomUUID(), of: reading.of, date: localDate(), at: Date.now(), amount: reading.amount }
     const missing = unlogged(currentData(), check, check.date)
     change((d) => withCheck(d, check))
     const what = reading.of === "cash" ? "In hand" : "In savings"
     if (reading.of === "cash" && missing && missing >= 100)
       say(`${formatPeso(missing)} went out without being logged.`, {
         label: "Log it",
-        // Before the balance, so the balance you typed still holds.
         run: () => {
-          change((d) => addEntries(d, [{ ...make({ amount: missing, income: false, note: "not logged", category: "other" }, check.date), createdAt: at - 1 }]))
-          hush()
+          const entry = make({ amount: missing, income: false, note: "not logged", category: "other" }, check.date)
+          change((d) => logMissing(d, entry, check.id))
+          say(`Logged ${formatPeso(missing)} in Other.`, { label: "Undo", run: () => removeMany([entry]) })
         },
       })
     else say(`${what}: ${formatPeso(reading.amount)}. Tally counts from here.`, { label: "Undo", run: () => (change((d) => withoutCheck(d, check.id, Date.now())), hush()) })
@@ -100,6 +102,7 @@ export function saveEdit(entry: Entry) {
 }
 
 export function removeEntry(entry: Entry) {
+  rememberDeleted(entry)
   change((d) => removeEntries(d, [entry.id], Date.now()).data)
   say(`Deleted ${entry.note || "entry"}, ${formatPeso(entry.amount)}.`, { label: "Undo", run: () => (change((d) => restoreEntries(d, [entry], Date.now())), hush()) })
 }
@@ -153,10 +156,12 @@ export function act(action: Action) {
     case "person":
       return openSheet({ kind: "person", who: action.key })
     case "loans": {
-      const before = currentData()
-      const n = oldLoans(before.entries).length
+      const { entries } = currentData()
+      const marked = new Set(oldLoans(entries).map((e) => e.id))
+      const before = entries.filter((e) => marked.has(e.id))
       change((d) => markLoans(d, Date.now()))
-      return say(`${n} marked as lent. See who owes you in Budget.`)
+      const undo = () => (change((d) => before.reduce((next, e) => editEntry(next, e, Date.now()), d)), hush())
+      return say(`${before.length} marked as lent. See who owes you in Budget.`, { label: "Undo", run: undo })
     }
     case "ask":
       return askTally(action.id)
