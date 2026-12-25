@@ -1,13 +1,13 @@
 // What can hurt before the next payday: money running out, bills, the budget and its limits.
 import { spentOn, total } from "../book.ts"
 import { fromTomorrow } from "../budget.ts"
-import { dayOf, daysBetween, longDate, monthName, monthOf, shiftDay, shortDate } from "../dates.ts"
-import { billWord, dueBetween, type Due } from "../bills.ts"
+import { dayOf, daysBetween, longDate, monthName, monthOf, shiftDay, shiftMonth, shortDate } from "../dates.ts"
+import { billWord, dueBetween, installmentPaid, type Due } from "../bills.ts"
 import { capitalize, formatPesoWhole as pesos, roundDown } from "../format.ts"
 import { MOST_DAYS } from "../forecast.ts"
 import type { Card, Line, Rule } from "./card.ts"
 import { billRows, CREDIT_CARD, days, down, isChoice, label, LENDING_APP, list, nameOf, payLine, row, seeDue, short, stop, up } from "./card.ts"
-import { againstUsual, fullMonths, isInstallment, topItems, type Facts } from "./facts.ts"
+import { againstUsual, fullMonths, risen, type Facts } from "./facts.ts"
 
 /** The first day the cash doesn't cover, at `each` a day and the bills, until pay comes. Null when it lasts. */
 export function runsOut(f: Facts, each = f.basics): string | null {
@@ -32,7 +32,8 @@ export const cashShort: Rule = (f) => {
   const gap = ahead.need - cash.amount
   if (gap < 5000) return null
   const have = Math.max(0, cash.amount)
-  const until = ahead.payday ? shortDate(ahead.payday) : shortDate(shiftDay(ahead.end, 1))
+  // Without a payday the days looked at end somewhere, and that's no date to live towards: then it's said how far it goes.
+  const until = shortDate(ahead.payday ?? shiftDay(ahead.end, 1))
   // The first bills it can't pay: one that's bigger than what's in hand, or the ones that are together.
   let owed = 0
   const beyond = ahead.due.findIndex((d) => (owed += d.amount) > have)
@@ -47,8 +48,12 @@ export const cashShort: Rule = (f) => {
       ? `${pesos(have)} won't cover ${short(bill.bill.name, 14)}, ${bill.bill.sure ? "" : "likely "}${pesos(bill.amount)}`
       : beyond >= 0
         ? `${pesos(have)} won't cover ${beyond + 1} bills, ${pesos(owed)}`
-        : `${pesos(have)} has to last until ${until}`,
-    reason: `${ahead.due.length ? "Bills and needs" : "Needs"} come to about ${pesos(ahead.need)} until ${ahead.payday ? `pay on ${until}` : until}. Hold everything else.`,
+        : ahead.payday
+          ? `${pesos(have)} has to last until ${until}`
+          : have < f.basics
+            ? `${pesos(have)} won't cover a day of needs`
+            : `${pesos(have)} lasts until about ${shortDate(day)}`,
+    reason: `${ahead.due.length ? "Bills and needs" : "Needs"} come to about ${pesos(ahead.need)} ${ahead.payday ? `until pay on ${until}` : `over the next ${days(ahead.days)}`}. Hold everything else.`,
     action: helps ? { label: `Ask ${short(helps.name, 12)}`, do: { type: "person", key: helps.key } } : seeDue(f),
     why: [
       ["In hand", pesos(cash.amount)],
@@ -61,20 +66,29 @@ export const cashShort: Rule = (f) => {
   }
 }
 
+/**
+ * What `money` comes to a day until pay does. Today counts as one of the days, unless what's left then is less than needs take:
+ * it lasts with today's spending done, so then it's from tomorrow.
+ */
+export function perDay({ ahead, basics }: Facts, money: number): { each: number; when: string } {
+  const each = roundDown(money / (ahead.days + 1))
+  return each < (basics ?? 0) && ahead.days ? { each: roundDown(money / ahead.days), when: "a day from tomorrow" } : { each, when: "a day" }
+}
+
 /** Needs are covered until pay comes, but not at the pace of your usual days: the one time a figure a day really helps. */
 export const cashPace: Rule = (f) => {
   const { ahead, cash } = f
   const rate = f.forecast.rate
   if (!cash.known || !ahead.payday || runsOut(f) || rate <= (f.basics ?? 0)) return null
   const day = runsOut(f, rate)
-  const each = roundDown((cash.amount - ahead.dueTotal) / (ahead.days + 1))
+  const { each, when } = perDay(f, cash.amount - ahead.dueTotal)
   if (!day || each <= 0) return null
   const until = shortDate(ahead.payday)
   return {
     id: `cash-pace:${ahead.payday}`,
     group: "look",
     figure: each,
-    headline: `${pesos(each)} a day gets you to ${until}`,
+    headline: `${pesos(each)} ${when} gets you to ${until}`,
     reason: `That's when pay usually comes. At your usual ${pesos(rate)} a day, what's in hand lasts until about ${shortDate(day)}.`,
     action: seeDue(f),
     why: [["In hand", pesos(cash.amount)], ...billRows(f, until), ["Days, today included", String(ahead.days + 1)]],
@@ -115,7 +129,7 @@ export const billsDue: Rule = (f) => {
       id: `bill-asked:${bill.key}:${bill.due}`,
       group: "look",
       headline: `Was ${short(bill.name)} paid?`,
-      reason: `It's usually paid around ${shortDate(bill.due)}, and it isn't logged yet.`,
+      reason: `${bill.last ? "It's usually paid around" : "It was due on"} ${shortDate(bill.due)}, and it isn't logged yet.`,
       action: { label: "Yes, log it", do: { type: "write", text: payLine(bill, shortDate(bill.due).toLowerCase()) } },
       why: [["Last logged", bill.last ? longDate(bill.last) : "Never"], ["About", pesos(amount)]], // prettier-ignore
     }
@@ -135,8 +149,8 @@ export const billsDue: Rule = (f) => {
     bill: bill.key,
     group: urgent ? "now" : "soon",
     figure: amount,
-    headline: `${short(bill.name)} ${bill.late ? "is usually paid by now" : `is due ${when(first)}`}`,
-    reason: `About ${pesos(amount)}, going by ${bill.source === "planned" ? "what you set" : "past payments"}. It isn't logged yet.`,
+    headline: `${short(bill.name)} ${!bill.late ? `is due ${when(first)}` : bill.last ? "is usually paid by now" : `was due on ${shortDate(bill.due)}`}`,
+    reason: `About ${pesos(amount)}${bill.whole ? ` of ${pesos(bill.whole)} is yours` : ""}, going by ${bill.source === "planned" ? "what you set" : "past payments"}. It isn't logged yet.`,
     action: { label: "Log it", do: { type: "write", text: payLine(bill) } },
     why: [["Due", longDate(bill.due)], ...(bill.last ? [["Last paid", longDate(bill.last)] as Line] : []), ...setAside(f, soon)],
     ...(LENDING_APP.test(bill.name) && bill.late ? { fact: "collectors" as const } : CREDIT_CARD.test(bill.name) ? { fact: "cardCap" as const } : {}),
@@ -179,9 +193,10 @@ type Cause = { category: string | null; headline: string; reason: string; item?:
 
 /**
  * What took the month where it is, truthfully: one big thing first, then the category furthest above its usual. A category
- * that's below its usual is never named, and what's a need is only described, not questioned.
+ * that's below its usual is never named, and what's a need is only described, not questioned. `bare`: needs alone don't fit, so
+ * there's nothing to start with.
  */
-function cause(f: Facts, gap: number): Cause | null {
+function cause(f: Facts, gap: number, bare = false): Cause | null {
   const { plan } = f
   const big = f.odd.filter((s) => s.date.startsWith(f.month)).sort((a, b) => b.amount - a.amount)[0]
   if (big && plan && big.amount >= gap && big.amount >= plan.available * 0.1)
@@ -191,9 +206,6 @@ function cause(f: Facts, gap: number): Cause | null {
       headline: `${short(big.item, 20)} made this month different`,
       reason: `Without it you'd be at ${pesos(plan.spent - big.amount)} of ${pesos(plan.available)}. It's counted once.`,
     }
-  // An installment is owed until it ends, so it's never what a month comes down to.
-  const owed = isInstallment(f)
-  const spends = f.now.spends.filter((s) => !owed(s))
   const compared = againstUsual(f).sort((a, b) => b.spent - b.usual - (a.spent - a.usual))
   const above = compared.find((c) => c.category !== "other" && c.spent - c.usual >= 50000)
   if (above) {
@@ -201,19 +213,18 @@ function cause(f: Facts, gap: number): Cause | null {
     // A need only gets named when it explains most of it. Then a choice that's up is the more useful thing to say.
     const other = choice ? null : compared.find((c) => isChoice(f, c.category) && c.spent - c.usual >= 50000)
     const said = !choice && above.spent - above.usual < gap / 2 && other ? other : above
-    const [mostly] = topItems(
-      spends.filter((s) => s.category === said.category),
-      1
-    )
+    const [mostly] = risen(f, said.category)
     return {
       category: said.category,
       headline: `It comes down to ${label(f, said.category)}`,
       reason: stop(`That's ${pesos(said.spent - said.usual)} above your usual by this day of the month${mostly ? `, mostly ${short(mostly.item)}` : ""}`),
     }
   }
-  if (compared.length) return null
+  if (compared.length || !f.daysAfter || bare) return null
+  // An installment is owed until it ends, so it's never what a month comes down to.
+  const owed = installmentPaid(f.data, f.today)
   const by = new Map<string, number>()
-  for (const s of spends) if (isChoice(f, s.category)) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
+  for (const s of f.now.spends) if (isChoice(f, s.category) && !owed(s)) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
   const [biggest, spent] = [...by].reduce((a, b) => (b[1] > a[1] ? b : a), ["", 0])
   return spent >= 100000 && dayOf(f.today) >= 7
     ? { category: biggest, headline: `Start with ${label(f, biggest)}`, reason: `At ${pesos(spent)}, it's the biggest part of this month you can still change.` }
@@ -254,9 +265,11 @@ export const budgetHeading: Rule = (f) => {
   if (over <= f.plan.available * 0.03 || over < 20000) return null
   const fits = betterBudget(f)
   if (fits) return doesntFit(f, fits, "now")
-  const why = cause(f, over)
   const next = fromTomorrow(f.plan)
   const each = roundDown(next ?? Math.max(0, left - due))
+  // Less than needs take isn't an amount to hold to: it would say to skip meals. Before those are known, none is given.
+  const bare = each > 0 && next !== null && f.basics !== null && next < f.basics
+  const why = cause(f, over, bare)
   // The month's cost of that category if it takes the whole cut. A cut past half isn't a plan.
   const category = why?.category && !why.item && isChoice(f, why.category) ? why.category : null
   const spent = category ? spentOn(f.now, category) : 0
@@ -267,19 +280,22 @@ export const budgetHeading: Rule = (f) => {
     id: `budget-heading:${f.month}`,
     group: "now",
     figure: over,
-    headline:
-      each > 0
-        ? `${pesos(each)} ${next === null ? "today" : "a day from tomorrow"} keeps you inside`
+    headline: bare
+      ? "Needs alone take more than what's left"
+      : each > 0 && (next === null || f.basics !== null)
+        ? `${pesos(each)} ${next === null ? "today" : "a day from tomorrow"} keeps you in budget`
         : due > left
           ? `${capitalize(billWord(due, likely))} will use up what's left`
-          : `${pesos(left - due)} left for ${days(Math.max(1, f.daysAfter))}${due ? " after bills" : ""}`,
+          : `${pesos(left - due)} left for ${days(f.plan.daysLeft)}${due ? " after bills" : ""}`,
     reason: why
       ? `${why.headline}. ${why.reason}`
-      : due > left
-        ? `${pesos(due)} of ${billWord(due, likely)} are still to come, and ${pesos(left)} is left.`
-        : due
-          ? "That's for everything but the bills, which are already set aside."
-          : "That's for everything until the month ends.",
+      : bare
+        ? `They come to about ${pesos(f.basics!)} a day, and ${pesos(each)} is left for each. Leaving the rest for ${monthName(shiftMonth(f.month, 1))} keeps the gap small.`
+        : due > left
+          ? `${pesos(due)} of ${billWord(due, likely)} are still to come, and ${pesos(left)} is left.`
+          : due
+            ? "That's for everything but the bills, which are already set aside."
+            : "That's for everything until the month ends.",
     action: doable ? { label: `Limit ${label(f, category)}`, do: { type: "budget", limits: { [category]: limit } } } : see(f, why),
     why: [
       ["Spent so far", pesos(f.forecast.spent)],
@@ -290,6 +306,7 @@ export const budgetHeading: Rule = (f) => {
       ["Likely total", `about ${pesos(f.forecast.total)}`],
       ...(trust === "range" ? [["Anywhere from", `${pesos(up(low, 500))} to ${pesos(up(high, 500))}`] as Line] : []),
       ["Budget", pesos(f.plan.available)],
+      ...(bare ? [["Left for each day after today", pesos(each)] as Line, ["A day of needs costs you", `about ${pesos(f.basics!)}`] as Line] : []),
     ],
     ...(warm ? { fact: "december" as const } : {}),
   }

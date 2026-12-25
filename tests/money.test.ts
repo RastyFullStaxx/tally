@@ -11,11 +11,12 @@ import { bookOf, monthBook, total } from "../src/lib/book.ts"
 import { comingBills, dueBetween, likelyBills } from "../src/lib/bills.ts"
 import { budgetPlan, carryInto, MOST_BACK } from "../src/lib/budget.ts"
 import { cashNow } from "../src/lib/cash.ts"
-import { dayInMonth, daysIn, fromDayNumber, dayNumber, monthOf, shiftDay, shiftMonth } from "../src/lib/dates.ts"
+import { dayInMonth, daysBetween, daysIn, fromDayNumber, dayNumber, monthOf, shiftDay, shiftMonth, weekday } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
 import { ENOUGH_DAYS } from "../src/lib/forecast.ts"
-import { capitalize } from "../src/lib/format.ts"
-import { addEntries, newEntry } from "../src/lib/ledger.ts"
+import { capitalize, roundDown } from "../src/lib/format.ts"
+import { savingsOf } from "../src/lib/goals.ts"
+import { addEntries, newEntry, outOfGoal } from "../src/lib/ledger.ts"
 import { canAfford } from "../src/lib/advice/afford.ts"
 import { questions } from "../src/lib/advice/ask.ts"
 import type { Line } from "../src/lib/advice/card.ts"
@@ -156,6 +157,7 @@ const lives = fc
     past: fc.oneof(fc.integer({ min: 0, max: 40 }), fc.integer({ min: 41, max: 170 })),
     food: fc.integer({ min: 40, max: 600 }),
     fun: fc.integer({ min: 0, max: 900 }),
+    market: fc.constantFrom(0, 0, 300, 900, 2500), // a grocery run every week
     logged: fc.constantFrom(1, 1, 1, 0.9, 0.7, 0.45, 0.3),
     noise: fc.integer({ min: 1, max: 2 ** 30 }),
     pay: fc.record({ days: fc.constantFrom([], [30], [31], [5], [15, 30], [10, 25], [7, 14, 21, 28]), amount: fc.integer({ min: 1000, max: 40_000 }) }),
@@ -187,8 +189,10 @@ const lives = fc
     limit: fc.constantFrom(0, 0, 0.1, 0.3),
     hand: fc.oneof(fc.constant(null), fc.integer({ min: 0, max: 40_000 }), fc.integer({ min: 0, max: 4000 })),
     goals: fc.constantFrom("none", "none", "rest", "first", "two"),
+    taken: fc.constantFrom(0, 0, 0.4, 3), // taken out of savings without saying from which goal, or a balance that much lower
+    counted: fc.boolean(),
   })
-  .map(({ today, past, food, fun, logged, noise, pay, extra, bills, budget, limit, hand, goals }) => {
+  .map(({ today, past, food, fun, market, logged, noise, pay, extra, bills, budget, limit, hand, goals, taken, counted }) => {
     let seed = noise
     const chance = () => (seed = (seed * 48271) % 2147483647) / 2147483647
     const list: Entry[] = []
@@ -210,6 +214,7 @@ const lives = fc
       if (chance() > logged) continue
       add(d, food * (0.5 + chance()), "lunch", { category: "food" })
       if (chance() < 0.3 && fun) add(d, fun, "shopee", { category: "shopping" })
+      if (market && weekday(d) === 6) add(d, market, "palengke", { category: "groceries" })
     }
     for (const { ago, amount, kind } of extra) {
       const income = { income: true, category: "income" as const }
@@ -232,6 +237,8 @@ const lives = fc
       goal(b.name, b.name, { amount: b.amount * 100, by: shiftDay(today, 10 + i * 30), from: first, ...(b.first ? { first: true } : {}), ...(b.plan === "year" ? { again: "year" } : {}) })
     )
     if (goals !== "none") add(first, food * 5, "", { category: "savings", goal: "lap" })
+    const inGoals = sum(list.filter(isSaving).map((e) => e.amount))
+    if (taken && !counted) add(today, food * taken, "", { category: "savings", income: true })
     const row = { amount: budget * 100, at: 1, ...(limit ? { limits: { food: Math.round(budget * limit) * 100 } } : {}) }
     const data: Data = {
       entries: list,
@@ -253,7 +260,10 @@ const lives = fc
             ]
           : []
       ),
-      ...(hand === null ? {} : { checks: [{ id: "c", of: "cash" as const, date: today, at: 1e6, amount: hand * 100 }] }),
+      checks: [
+        ...(hand === null ? [] : [{ id: "c", of: "cash" as const, date: today, at: 1e6, amount: hand * 100 }]),
+        ...(taken && counted ? [{ id: "s", of: "savings" as const, date: today, at: 1e6, amount: Math.max(0, inGoals - food * taken * 100) }] : []),
+      ],
       goals: [...(goals === "none" ? [] : [laptop]), ...(goals === "two" ? [goal("trip", "Trip", { by: shiftDay(today, 40), from: first })] : []), ...own],
     }
     return { data, today }
@@ -289,10 +299,21 @@ test("whatever the notebook, what's said about money lasting adds up and never c
       if (each[0] && each[1]) assert.equal(each[0], each[1])
       if (plan.left >= 0) assert.ok(figure(day.amount!) * plan.daysLeft + (figure(day.amount!) ? plan.due : 0) <= plan.left, "today")
     }
+    // No amount to hold to is less than needs take, on Today or in Insights, and nobody is told to start with a category then.
+    const holds = [day.detail, heading?.headline ?? ""].filter((text) => /still works|a day from tomorrow keeps you/.test(text))
+    for (const text of holds) assert.ok(f.basics !== null && figure(text.split("past it. ").at(-1)) + 5000 >= f.basics, text)
+    if (/^Needs alone/.test(heading?.headline ?? "")) {
+      assert.doesNotMatch(heading!.reason, /Start with/)
+      assert.doesNotMatch(day.detail, /still works/)
+      seen.add("needs alone")
+    }
     if (cash.known)
       for (const text of [pace?.headline, lasts?.headline, /([^ ]+) a day gets you/.exec(lasts?.detail ?? "")?.[1]])
-        if (figure(text)) assert.ok(figure(text) * (ahead.days + 1) + ahead.dueTotal <= cash.amount, text)
+        if (figure(text)) assert.ok(figure(text) * (ahead.days + (/from tomorrow/.test(text!) ? 0 : 1)) + ahead.dueTotal <= cash.amount, text)
+    // Nor does a yes come with less a day than needs take. Amounts are rounded down, to ₱50 at most.
+    if (cash.known && ahead.days) for (const text of [pace?.headline, lasts?.headline]) if (/^(Yes, )?₱/.test(text ?? "") && / a day /.test(text!)) assert.ok(figure(text) + 5000 > f.basics!, text)
     const spread = figure(/about ([^ ]+) a day/.exec(payday?.reason ?? "")?.[1])
+    if (payday && short) assert.ok(payday.saves === undefined, "two cards on the same money")
     if (spread) assert.ok(spread * (ahead.days + 1) + ahead.dueTotal <= figure(payday!.why.find(([l]) => l === "In hand" || l === "Left of it")![1]) + 50, payday!.reason)
 
     // What a goal holds pays its bill once: a bill never costs more than its price, and the parts are all of it.
@@ -310,16 +331,70 @@ test("whatever the notebook, what's said about money lasting adds up and never c
     // Nobody is asked to put aside more than half of what's free.
     for (const c of [payday, card("cushion")]) {
       const asked = c?.action?.do.type === "write" ? Number(/^save (\d+)/.exec(c.action.do.text)?.[1] ?? 0) * 100 : 0
-      if (asked && cash.known) assert.ok(asked <= (cash.amount - ahead.need) / 2 + 50, c!.headline)
+      if (asked && cash.known) assert.ok(asked <= (cash.amount - ahead.need) / 2 + 50 || c!.why.some(([l]) => l.endsWith("this one too")), c!.headline)
+    }
+
+    // Without a payday nothing is said to be needed until one, and the bills right after the days looked at aren't forgotten.
+    const every = JSON.stringify([cards, [...asked]])
+    if (!ahead.payday) assert.doesNotMatch(every, /until pay\b|to payday|Pay usually comes/)
+    const after = total(ahead.after)
+    if (after && cash.known) {
+      if (save) assert.equal(/safe to put aside/.test(save.headline), roundDown((cash.amount - ahead.need - after) / 2) >= 10000, save.headline)
+      if (lasts?.headline.startsWith("Yes, ")) assert.ok(cash.amount - ahead.need >= after, lasts.headline)
+      seen.add("a bill right after an unknown payday")
     }
 
     // A yes isn't taken back once it's logged.
     const answer = canAfford(price, f)
     if (answer.verdict === "yes") {
+      if (cash.known) assert.ok(cash.amount - ahead.need - price >= after, "a bill right after it isn't covered")
       const bought = newEntry({ amount: price, income: false, note: "brand new thing", category }, today, "new", 1)
-      const after = advise(factsOf(addEntries(data, [bought]), today)).filter((c) => WARNS.includes(c.kind) && !card(c.kind))
-      assert.deepEqual(after.map((c) => c.headline), [], "a warning right after a yes") // prettier-ignore
+      const warned = advise(factsOf(addEntries(data, [bought]), today)).filter((c) => WARNS.includes(c.kind) && !card(c.kind))
+      assert.deepEqual(warned.map((c) => c.headline), [], "a warning right after a yes") // prettier-ignore
     }
+    // What each day after it can take leaves room for the bills right after those days, or the answer is about them.
+    const near = figure(/stays? near (₱[\d,]+)/.exec(answer.detail)?.[1])
+    if (near && f.basics) assert.ok(near + 100 >= f.basics, answer.detail)
+    if (cash.known && answer.verdict !== "no" && !/^Yes, but then come/.test(answer.headline)) assert.ok(cash.amount - ahead.need - price >= after, answer.headline)
+    if (near && answer.sums[0][0] === "In hand") assert.ok((near - 50) * ahead.days + ahead.dueTotal + after + price <= cash.amount, answer.detail)
+    // Something dearer never gets a better answer, and never loses what was said about a cheaper one.
+    const rank = ({ verdict, headline }: ReturnType<typeof canAfford>) => (/^Yes, but then/.test(headline) ? 1.5 : { yes: 3, tight: 2, no: 1, unknown: 0 }[verdict])
+    const dearer = canAfford(price * 2, f)
+    assert.ok(rank(dearer) <= rank(answer), `${price}: ${answer.headline}, and twice that: ${dearer.headline}`)
+    // "It fits better after pay" is only said of what the next pay can take, unless it's as small as a day's spending.
+    const [next, then] = f.pay?.coming ?? []
+    if (then && /after that\.$|more than one pay/.test(answer.detail)) {
+      const due = sum(dueBetween(comingBills(data, today), today, shiftDay(then, -1)).flatMap((d) => (d.date >= next ? [d.hand] : [])))
+      const leaves = cash.amount + (f.pay!.usual ?? f.pay!.last.amount) - ahead.need - due - (f.basics ?? 0) * daysBetween(next, then)
+      if (/after that/.test(answer.detail)) assert.ok(price <= Math.max(leaves, 20000, f.forecast.rate || f.basics || 0), answer.detail)
+      else assert.ok(price > leaves, answer.detail)
+      seen.add(/after that/.test(answer.detail) ? "fits after pay" : "more than one pay")
+    }
+
+    // Doing what the card about goals says, for as long as it's there, closes the gap, and no goal goes below zero for it.
+    const goalsShort = card("goals-short")
+    if (goalsShort) {
+      let now = data
+      let left = goalsShort.figure!
+      for (let step = 0, next: typeof goalsShort | undefined = goalsShort; next; step++) {
+        const { do: way } = next.action!
+        const pots = savingsOf(now, today).goals
+        if (way.type === "loosen") now = addEntries(now, outOfGoal(way.id, way.amount, today, [`out${step}`, `back${step}`], 2e6 + step))
+        else if (way.type === "entry") {
+          const line = now.entries.find((e) => e.id === way.id)!
+          const from = pots.find((g) => !g.goal.done && g.saved >= line.amount)!.goal.id
+          now = { ...now, entries: now.entries.map((e) => (e === line ? { ...e, goal: from } : e)) }
+        } else assert.fail(way.type)
+        for (const g of savingsOf(now, today).goals) assert.ok(g.saved >= Math.min(0, pots.find((p) => p.goal.id === g.goal.id)!.saved), `${next.headline}: ${g.goal.name} holds ${g.saved}`)
+        const gap = -savingsOf(now, today).free
+        assert.ok(gap < left && step < 9, `${next.headline} and still ${gap}`)
+        left = gap
+        seen.add(`goals-short, ${way.type}`)
+        next = advise(factsOf(now, today)).find((c) => c.kind === "goals-short")
+      }
+      assert.ok(left <= 10000 || savingsOf(now, today).total + left <= 0, `the gap ends at ${left}, and the goals still hold something`)
+    }
+    for (const c of cards) if (c.action?.do.type === "ask") assert.ok(asked.has(c.action.do.id), `${c.action.label} has no answer`)
 
     // One word on whether it lasts.
     const free = canAfford(0, f)
@@ -348,7 +423,7 @@ test("whatever the notebook, what's said about money lasting adds up and never c
       assert.ok(Math.abs(left - want) <= 60 * (rows.length + 1), `${what}: ${left} is not ${want} in ${JSON.stringify(rows)}`)
     }
     adds("cash", short?.why, "In hand", /^(Bills|Likely|Needs)/, -(short?.figure ?? 0))
-    adds("save", save?.sums, save && cash.known ? "In hand" : "Left of the last pay", /^(Bills|Likely|Needs)/, "Free")
+    adds("save", save?.sums, save && cash.known ? "In hand" : "Left of the last pay", /^(?!In hand|Left of|Paid from|Free)/, "Free")
     adds("heading", heading?.id.startsWith("budget-heading") ? heading.why : undefined, null, /^(Spent|Bills|Likely bills|Everyday|December)/, "Likely total")
     const gone = card("budget-over")
     adds("over", gone?.id.startsWith("budget-over") ? gone.why : undefined, "Budget", /^(Kept|Spent)/, -(gone?.figure ?? 0))
@@ -357,20 +432,35 @@ test("whatever the notebook, what's said about money lasting adds up and never c
     adds("bills", due?.id.startsWith("bills-due") ? due.why : undefined, null, /^(?!Set aside)/, due?.figure ?? 0)
     adds("goals", card("goals-short")?.why, null, /./, f.pots.total - f.pots.free)
     for (const id of ["coming", "fixed", "owing"]) adds(id, asked.get(id)?.sums, null, /./, figure(asked.get(id)?.headline))
-    adds("last pay", asked.get("last-pay")?.sums, null, /^(?!Came in|Put aside)/, figure(asked.get("last-pay")?.headline))
-    const leaves = /for (\d+) day/.exec(answer.sums.find(([l]) => l.startsWith("Leaves"))?.[0] ?? "")
+    const last = asked.get("last-pay")
+    adds("last pay", last?.sums, null, /^(?!Came in|Put aside)/, figure(last?.headline) + figure(/and ([^ ]+) more$/.exec(last?.headline ?? "")?.[1]))
+    const leaves = answer.sums.find(([l]) => l.startsWith("Leaves"))
     if (leaves) {
       const [start, ...rest] = answer.sums
       const taken = sum(rest.filter(([, v]) => v.startsWith("-")).map(([, v]) => figure(v)))
-      const each = figure(answer.sums.find(([l]) => l.startsWith("Leaves"))![1])
-      assert.ok(Math.abs(figure(start[1]) + taken - each * Number(leaves[1])) <= 60 * (Number(leaves[1]) + 4), JSON.stringify(answer.sums))
+      const over = Number(/for (\d+) day/.exec(leaves[0])?.[1] ?? 1) // or for today
+      assert.ok(Math.abs(figure(start[1]) + taken - figure(leaves[1]) * over) <= 60 * (over + 4), JSON.stringify(answer.sums))
     }
     for (const c of cards) assert.ok(c.headline.length <= LIMITS.headline && c.reason.length <= LIMITS.reason && (c.action?.label.length ?? 0) <= LIMITS.label, `${c.headline} | ${c.reason}`)
   }
   const cases = fc.record({ life: lives, price: fc.oneof(fc.integer({ min: 1, max: 60_000 }), fc.integer({ min: 60_000, max: 2_000_000 })), category }).map(({ life, ...x }) => ({ ...life, ...x }))
   // Each one is read three times over, so there are fewer of them.
   await holds(cases, rule, { numRuns: process.env.FUZZ ? 6000 : 500 })
-  for (const kind of [...WARNS, "payday", "limit", "bill-due", "big-bill", "a goal that pays a bill"]) assert.ok(seen.has(kind), `no notebook had ${kind}`)
+  for (const kind of [
+    ...WARNS,
+    "payday",
+    "limit",
+    "bill-due",
+    "big-bill",
+    "a goal that pays a bill",
+    "a bill right after an unknown payday",
+    "goals-short, entry",
+    "goals-short, loosen",
+    "needs alone",
+    "fits after pay",
+    "more than one pay",
+  ])
+    assert.ok(seen.has(kind), `no notebook had ${kind}`)
 })
 
 const word = fc.oneof(

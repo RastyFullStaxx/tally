@@ -6,6 +6,7 @@ import { budgetPlan, everyday, fromTomorrow } from "./budget.ts"
 import { monthName, monthOf, shiftDay } from "./dates.ts"
 import { count, formatPesoWhole as pesos, roundDown } from "./format.ts"
 import type { Data } from "./model.ts"
+import { dayOfNeeds, unusual } from "./needs.ts"
 
 /** `over` opens the detail, and is the only part that's ever a warning: how far past the budget the month really is. */
 export type DayLine = { main: string; amount: string | null; detail: string; over?: string }
@@ -50,7 +51,8 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
     return { main: spent ? "spent" : "", amount: spent ? pesos(spent) : null, detail }
   }
   const month = monthName(today)
-  const coming = dueThisMonth(comingBills(data, today), today)
+  const all = comingBills(data, today)
+  const coming = dueThisMonth(all, today)
   const plan = budgetPlan(data, monthOf(today), today, total(coming))
   if (!plan) return { main: `spent in ${month}`, amount: pesos(book.months.get(monthOf(today))?.spent ?? 0), detail: "Set a budget to see what's safe each day" }
   const spent = everyday(day)
@@ -64,10 +66,16 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
   }
   const rest = `${pesos(plan.left)} left in ${month}`
   const bills = billWord(plan.due, total(coming.filter((d) => !d.bill.sure)))
+  const withBills = `${rest}${plan.due ? `, ${pesos(plan.due)} of it for ${bills}` : ""}`
   const left = plan.perDay - spent
-  if (left >= 0) return { main: "left for today", amount: pesos(roundDown(left)), detail: `${rest}${plan.due ? `, ${pesos(plan.due)} of it for ${bills}` : ""}` }
+  if (left >= 0) return { main: "left for today", amount: pesos(roundDown(left)), detail: withBills }
   // The big figure always means what's left. Over the day's share isn't over the budget, so it says what tomorrow looks like.
   if (plan.due > plan.left) return { main: "left for today", amount: pesos(0), detail: `${rest}, and ${pesos(plan.due)} of ${bills} to come` }
-  const next = roundDown(fromTomorrow(plan) ?? 0)
-  return { main: "left for today", amount: pesos(0), detail: `${pesos(-left)} past it. ${next > 0 ? `${pesos(next)} a day from tomorrow still works` : rest}` }
+  // Less than a day of needs isn't an amount that works, by the figure the advisor goes by too. Before that's known, what's left
+  // is all there is to say.
+  const next = fromTomorrow(plan) ?? 0
+  const sure = all.filter((b) => b.sure)
+  const needs = dayOfNeeds(data, today, unusual(data, today, sure))
+  const works = needs !== null && next >= needs && roundDown(next) > 0
+  return { main: "left for today", amount: pesos(0), detail: `${pesos(-left)} past it. ${works ? `${pesos(roundDown(next))} a day from tomorrow still works` : withBills}` }
 }

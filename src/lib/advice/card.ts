@@ -1,13 +1,14 @@
 // What a piece of advice is, and the small words every rule uses to write one.
 import { capitalize, formatPesoWhole as pesos } from "../format.ts"
-import type { Bill } from "../bills.ts"
+import type { Bill, Due } from "../bills.ts"
+import { shortDate } from "../dates.ts"
 import { goalNamed } from "../goals.ts"
 import type { BudgetRow, SavingGoal } from "../model.ts"
 import type { Facts } from "./facts.ts"
 import type { FactId } from "./sources.ts"
 
 /** What a goal's form starts with. */
-export type GoalDraft = Pick<SavingGoal, "name" | "amount" | "by" | "again"> & {
+export type GoalDraft = Pick<SavingGoal, "name" | "amount" | "by" | "each" | "again"> & {
   loose?: string[] // savings that were for it before it had a goal, by entry
 }
 
@@ -16,6 +17,8 @@ export type Action =
   | { type: "bills" }
   | { type: "stop"; key: string } // a subscription you no longer pay
   | { type: "goals"; id?: string; goal?: GoalDraft } // a goal, or the form for one, filled in
+  | { type: "loosen"; id: string; amount: number } // moves money out of a goal, and leaves it in savings for none
+  | { type: "entry"; id: string } // one entry, to change it
   | { type: "calendar" }
   | { type: "person"; key: string }
   | { type: "search"; text: string; category?: string }
@@ -86,6 +89,14 @@ export const billRows = ({ ahead }: Facts, until: string): Line[] => [
   ...row(`Likely bills until ${until}`, ahead.likely),
   ...row("Paid from goals, so not counted", ahead.held),
 ]
+/** A payment to come as a row: "Rent, 5 Jan, likely". */
+export const dueRow = ({ bill, date, amount }: Due) => ({ name: `${short(bill.name, 20)}, ${shortDate(date)}${bill.sure ? "" : ", likely"}`, amount })
+/** The same in a sentence: "Rent, likely on 5 Jan". */
+export const dueOn = ({ bill, date }: Pick<Due, "bill" | "date">) => `${short(bill.name, 16)}${bill.sure ? "" : ", likely"} on ${shortDate(date)}`
+/** The bills that come right after the days looked at: "Rent on 5 Jan", "2 bills by 12 Jan". */
+export const thenDue = (after: readonly Due[]) => (after.length === 1 ? dueOn(after[0]) : `${after.length} bills by ${shortDate(after.at(-1)!.date)}`)
+/** "Rent on 5 Jan is kept apart", said beside an amount that has them taken off. */
+export const keptApart = (after: readonly Due[]) => `${thenDue(after)}${after.length === 1 ? `${after[0].bill.sure ? "" : ","} is` : " are"} kept apart`
 /** Opens the list of bills. It holds only the sure ones, so there's no button when all that's due is likely. */
 export const seeDue = ({ ahead }: Facts): Card["action"] => (ahead.due.some((d) => d.bill.sure) ? { label: "See what's due", do: { type: "bills" } } : null)
 

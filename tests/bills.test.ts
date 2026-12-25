@@ -7,6 +7,7 @@ import { alreadyDue, billsOf, comingBills, dueIn, dueThisMonth, dueTotal, keptFo
 import { shiftDay } from "../src/lib/dates.ts"
 import { forecastMonth } from "../src/lib/forecast.ts"
 import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "../src/lib/model.ts"
+import { unusual } from "../src/lib/needs.ts"
 
 let seq = 0
 const entry = (date: string, pesos: number, note: string, category: ExpenseId = "bills", extra: Partial<Entry> = {}): Entry => ({
@@ -481,6 +482,17 @@ test("an installment counts its payments down, and stops after the last one", ()
   assert.deepEqual(billsOf(paid("2026-10-15"), "2027-01-20"), [], "a last payment nobody logged doesn't stay due for ever")
   const weekly = { ...plan("Paluwagan", 500, "2026-12-07", "week"), times: 2 }
   assert.equal(dueTotal(billsOf(book([], { planned: [weekly] }), "2026-12-01"), "2026-12-01"), 100000, "two weeks of the four left in the month")
+})
+
+test("what's bought by an installment's name once it's over is something new", () => {
+  const paid = on(["2026-08-05", "2026-09-05", "2026-10-05"], 2000, "phone", "shopping")
+  const phone = { ...plan("Phone", 2000, "2026-08-05", "month", "shopping"), times: 3 }
+  const next = entry("2026-12-08", 15000, "phone", "shopping")
+  const data = book([...every("2026-08-01", 1, 131).map((d) => entry(d, 200, "lunch", "food")), ...paid, next], { planned: [phone] })
+  assert.deepEqual(
+    unusual(data, TODAY, billsOf(data, TODAY)).map((s) => s.date),
+    ["2026-12-08"]
+  )
 })
 
 test("a bill named with only an emoji can be paid", () => {

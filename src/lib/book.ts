@@ -4,7 +4,7 @@
 // savings isn't one: that money left the month it was put aside in. It still pays a bill, so bills are matched with `payments`.
 import { keyOf } from "./categories.ts"
 import { fromSavings, isIncome, isSaving, mine, othersShare, spending, type Entry, type ExpenseId } from "./model.ts"
-import { daysIn, monthOf } from "./dates.ts"
+import { daysBetween, daysIn, monthOf } from "./dates.ts"
 import { itemKeys } from "./items.ts"
 
 /**
@@ -128,6 +128,12 @@ export function bookOf(entries: readonly Entry[]): Book {
   let book = built.get(entries)
   if (!book) built.set(entries, (book = build(entries)))
   return book
+}
+
+/** How many days of a month the notebook has up to a day. One that began on the 27th of April has four of them, not thirty. */
+export const daysKept = (book: Book, key: string, to: string) => {
+  const from = book.first && book.first > `${key}-01` ? book.first : `${key}-01`
+  return Math.max(1, daysBetween(from, to < `${key}-${daysIn(key)}` ? to : `${key}-${daysIn(key)}`) + 1)
 }
 
 export const monthBook = (book: Book, key: string): MonthBook => book.months.get(key) ?? emptyMonth(key)

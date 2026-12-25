@@ -2,12 +2,12 @@
 // says so with an Undo.
 import { alreadyDue, keptFor, mayHavePaid } from "@/lib/bills"
 import { bookOf } from "@/lib/book"
-import { savingsNow, unlogged } from "@/lib/cash"
+import { unlogged } from "@/lib/cash"
 import { localDate, fullDate, longDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
-import { goalNews, refundOf } from "@/lib/goals"
+import { goalNews, overdrew, refundOf } from "@/lib/goals"
 import { addEntries, editEntry, intoGoal, logMissing, newEntry, removeEntries, restoreEntries, withCheck, withGoal, withoutCheck, withoutGoal, withoutPlanned, withPlanned } from "@/lib/ledger"
-import { FIRST_GOAL, fromSavings, isLoan, isSaving, othersShare, type Data, type Entry, type SavingGoal } from "@/lib/model"
+import { FIRST_GOAL, isLoan, isSaving, othersShare, type Data, type Entry, type SavingGoal } from "@/lib/model"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
@@ -35,8 +35,7 @@ function afterSaving(entry: Entry, shown: string) {
       )
     if (!isLoan(entry)) return say(`${formatPeso(share.amount)} to get back from the others.`)
   }
-  if (((isSaving(entry) && entry.income) || fromSavings(entry)) && savingsNow(data, entry.date).amount < 0)
-    return say("That's more than you've logged as saved.", { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
+  if (overdrew(data, entry)) return say("That's more than you've logged as saved.", { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
   if (goalMet(data, entry)) return
   const bought = refundOf(data, entry)
   if (bought) {
@@ -139,7 +138,7 @@ export function removeEntry(entry: Entry) {
   say(`Deleted ${entry.note || "entry"}, ${formatPeso(entry.amount)}.`, { label: "Undo", run: () => (change((d) => restoreEntries(d, [entry], Date.now())), hush()) })
 }
 
-function removeMany(entries: Entry[]) {
+export function removeMany(entries: Entry[]) {
   change((d) => removeEntries(d, entries.map((e) => e.id), Date.now()).data) // prettier-ignore
   hush()
 }

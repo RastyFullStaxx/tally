@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/Button"
 import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { againstUsual, factsOf, type Facts } from "@/lib/advice/facts"
 import { advise, shortlist, verdict, type Card as Advice } from "@/lib/advice/rules"
-import { monthBook, spentOn, type Book, type MonthBook } from "@/lib/book"
+import { bookOf, daysKept, monthBook, spentOn, type Book, type MonthBook } from "@/lib/book"
 import { budgetPlan } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } from "@/lib/dates"
@@ -136,7 +136,7 @@ function Then({ data, month, today }: { data: Data; month: MonthBook; today: str
         pose={over ? "reassurance" : plan ? "celebration" : "thinking"}
         over={over}
         headline={plan ? `Finished ${pesos(Math.abs(plan.left))} ${over ? "over" : "under"}` : `${pesos(month.spent)} spent`}
-        detail={plan ? `${pesos(month.spent)} of ${pesos(plan.available)}.` : `About ${pesos(month.spent / month.days)} a day.`}
+        detail={plan ? `${pesos(month.spent)} of ${pesos(plan.available)}.` : `About ${pesos(month.spent / daysKept(bookOf(data.entries), month.key, today))} a day.`}
       />
       <Card>
         <PaceChart month={month.key} daily={month.daily} day={month.days} budget={plan?.available ?? null} forecast={null} />

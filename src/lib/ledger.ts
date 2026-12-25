@@ -109,6 +109,12 @@ export function withGoal(data: Data, goal: SavingGoal): Data {
   return { ...data, goals, goal: firstGoal(goals), stamps: touch(data, "goal", goal.at) }
 }
 
+/** Money moved out of a goal and left in savings for none: a line out and a line in, so it can be seen and undone. */
+export const outOfGoal = (goal: string, amount: number, date: string, [out, back]: [string, string], now: number): Entry[] => [
+  newEntry({ amount, income: true, note: "", category: "savings", goal }, date, out, now),
+  newEntry({ amount, income: false, note: "", category: "savings" }, date, back, now + 1),
+]
+
 /** Gives savings to a goal, whatever they were for before. */
 export function intoGoal(data: Data, ids: readonly string[], goal: string, now: number): Data {
   if (!ids.length) return data

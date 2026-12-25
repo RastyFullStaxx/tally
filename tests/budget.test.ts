@@ -267,8 +267,10 @@ test("what a day can take leaves room for the bills to come, the likely ones too
   const days = Array.from({ length: 16 }, (_, i) => entry(`2026-12-${String(i + 1).padStart(2, "0")}`, 300))
   const seen = ["2026-10-28", "2026-11-28"].map((d) => entry(d, 6000, "rent", { category: "bills" }))
   const says = (budget: number, extra: Partial<Data> = {}, more: Entry[] = []) => dayLine(book([...days, ...more], { budget: budget * 100, ...extra }), "2026-12-16", "2026-12-16").detail
-  assert.equal(says(12000, { planned: [rent] }), "₱206 past it. ₱80 a day from tomorrow still works")
-  assert.equal(says(12000, {}, seen), "₱206 past it. ₱80 a day from tomorrow still works", "seen twice, it's likely enough to keep money for")
+  const feast = entry("2026-12-16", 600, "samgyup")
+  assert.equal(says(16500, { planned: [rent] }, [feast]), "₱525 past it. ₱340 a day from tomorrow still works")
+  assert.equal(says(16500, {}, [feast, ...seen]), "₱525 past it. ₱340 a day from tomorrow still works", "seen twice, it's likely enough to keep money for")
+  assert.equal(says(12000, { planned: [rent] }), "₱206 past it. ₱7,200 left in December, ₱6,000 of it for bills", "₱80 is less than any day of yours")
   assert.equal(says(10000, { planned: [rent] }), "₱5,200 left in December, and ₱6,000 of bills to come")
   assert.equal(says(10000, {}, seen), "₱5,200 left in December, and ₱6,000 of likely bills to come")
   assert.equal(says(4920), "₱274 past it. ₱120 left in December", "₱8 a day isn't something to say works")

@@ -2,7 +2,8 @@
 // money aside, then habits. Each card is one headline with one figure, one reason and one thing to do in the app; how it
 // was worked out sits behind "Why?". A rule stays quiet unless the notebook holds what it needs. No service is asked and
 // nothing leaves the phone.
-import { dayNumber, dayOf, monthName } from "../dates.ts"
+import { daysKept } from "../book.ts"
+import { dayNumber, monthName } from "../dates.ts"
 import { MOST_DAYS } from "../forecast.ts"
 import { formatPesoWhole as pesos } from "../format.ts"
 import type { TipVote } from "../model.ts"
@@ -103,7 +104,7 @@ export function shortlist(cards: readonly Card[], today = "1970-01-01"): { top: 
 export function verdict(f: Facts): { headline: string; detail: string; tone: "over" | "good" | "plain" } {
   const name = monthName(f.month)
   if (!f.now.spends.length) return { headline: `Nothing spent in ${name} yet`, detail: "Entries you type on Today show up here.", tone: "plain" }
-  if (!f.plan) return { headline: `${pesos(f.now.spent)} spent in ${name}`, detail: `About ${pesos(f.now.spent / Math.max(1, dayOf(f.today)))} a day so far.`, tone: "plain" }
+  if (!f.plan) return { headline: `${pesos(f.now.spent)} spent in ${name}`, detail: `About ${pesos(f.now.spent / daysKept(f.book, f.month, f.today))} a day so far.`, tone: "plain" }
   if (f.plan.left < 0)
     return { headline: `${pesos(-f.plan.left)} over budget`, detail: `${pesos(f.plan.spent)} spent of ${pesos(f.plan.available)}, with ${days(f.plan.daysLeft)} to go.`, tone: "over" }
   if (f.forecast.trust === "none") return { headline: `${pesos(f.plan.left)} left for ${days(f.plan.daysLeft)}`, detail: "A forecast shows up once there's enough to go on.", tone: "plain" }
