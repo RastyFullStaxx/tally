@@ -22,7 +22,7 @@ const Try = ({ children }: { children: string }) => (
 )
 
 const EXAMPLES: [title: string, lines: string[], says: string][] = [
-  ["Spend", ["jollibee 245"], "What it was and how much. Tally picks the category, and learns when you correct it."],
+  ["Spend", ["jollibee 245", "lunch 150, coffee 90"], "What it was and how much, one or several. Tally picks the category, and learns when you correct it."],
   ["Earn", ["+25000 salary"], "A plus means money came in."],
   ["Save", ["save 1000", "withdraw 500"], "Put aside or taken back. Neither counts as spending."],
   ["Another day", ["yesterday grab 120", "dec 20 gifts 900"], "Start or end the line with the day."],

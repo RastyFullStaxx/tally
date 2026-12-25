@@ -70,6 +70,21 @@ const entry = (id, date, pesos, note, extra = {}) => ({ id, date, amount: pesos 
 const day = (n) => `2026-12-${String(n).padStart(2, "0")}`
 const coffees = { budget: 0, entries: [120, 130, 110, 120, 150].map((p, i) => entry(`c${i}`, day(i + 2), p, "coffee")) }
 
+await flow("two prices on one line are saved as two entries, and Undo takes both back", null, async (page) => {
+  await line(page).fill("lunch 150, coffee 90")
+  await page.getByText("2 entries").waitFor()
+  await line(page).press("Enter")
+  assert.deepEqual(
+    (await stored(page)).entries.map((e) => [e.note, e.amount]),
+    [
+      ["lunch", 15000],
+      ["coffee", 9000],
+    ]
+  )
+  await page.getByRole("button", { name: "Undo" }).click()
+  assert.equal((await stored(page)).entries.length, 0)
+})
+
 await flow("typing a line saves it, and it's there after a restart", null, async (page) => {
   await type(page, "jollibee 245")
   await page.getByRole("listitem").getByText("jollibee").waitFor()

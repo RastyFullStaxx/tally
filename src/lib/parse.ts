@@ -235,6 +235,32 @@ export function readLine(text: string, { today, guess = keywordCategory, people 
   return entry({ amount, income: category === "income", note, category })
 }
 
+type EntryReading = Extract<Reading, { kind: "entry" }>
+
+/** A number after one of these is a label, not a price: "shoes 1200, size 42". */
+const LABELS = new Set("size room table gate seat unit floor no number batch part day level lot block for of owe owes split".split(" "))
+
+/**
+ * Several entries typed on one line: "lunch 150, coffee 90". Null unless every piece is words with a price, all on the
+ * same side, so "gifts 500, 10 kids" and "fish and chips 200" stay one entry. A date at either end is for all of them.
+ */
+export function readMany(text: string, context: Context): EntryReading[] | null {
+  if (text.includes(":")) return null
+  const { words, date } = takeDate(text.trim().split(/\s+/), context.today, isAmount)
+  for (const between of [/[,;]\s+|\s+(?:and|at)\s+/i, /[,;]\s+/]) {
+    const pieces = words
+      .join(" ")
+      .split(between)
+      .map((p) => p.split(" "))
+    const priceLast = pieces.every((p) => p.length > 1 && isAmount(p[p.length - 1]) && !LABELS.has(fold(p[p.length - 2])))
+    const priceFirst = pieces.every((p) => p.length > 1 && isAmount(p[0]) && !isAmount(p[p.length - 1]))
+    if (pieces.length < 2 || (!priceLast && !priceFirst)) continue
+    const readings = pieces.map((p) => readLine(p.join(" "), context))
+    if (readings.every((r): r is EntryReading => r.kind === "entry" && !r.draft.people)) return readings.map((r) => ({ ...r, date }))
+  }
+  return null
+}
+
 const TOTAL = /^\s*(grand\s+|sub\s*-?)?total\b/i
 
 /**
@@ -242,7 +268,7 @@ const TOTAL = /^\s*(grand\s+|sub\s*-?)?total\b/i
  * Bullets and numbering come off. Totals, and lines that aren't entries, are left out and counted.
  */
 export function readLines(text: string, context: Context) {
-  const readings: Extract<Reading, { kind: "entry" }>[] = []
+  const readings: EntryReading[] = []
   let day: string | null = null
   let skipped = 0
   for (const line of text.split(/\r?\n/)) {

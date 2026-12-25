@@ -8,12 +8,13 @@ one thing worth knowing. It works offline, and everything stays on the phone.
 | Line | What it does |
 | --- | --- |
 | `coffee 120`, `120 coffee`, `grab 1,250.50`, `rent 12k` | An expense. The largest number is the amount |
+| `lunch 150, coffee 90` | Two entries |
 | `+25000 salary` | Money that came in |
 | `save 1000`, `ipon 1000 laptop`, `withdraw 500` | Into savings or back out. Neither is spending |
 | `yesterday grab 120`, `lunch 150 kahapon`, `dec 20 gifts 900`, `3 days ago load 100` | Another day. The date goes at the start or the end |
 | `puregold 2000: food 1500, health 500` | One receipt, several categories. `puregold 2000: medicine 500` leaves the rest as groceries |
 | `dinner 1200 split 3`, `dinner 1200 split with ana, ben`, `dinner 1200 ana owes 500` | A shared bill. Only your share counts, and Tally keeps who owes the rest |
-| `ana borrowed 500`, `lent ana 500`, `utang ni ana 500` | Lent. Not spending |
+| `ana borrowed 500`, `lent ana 500`, `ana owes me 500`, `utang ni ana 500` | Lent. Not spending |
 | `borrowed 500 from mama`, `utang kay mama 500` | Borrowed. Not income |
 | `ana paid 500`, `paid back mama 500` | Settles it |
 | `refund 500 lazada` | Comes off what you spent there |

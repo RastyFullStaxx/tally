@@ -9,7 +9,7 @@ import { fullDate, longDate } from "@/lib/dates"
 import { amountOf, labelOf, previewOf } from "@/lib/describe"
 import { capitalize, formatPeso } from "@/lib/format"
 import { isExpense, isLoan, type Entry } from "@/lib/model"
-import { BIG_AMOUNT, parseAmount, readLine, readLines, type Reading } from "@/lib/parse"
+import { BIG_AMOUNT, parseAmount, readLine, readLines, readMany, type Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { usualLines } from "@/lib/usuals"
 import { openSheet, useUi } from "@/store/ui"
@@ -65,6 +65,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   const context = { today, people, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
 
   const reading = text.trim() ? readLine(text, context) : null
+  const many = text.trim() ? readMany(text, context) : null
   const good = reading && reading.kind !== "hint" ? reading : null
   const usuals = useMemo(() => (good ? [] : usualLines(entries, today, text)), [entries, today, text, good])
 
@@ -84,7 +85,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
     event.preventDefault()
     if (!reading) return input.current?.focus()
     if (reading.kind === "hint") return setHint(reading.text)
-    const amount = reading.kind === "entry" ? reading.draft.amount : reading.amount
+    const amount = many ? Math.max(...many.map((r) => r.draft.amount)) : reading.kind === "entry" ? reading.draft.amount : reading.amount
     // A very large amount is usually a typo: the first return asks, the second saves.
     if (amount > BIG_AMOUNT && confirmed !== text) {
       setConfirmed(text)
@@ -94,7 +95,8 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
     setText("")
     setHint(null)
     input.current?.focus()
-    saveReading(reading, date)
+    if (many) saveMany(many, date, 0)
+    else saveReading(reading, date)
   }
 
   // Several lines pasted at once, from a chat or a note, are several entries.
@@ -146,6 +148,11 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
         {hint ? (
           <p role="alert" className="truncate text-small text-coral">
             {hint}
+          </p>
+        ) : many ? (
+          <p className="min-w-0 truncate text-small text-muted money">
+            <span className="font-medium text-ink">{many.length} entries</span>, {many.map((r) => amountOf(r.draft).text).join(" and ")}
+            {many[0].date && many[0].date !== date && ` on ${fullDate(many[0].date, today)}`}
           </p>
         ) : good ? (
           <Preview reading={good} date={date} today={today} />

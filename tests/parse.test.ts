@@ -3,7 +3,7 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { parseAmount, readLine, readLines, type Draft } from "../src/lib/parse.ts"
+import { parseAmount, readLine, readLines, readMany, type Draft } from "../src/lib/parse.ts"
 import { mine, othersShare, spending, type Entry } from "../src/lib/model.ts"
 
 type People = { name: string; balance: number }[]
@@ -339,4 +339,32 @@ test("a pasted list keeps its days and leaves out its totals", () => {
     ]
   )
   assert.equal(skipped, 1)
+})
+
+test("two prices on one line are two entries, and one thing with a number isn't", () => {
+  const several = (text: string) => readMany(text, { today })?.map((r) => [r.draft.note, r.draft.amount / 100, r.date])
+  assert.deepEqual(several("lunch 150, coffee 90"), [
+    ["lunch", 150, null],
+    ["coffee", 90, null],
+  ])
+  assert.deepEqual(several("yesterday lunch 1,250.50 and 2 coffees 240, jeep 15"), [
+    ["lunch", 1250.5, "2026-12-24"],
+    ["2 coffees", 240, "2026-12-24"],
+    ["jeep", 15, "2026-12-24"],
+  ])
+  assert.deepEqual(several("150 lunch, 90 coffee")?.length, 2)
+  assert.deepEqual(several("fish and chips 200, coke 50")?.[0], ["fish and chips", 200, null])
+  for (const text of [
+    "shoes 1200, size 42",
+    "gifts 500, 10 kids",
+    "fish and chips 200",
+    "coffee 120, dec 3",
+    "coffee, 120",
+    "dinner 1200, ana owes 400",
+    "puregold 2000: food 1500, health 500",
+    "lent 500 to ana, ben",
+    "coffee 120",
+  ]) {
+    assert.equal(several(text), undefined, text)
+  }
 })
