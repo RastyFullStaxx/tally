@@ -106,9 +106,10 @@ export type Cadence = keyof typeof CADENCES
 
 /**
  * A bill you added yourself: what, how much, how often, and one date it falls on. An installment also has how many payments
- * there are, counted from that date; without it the bill goes on.
+ * there are, counted from that date; without it the bill goes on. `item` is what its payments are about when that isn't the
+ * name: entries for "meralco" pay a bill renamed "Electricity".
  */
-export type PlannedBill = { id: string; name: string; amount: number; category: ExpenseId; own?: string; every: Cadence; from: string; times?: number; at: number }
+export type PlannedBill = { id: string; name: string; amount: number; category: ExpenseId; own?: string; every: Cadence; from: string; times?: number; item?: string; at: number }
 
 /** A month's budget, and optional limits for some categories (by key) inside it. It holds until a later month sets another. */
 export type BudgetRow = { amount: number; limits?: Record<string, number>; at: number }

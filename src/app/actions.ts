@@ -1,11 +1,11 @@
 // What the buttons do. Ids and clock readings are made here, away from rendering, and every change that can be undone
 // says so with an Undo.
 import type { Action } from "@/lib/advice/rules"
-import { billsOf } from "@/lib/bills"
+import { alreadyDue, billsOf, keptFor, mayHavePaid } from "@/lib/bills"
 import { bookOf } from "@/lib/book"
 import { savingsNow, unlogged } from "@/lib/cash"
-import { localDate, fullDate, monthOf } from "@/lib/dates"
-import { formatPeso } from "@/lib/format"
+import { localDate, fullDate, longDate, monthOf } from "@/lib/dates"
+import { capitalize, formatPeso } from "@/lib/format"
 import { addEntries, editEntry, newEntry, removeEntries, restoreEntries, withBill, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
 import { FIRST_GOAL, isLoan, isSaving, othersShare, type Entry, type SavingGoal } from "@/lib/model"
 import { describeOdd, oddAmount } from "@/lib/odd"
@@ -37,13 +37,34 @@ function afterSaving(entry: Entry, shown: string) {
   }
   if (isSaving(entry) && entry.income && savingsNow(data, entry.date).amount < 0)
     return say("That's more than you've logged as saved.", { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
+  const paid = mayHavePaid(data, entry, localDate())
+  if (paid)
+    return say(`Was this ${capitalize(paid.plan.name)}?`, {
+      label: "Yes",
+      // From now on an entry like this pays it.
+      run: () => {
+        change((d) => withPlanned(d, { ...paid.plan, item: paid.item, at: Date.now() }))
+        say(`${capitalize(paid.plan.name)} is paid.`)
+      },
+    })
   const odd = oddAmount(data.entries, entry)
   if (odd) return say(describeOdd(odd, entry.amount), { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
   if (entry.date !== shown) say(`Saved to ${fullDate(entry.date)}.`, { label: "Go there", run: () => showDay(entry.date === localDate() ? null : entry.date) })
 }
 
+/** Keeps something typed for a day that hasn't come yet. It's a bill until it's logged, so nothing counts as spent. */
+function keep({ draft, date }: Extract<Reading, { kind: "later" }>) {
+  const data = currentData()
+  const bill = alreadyDue(data, draft, date, localDate())
+  if (bill) return say(`${capitalize(bill.name)} is in your bills already, for ${longDate(bill.due)}.`, { label: "See bills", run: () => openSheet({ kind: "bills" }) })
+  const kept = keptFor(data, draft, date, crypto.randomUUID(), Date.now())
+  change((d) => withPlanned(d, kept))
+  say(`${formatPeso(draft.amount)} kept for ${longDate(date)}. Log it when you pay.`, { label: "Undo", run: () => (change((d) => withoutPlanned(d, kept.id, Date.now())), hush()) })
+}
+
 /** Saves a line read on Today. `day` is the page it was typed on; the line itself may name another. */
 export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: string) {
+  if (reading.kind === "later") return keep(reading)
   if (reading.kind === "balance") {
     const at = Date.now()
     const check = { id: crypto.randomUUID(), of: reading.of, date: localDate(), at, amount: reading.amount }

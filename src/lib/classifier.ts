@@ -18,6 +18,8 @@ const PLACE = 0.7
 const DETAIL = 0.5
 /** A word that is only spelled like one Tally knows counts half. */
 const SPELLED_LIKE = 0.5
+/** Paying for something bit by bit is a bill, whatever the thing is: "hulugan cellphone" is no longer about the phone. */
+const BY_TURNS = new Set("hulugan hulog installment".split(" "))
 /** The last word names the thing: "movie snacks" are snacks, "gym shoes" are shoes. Only enough to settle a tie. */
 const LATER = 0.05
 /** "grab" already explains why "grab to office" is Transport, so "office" learns this much from it. */
@@ -57,9 +59,23 @@ function meaningful(words: string[]): Word[] {
     if (!known && LEADS.has(key)) detail = out.length > 0
     if (!known && (LEADS.has(key) || EMPTY.has(key) || /^\d+(x|pc|pcs|kg|g|ml|l)?$/.test(key))) continue
     const destination = out.length > 0 && known !== "food" && KNOWN.get(out[0].key) === "transport"
-    out.push({ key, weight: detail || destination ? DETAIL : 1 })
+    out.push({ key, weight: BY_TURNS.has(key) ? 2 : detail || destination ? DETAIL : 1 })
   }
   return out
+}
+
+type Read = { note: string; words: Word[]; whole: string }
+/** Every note taken apart so far. Most notes repeat, and what's in one never changes, so it's kept from one training to the next. */
+const read = new Map<string, Read>()
+function takeApart(note: string, refund: boolean): Read {
+  const key = refund ? `${note} (refund)` : note
+  let seen = read.get(key)
+  if (!seen) {
+    const words = refund ? wordsOf(note).filter((w) => !REFUND.has(w)) : wordsOf(note)
+    const text = words.join(" ")
+    read.set(key, (seen = { note: text, words: meaningful(words), whole: squash(text) }))
+  }
+  return seen
 }
 
 export function trainCategoryModel(entries: readonly Entry[], categories: Categories = BUILT_IN): CategoryModel {
@@ -74,20 +90,11 @@ export function trainCategoryModel(entries: readonly Entry[], categories: Catego
     seen.entries += share
     seen.split[category] += weight * share
   }
-  // Most notes repeat, so each different one is taken apart once.
-  const read = new Map<string, { note: string; words: Word[]; whole: string }>()
   for (const e of entries) {
     // Savings say so in their own words, a loan isn't spending, and a receipt in parts has no single category.
     if (isSaving(e) || isLoan(e) || e.parts?.length) continue
     const refund = isRefund(e)
-    const typed = refund ? `${e.note} (refund)` : e.note
-    let seen = read.get(typed)
-    if (!seen) {
-      const words = refund ? wordsOf(e.note).filter((w) => !REFUND.has(w)) : wordsOf(e.note)
-      const note = words.join(" ")
-      read.set(typed, (seen = { note, words: meaningful(words), whole: squash(note) }))
-    }
-    const { note, words, whole } = seen
+    const { note, words, whole } = takeApart(e.note, refund)
     if (!note) continue
     const at = touched(e)
     // Income is remembered by its exact note only: log "+200 ana payment" once, and the next one needs no plus.

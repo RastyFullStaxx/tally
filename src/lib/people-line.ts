@@ -1,24 +1,63 @@
-// The part of the line reader that knows about other people: lent, borrowed, paid back, and bills split with friends.
+// The part of the line reader that knows about other people: lent, borrowed, paid back, given, and bills split with
+// friends. In Tagalog the small words say which way the money went: "bayad ni ana" came from her, "bayad kay ana" went to
+// her. When they don't, the reading is a "maybe" and the line asks instead of guessing.
 import type { Entry, Share } from "./model.ts"
 import { capitalize } from "./format.ts"
-import { shareEvenly, shareWith } from "./people.ts"
-import { fold } from "./words.ts"
+import { shareEvenly } from "./people.ts"
+import { KNOWN, canonical, fold } from "./words.ts"
 
 export type Known = readonly { name: string; balance: number }[]
 type Moved = Pick<Entry, "amount" | "income" | "note" | "category" | "people">
+/** What the line says, a hint on what to type instead, or "maybe": it reads as spending and could as well have come in. */
+type Passed = Moved | { hint: string } | "maybe" | null
 
-const words = (text: string) => new Set(text.split(" "))
+const words = (text: string): ReadonlySet<string> => new Set(text.split(" "))
 const LENT = words("lent lend pahiram pinahiram nagpahiram pautang pinautang nagpautang")
-const BORROW = words("borrowed borrow hiram nanghiram humiram utang nangutang umutang")
-const PAID = words("paid pays returned return payment bayad nagbayad binayaran repaid")
+/** Paid now for someone else, who pays it back. "Abono" is also fertilizer, so these only count beside a name. */
+const ABONO = words("abono inabono inabonohan nagabono")
+const PASABUY = words("pasabuy pinasabuy nagpasabuy")
+const BORROW = words("borrowed borrow hiram hiniram nanghiram humiram utang inutang nangutang umutang")
+const RETURNED = words("returned sinoli sinauli isinoli isinauli binalik ibinalik nagsoli nagsauli nagbalik")
+const PAID = new Set([...RETURNED, ...words("paid pays return payment bayad binayad nagbayad bumayad binayaran nabayaran repaid sent gave")])
+/** Money given or sent. It never settles what you owe: a gift to someone isn't a payment. */
+const GIVEN = words("bigay binigay ibinigay nagbigay binigyan nabigyan padala pinadala ipinadala nagpadala pinadalhan napadalhan")
+/** Verbs about whoever got the money: "binayaran ako" is money to you, "binayaran si ana" is money to her. */
+const RECEIVER = words("binayaran nabayaran binigyan nabigyan pinadalhan napadalhan")
+/** Verbs about whoever did it: "nagpahiram si ana" is money from her. */
+const DOER = words("nagpahiram nagpautang nagabono abono")
 const OWES = words("owes owe")
-const ME = words("me i ako akin")
-const AND = words("and at tsaka")
+const ME = words("me i ako akin sakin saken")
+const AND = words("and at tsaka saka pati")
+const BY = words("ni nina by")
+const SUBJECT = words("si sina")
 /** The words a name comes right after. */
 const BEFORE_NAME = words("to kay kina si sina ni nina from")
 /** Never a name. */
-const NOT_NAME = new Set([...ME, ...AND, ...BEFORE_NAME, ...words("ko sa for with back by of on noong my ng na muna lang pa money cash pera utang the")])
+const NOT_NAME = new Set([...ME, ...AND, ...BEFORE_NAME, ...words("ko sa for with back by of on noong my ng na muna lang pa money cash pera utang the kami tayo namin natin")])
+/** They take a name after them: "tita baby" is one person. */
+const TITLES = words("ate kuya tita tito aling mang lola lolo ninong ninang manang manong")
+/** People even when Tally hasn't met them. */
+const PERSONS = new Set([
+  ...TITLES,
+  ...words("mama papa mommy daddy mom dad nanay tatay inay itay kapatid pinsan asawa wife husband misis mister friend tropa jowa client customer boss amo he she they siya sila"),
+])
+const PAYERS = words("client customer boss amo")
+/** What money that came in is called: "gift from mama", "baon galing kay papa". Anything else from someone may have been bought. */
+const MONEY = words("gift regalo pamasko aguinaldo baon allowance remittance sustento support tulong help ayuda received natanggap hingi nanghingi humingi hiningi")
+const GIFTS = words("gift regalo pamasko aguinaldo sustento")
+/** On their own these are given as often as they're got. */
+const EITHER_WAY = words("pamasko aguinaldo sustento padala remittance")
+const ASKED = words("hingi nanghingi humingi hiningi")
+/** The act as a thing, which says nothing of whose it was. */
+const NOUNS = words("payment bayad padala bigay return")
+const ADVERBS = words("fully already just finally not hindi di")
+/** Small words that may follow a verb: "nagbayad na si ana". */
+const SOFTENERS = words("na muna pala lang daw ng sa")
+const BETWEEN = new Set([...SOFTENERS, ...ME, ...words("utang back")])
+/** Your own money, which nobody gave you: "paid from savings", "bayad galing sa sahod". */
+const OWN = words("savings saving save ipon atm bank gcash maya salary sweldo suweldo sahod bonus")
 
+const isThing = (word: string) => KNOWN.has(canonical(word))
 const clean = (word: string) => word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "")
 const nameOf = (parts: string[]) =>
   parts
@@ -36,11 +75,25 @@ const loan = (amount: number, income: boolean, names: string[], note: string): M
   people: names.map((name, i) => ({ name, amount: Math.floor(amount / names.length) + (i < amount % names.length ? 1 : 0) })).filter((p) => p.amount > 0),
 })
 
+const LOAN_WORDS = new Set([...LENT, ...ABONO, ...PASABUY, ...BORROW, ...OWES, ...RETURNED, "back"])
+/** Whether a note could be about a loan at all, without reading it. */
+export const mentionsLoan = (note: string) =>
+  fold(note)
+    .replace(/\bnag[\s-]/g, "nag")
+    .split(/[^\p{L}]+/u)
+    .some((w) => LOAN_WORDS.has(w))
+
 /**
- * Reads lending, borrowing and paying back from the words left once the amount is taken out. Null when the line is about
- * something else: paying someone you owe nothing is ordinary spending, and money from someone who owes you nothing is income.
+ * Reads lending, borrowing, paying back and money given to you from the words left once the amount is taken out. Null when
+ * the line is about something else: paying someone you owe nothing is ordinary spending. Money from someone who owes you
+ * nothing is income.
  */
-export function readPeople({ amount, rest, plus }: { amount: number; rest: string[]; plus: boolean }, note: string, people: Known): Moved | null {
+export function readPeople({ amount, rest: typed, plus }: { amount: number; rest: string[]; plus: boolean }, note: string, people: Known): Passed {
+  // "Nag bayad" and "nag-bayad" are one word.
+  const rest = typed
+    .join(" ")
+    .replace(/(^|\s)(nag|mag)[\s-](?=\p{L})/giu, "$1$2")
+    .split(" ")
   const plain = rest.map((w) => fold(w).replace(/^[^\p{L}\p{N}/]+|[^\p{L}\p{N}/]+$/gu, ""))
   const find = (set: ReadonlySet<string>, from = 0) => plain.findIndex((w, i) => i >= from && set.has(w))
 
@@ -54,13 +107,14 @@ export function readPeople({ amount, rest, plus }: { amount: number; rest: strin
     const lead = plain.findIndex((w, i) => i >= from && BEFORE_NAME.has(w) && plain[i + 1] !== undefined && !NOT_NAME.has(plain[i + 1]))
     return lead >= 0 ? lead + 1 : plain.findIndex((w, i) => i >= from && !!clean(w) && !NOT_NAME.has(w))
   }
+  /** How many words the name at `i` takes: a met one whole, and a title with the word after it. */
+  const length = (i: number) => known(i)?.name.trim().split(/\s+/).length ?? (TITLES.has(plain[i]) && plain[i + 1] && !NOT_NAME.has(plain[i + 1]) && !isThing(plain[i + 1]) ? 2 : 1)
   /** The people named from this word on: one, or several joined by "and" or a comma. */
   const named = (from: number): string[] => {
     const names: string[] = []
     for (let i = start(from); i >= 0 && i < plain.length;) {
-      const met = known(i)
-      names.push(met?.name ?? nameOf([rest[i]]))
-      const next = i + (met ? met.name.trim().split(/\s+/).length : 1)
+      const next = i + length(i)
+      names.push(known(i)?.name ?? nameOf(rest.slice(i, next)))
       const joined = AND.has(plain[next]) || /^[&+]$/.test(rest[next] ?? "")
       if (!joined && !rest[next - 1].endsWith(",")) break
       i = joined ? next + 1 : next
@@ -79,50 +133,190 @@ export function readPeople({ amount, rest, plus }: { amount: number; rest: strin
     }
     return names.map((n) => nameOf(n.slice(0, 2))).filter(Boolean)
   }
-  const move = (income: boolean, names: string[]) => (names.length ? loan(amount, income, names, note) : null)
+  const move = (income: boolean, names: string[]): Moved | null => (names.length ? loan(amount, income, names, note) : null)
+  /** Whether nothing but the loan itself is said: "lent 500", "nangutang ako". */
+  const bare = () => plain.every((w) => !w || LENT.has(w) || BORROW.has(w) || NOT_NAME.has(w) || w === "may")
 
   const lent = find(LENT)
   if (lent >= 0) {
-    // "ana lent me", "pinahiram ako ni ana": you borrowed. "nagpahiram ako kay ana": you lent.
-    const toMe = plain[lent + 1] === "me" || (plain[lent + 1] === "ako" && !plain.includes("kay"))
-    if (!toMe) return move(false, named(lent + 1))
+    const next = plain.find((w, i) => i > lent && !SOFTENERS.has(w)) ?? ""
+    // "ana lent me", "pinahiram ako ni ana", "pahiram ni ana", "nagpahiram si ana": you borrowed. "nagpahiram ako kay ana",
+    // "pinahiram ko si ana": you lent.
+    const toMe = (ME.has(next) && !(next === "ako" && plain.includes("kay"))) || BY.has(next) || (SUBJECT.has(next) && DOER.has(plain[lent]))
     const from = before(lent)
-    return move(true, from.length ? from : named(lent + 1))
+    const names = toMe && from.length ? from : named(lent + 1)
+    return move(toMe, names) ?? (!bare() && !from.length ? null : { hint: from.length ? `Lent to you? Like ${from[0].toLowerCase()} lent me 500` : "To whom? Like lent 500 to ana" })
+  }
+
+  const abono = find(ABONO)
+  if (abono >= 0) {
+    const verb = plain[abono]
+    const who = plain.findIndex((w, i) => i > abono && (BEFORE_NAME.has(w) || BY.has(w) || !!known(i)))
+    // "nag abono si ana", "abono ni ana", "inabonohan ako ni ana": she paid for you. The rest you paid for them.
+    if (who >= 0) return move(BY.has(plain[who]) || (SUBJECT.has(plain[who]) && DOER.has(verb) && !plain.includes("ko")), named(who))
+    if (verb === "nagabono" && abono > 0) return move(true, before(abono))
+  }
+  // "Pasabuy ni ana" is what she asked you to buy. "Pasabuy kay ana" is what she bought for you: your own spending.
+  const errand = find(PASABUY)
+  if (errand >= 0) {
+    const who = plain.findIndex((w, i) => i > errand && (BY.has(w) || SUBJECT.has(w) || (w === "kay" && plain[i - 1] === "para") || (!!known(i) && plain[i - 1] === "for")))
+    if (who >= 0) return move(false, named(who))
   }
 
   const owes = find(OWES)
   if (owes >= 0) return ME.has(plain[0]) && owes === 1 ? move(true, named(owes + 1)) : ME.has(plain[owes + 1]) ? move(false, before(owes)) : null
 
+  const paid = plain.findIndex((w) => PAID.has(w) || GIVEN.has(w))
   const borrowed = find(BORROW)
-  if (borrowed >= 0 && find(PAID) < 0) {
+  if (borrowed >= 0 && paid < 0) {
     // "from mama", "kay mama": you borrowed. "ana borrowed", "utang ni ana": she did.
     const source = plain.findIndex((w, i) => i > borrowed && (w === "from" || w === "kay") && !ME.has(plain[i + 1]))
-    if (source >= 0) return move(true, named(source))
+    if (source >= 0) return plain.some((w, i) => i > source && OWN.has(w)) ? null : move(true, named(source))
     const who = before(borrowed)
-    return move(false, who.length ? who : find(words("ni si nina sina"), borrowed) >= 0 ? named(borrowed + 1) : [])
+    const theirs = move(false, who.length ? who : plain.some((w, i) => i > borrowed && (BY.has(w) || SUBJECT.has(w))) ? named(borrowed + 1) : [])
+    return theirs ?? (bare() ? { hint: plain[borrowed] === "utang" ? "Whose? Like utang ni ana 500, or utang kay mama 500" : "From whom? Like borrowed 500 from mama" } : null)
   }
 
-  const paid = find(PAID)
-  if (paid < 0 && !plus) return null
+  /** Money that came in from someone: it settles what they owe, and anything above that, or all of it, is income. */
+  const cameIn = (who?: Known[number]): Moved => ({
+    amount,
+    income: true,
+    note,
+    category: "income",
+    ...(who && who.balance > 0 ? { people: [{ name: who.name, amount: Math.min(amount, who.balance) }] } : {}),
+  })
+  /** Whether the line also names something money is spent on, outside these words. */
+  const thingApart = (from: number, to: number) => plain.some((w, i) => i !== paid && (i < from || i >= to) && !NOT_NAME.has(w) && !PERSONS.has(w) && isThing(w))
   const back = plain.includes("back") || borrowed >= 0
-  const later = known(start(paid + 1))
-  // "ana paid 500", "bayad ni ana", "binayaran ako ni ana", "+500 ana": theirs. "paid back mama", "binayaran ko si mama": yours.
-  const byThem = find(words("ni nina"), paid + 1) >= 0 || (find(words("si sina"), paid + 1) >= 0 && !plain.includes("ko"))
-  if (plus || byThem || (paid > 0 && !NOT_NAME.has(plain[0]))) {
-    const who = known(0) ?? later
-    if (who && who.balance > 0) return { amount, income: true, note, category: "income", people: [{ name: who.name, amount: Math.min(amount, who.balance) }] }
-    return back && paid > 0 ? move(true, before(paid)) : null
+  if (plain.length === 1 && EITHER_WAY.has(plain[0])) return "maybe"
+
+  let next = paid + 1
+  while (paid >= 0 && BETWEEN.has(plain[next])) next++
+  // "from ana", "gift from mama", "payment from ben", "padala galing kay ate", "nanghingi ako kay mama".
+  const asked = SUBJECT.has(plain[1]) ? -1 : find(ASKED)
+  const from = plain.findIndex((w, i) => w === "from" || (w === "galing" && (plain[i + 1] === "kay" || plain[i + 1] === "sa")) || (asked >= 0 && i > asked && w === "kay"))
+  if (from >= 0 && (paid < 0 || (from === next && NOUNS.has(plain[paid])))) {
+    let at = from + 1
+    while (BEFORE_NAME.has(plain[at]) || plain[at] === "sa" || plain[at] === "my") at++
+    const who = known(at)
+    if (!plain[at] || NOT_NAME.has(plain[at]) || OWN.has(plain[at]) || (!who && isThing(plain[at]))) return null
+    const more = plain.some((w, i) => i !== from && i !== paid && (i < at || i >= at + length(at)) && w && !NOT_NAME.has(w) && !MONEY.has(w))
+    // "shoes from ana" were bought. "From ana for lunch" could be either.
+    if (more && from > 0) return null
+    return who && who.balance > 0 ? cameIn(who) : more || (plain[from] === "galing" && plain[from + 1] === "sa" && !who && !PERSONS.has(plain[at])) ? "maybe" : cameIn()
   }
+
+  if (paid < 0) {
+    const who = plus ? (known(0) ?? known(start(0))) : undefined
+    if (who && who.balance > 0) return cameIn(who)
+    return GIFTS.has(plain[0]) && BY.has(plain[1]) ? "maybe" : null
+  }
+
+  const verb = plain[paid]
+  if (plain[next] === "kami" || plain[next] === "tayo") {
+    // "nagbayad kami ni ana" is something you both paid. "binayaran kami ni ana" is hers.
+    if (!RECEIVER.has(verb)) return null
+    next++
+  }
+  const toMe = plain.slice(paid + 1, next).some((w) => (ME.has(w) && w !== "ako") || ((w === "ako" || w === "kami") && RECEIVER.has(verb)))
+  // "bayad ni ana", "nagbayad na si ana", "binayaran ako ni ana", "bigay ng tita".
+  const byThem = BY.has(plain[next]) || (SUBJECT.has(plain[next]) && !RECEIVER.has(verb)) || (plain[next - 1] === "ng" && PERSONS.has(plain[next]))
+  if (toMe || byThem) {
+    const at = BEFORE_NAME.has(plain[next]) || BY.has(plain[next]) ? next + 1 : next
+    const who = (paid > 0 && known(0)) || known(at)
+    if (who && who.balance > 0) return cameIn(who)
+    // "ana paid me back", with nothing written down: what she owed was never logged, so it isn't income either.
+    if (plain.includes("back") && paid > 0) return move(true, before(paid)) ?? cameIn()
+    // "bayad ni mama sa meralco" could be her money or her bill.
+    return !toMe && thingApart(at, at + length(at)) ? "maybe" : cameIn()
+  }
+
+  const later = known(start(paid + 1))
+  if (plus) {
+    const who = known(0) ?? later
+    return who && who.balance > 0 ? cameIn(who) : back && paid > 0 ? move(true, before(paid)) : null
+  }
+  // "ana paid", "mama sent", "client payment": who did it stands before the verb.
+  if (paid > 0 && !NOT_NAME.has(plain[0])) {
+    const who = known(0)
+    if (who && who.balance > 0) return cameIn(who)
+    const subject = plain.slice(0, paid)
+    if (GIVEN.has(verb) || subject.some((w) => isThing(w) || ADVERBS.has(w))) return null
+    if (back) return move(true, before(paid))
+    if (subject.length > 2) return null
+    if (PAYERS.has(plain[0])) return cameIn()
+    const sure = !!who || PERSONS.has(plain[0])
+    // "ana payment" may be hers or for her, and "mama paid rent" may be a gift or a note about whose rent it was.
+    if (verb === "payment" && !sure) return null
+    if (NOUNS.has(verb)) return "maybe"
+    return sure && !plain.includes("for") && !thingApart(0, paid) ? cameIn() : "maybe"
+  }
+  if (GIVEN.has(verb)) return null
   if (later && later.balance < 0) return { amount, income: false, note, category: "other", people: [{ name: later.name, amount: Math.min(amount, -later.balance) }] }
-  return back ? move(false, named(paid + 1).slice(0, 1)) : null
+  // "paid back mama", "bayad utang kay ana", "binalik ko kay ben": a debt that was never written down.
+  return back || (RETURNED.has(verb) && plain.includes("kay")) ? move(false, named(paid + 1).slice(0, 1)) : null
 }
+
+const COUNTS: Record<string, number> = { dalawa: 2, tatlo: 3, apat: 4, lima: 5, anim: 6, two: 2, three: 3, four: 4, five: 5, six: 6 }
+const SPLIT = "(?:^|\\s)(?:split|hati|kkb)(?: the| ang)?( bill)?( kami(?:ng)?| tayo(?:ng)?)?"
+const BY_COUNT = new RegExp(`${SPLIT}(?: by| sa| in| into)? (\\d{1,2}|${Object.keys(COUNTS).join("|")})(?: ways?)?(?=\\s|$)`, "i")
+/** What a split phrase says comes next is names. */
+const LEAD = "(?:with|w\\/|between|kay|nina|kina|ni|kasama(?: sina| si)?)"
+const BY_NAME = new RegExp(`${SPLIT}(?: (${LEAD}))?(?=\\s|$)`, "iu")
 
 export type Split = { rest: string; share: (amount: number) => Share[] }
 
-/** "dinner 1200 split 3", "dinner 1200 split with ana, ben", "dinner 1200 ana owes 400". Null when it isn't one. */
-export function takeSplit(text: string, people: Known, parseAmount: (word: string) => number | null): Split | null {
-  const count = /(?:^|\s)(?:split|hati|kkb)\s+(?:by\s+|sa\s+)?(\d{1,2})(?:\s+ways?)?(?=\s|$)/i.exec(text)
-  if (count && Number(count[1]) >= 2 && Number(count[1]) <= 20) return { rest: text.replace(count[0], " ").trim(), share: (n) => shareWith(n, Number(count[1])) }
+/** The names at the start of a text and what's left after them. Without `led` nothing says they're names, so a known thing ends them. */
+function takeNames(text: string, people: Known, led: boolean): { names: string[]; rest: string } {
+  const found = [...text.matchAll(/[,&+/]|[^\s,&+/]+/g)]
+  const list = found.map((m) => m[0])
+  const names: string[] = []
+  let joined = led
+  let i = 0
+  while (i < list.length) {
+    const word = fold(list[i])
+    if (/^[,&+/]$/.test(word) || AND.has(word)) joined = true
+    else if (!ME.has(word)) {
+      const met = people.find((p) => p.name && ` ${fold(list.slice(i).join(" "))} `.startsWith(` ${fold(p.name)} `))
+      if (!met && (!/^\p{L}[\p{L}.'’-]*$/u.test(word) || NOT_NAME.has(word) || word === "w" || (!joined && isThing(word)))) break
+      const many = met ? met.name.trim().split(/\s+/).length : TITLES.has(word) && list[i + 1] && /^\p{L}/u.test(list[i + 1]) && !NOT_NAME.has(fold(list[i + 1])) ? 2 : 1
+      names.push(met?.name ?? nameOf(list.slice(i, i + many)))
+      joined = false
+      i += many - 1
+    }
+    i++
+  }
+  // "with ana sa dinner": the "sa" only joined the two.
+  return { names: names.filter(Boolean), rest: text.slice(found[i]?.index ?? text.length).replace(/^(?:sa|for|on)\s+/i, "") }
+}
+
+/**
+ * "dinner 1200 split 3", "split 3 ana ben", "dinner 1200 split with ana, ben", "hati kami ni ana sa dinner 1200", "dinner
+ * 1200 ana owes 400". Null when it isn't one.
+ */
+export function takeSplit(typed: string, people: Known, parseAmount: (word: string) => number | null): Split | { hint: string } | null {
+  const text = typed.replace(/\s+/g, " ").trim()
+  const cut = (m: RegExpExecArray) => [text.slice(0, m.index).trim(), text.slice(m.index + m[0].length).trim()]
+  /** The line without its split. "Split bill with ana 1200" is a bill, when nothing else says what it was. */
+  const join = (m: RegExpExecArray, head: string, tail: string) => `${head} ${m[1] && !/\p{L}/u.test(head + tail) ? "bill" : ""} ${tail}`.replace(/\s+/g, " ").trim()
+  const count = BY_COUNT.exec(text)
+  const of = count ? (COUNTS[count[3].toLowerCase()] ?? Number(count[3])) : 0
+  if (count && of >= 2 && of <= 20) {
+    const [head, tail] = cut(count)
+    const lead = new RegExp(`^${LEAD} `, "i").exec(tail)
+    const found = takeNames(tail.slice(lead?.[0].length ?? 0), people, !!lead)
+    if (lead && found.names.length >= of) return { hint: `That's ${found.names.length + 1} people with you, not ${of}` }
+    // Bare words are names only when they're exactly as many as the split needs: "split 3 jollibee" is a place.
+    const names = lead || found.names.length === of - 1 ? found.names : []
+    return {
+      rest: join(count, head, names.length ? found.rest : tail),
+      share: (n) => {
+        const each = Math.floor(n / of)
+        const unnamed = each * (of - 1 - names.length)
+        return each > 0 ? [...names.map((name) => ({ name, amount: each })), ...(unnamed ? [{ name: "", amount: unnamed }] : [])] : []
+      },
+    }
+  }
 
   // From the end, one person at a time: "ana owes 400, ben owes 400".
   const owed: Share[] = []
@@ -139,19 +333,13 @@ export function takeSplit(text: string, people: Known, parseAmount: (word: strin
   }
   if (owed.length) return { rest, share: () => owed }
 
-  const names = /(?:^|\s)(?:split|hati|kkb)\s+((?:with|w\/|kay|ni|kina)\s+)?(\p{L}[\p{L}\s,&/+.-]*)$/iu.exec(text)
-  if (!names) return null
-  const met = (name: string) => people.some((p) => fold(p.name) === fold(name))
-  const listed = names[2].split(/\s*(?:,|&|\+|\/|\s(?:and|at|tsaka)\s)\s*/i).filter(Boolean)
-  const who = (listed.length === 1 && !met(listed[0]) ? listed[0].split(/\s+/) : listed).filter((w) => !NOT_NAME.has(fold(w)))
+  const said = BY_NAME.exec(text)
+  if (!said) return null
+  const [head, tail] = cut(said)
+  const led = !!said[3]
+  const { names, rest: after } = takeNames(tail, people, led)
   // Bare names need to be people Tally has met, so "25000 split type aircon" stays an air conditioner.
-  if (!who.length || (!names[1] && !who.every(met))) return null
-  return {
-    rest: text.slice(0, names.index).trim(),
-    share: (n) =>
-      shareEvenly(
-        n,
-        who.map((w) => nameOf(w.split(/\s+/)))
-      ),
-  }
+  const met = names.every((name) => people.some((p) => fold(p.name) === fold(name)))
+  if (names.length && (led || met)) return { rest: join(said, head, after), share: (n) => shareEvenly(n, names) }
+  return said[2] ? { hint: "Split with whom? Like dinner 1200 split with ana" } : null
 }

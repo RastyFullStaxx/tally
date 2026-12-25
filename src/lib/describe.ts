@@ -2,7 +2,8 @@
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { formatPeso } from "./format.ts"
 import { isExpense, isIncome, isLoan, isRefund, isSaving, mine, spending, type Entry } from "./model.ts"
-import type { Draft } from "./parse.ts"
+import { pricesIn, type Draft } from "./parse.ts"
+import { fold } from "./words.ts"
 
 type Line = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people">
 
@@ -37,19 +38,28 @@ export function detailOf(e: Line, categories: Categories = BUILT_IN): string | n
 
 /** What counts as yours, with its sign, and how to colour it. */
 export function amountOf(e: Line): { text: string; tone: "ink" | "mint" | "lime" | "muted" } {
-  if (isSaving(e)) return { text: formatPeso(e.amount), tone: "lime" }
+  if (isSaving(e)) return { text: `${e.income ? "-" : ""}${formatPeso(e.amount)}`, tone: "lime" }
   if (isLoan(e)) return { text: formatPeso(e.amount), tone: "muted" }
   if (isRefund(e)) return { text: `-${formatPeso(mine(e))}`, tone: "mint" }
   if (isIncome(e)) return { text: `+${formatPeso(mine(e))}`, tone: "mint" }
   return { text: formatPeso(mine(e)), tone: "ink" }
 }
 
-/** What a line that means more than it looks will do, before it's saved. Null for a plain one: its chip says enough. */
-export function previewOf(d: Draft, categories: Categories = BUILT_IN): string | null {
+/** What a line does when it's more than plain spending or income, or null. */
+function meaningOf(d: Draft, categories: Categories): string | null {
   const people = d.people?.length ? names(d) : ""
   if (isLoan(d)) return d.income ? `From ${people}, not income` : `To ${people}, not spending`
   if (people) return isExpense(d) ? `Your share of ${formatPeso(d.amount)}, with ${people}` : `The rest of ${formatPeso(d.amount)} was owed to you by ${people}`
   if (d.parts?.length) return partsOf(d, categories)
   if (isRefund(d)) return `Money back in ${categories.get(keyOf(d)).name}`
-  return null
+  // Paying the card is the same money a second time when each thing bought with it was written down.
+  return d.category === "bills" && /\b(?:credit card|cc)\b/.test(fold(d.note)) ? "Skip it if you logged the purchases" : null
+}
+
+/** What to know about a line before it's saved. Null for a plain one: its chip says enough. */
+export function previewOf(d: Draft, today: string, categories: Categories = BUILT_IN): string | null {
+  // A number that looks like a price and doesn't count has to say so.
+  const prices = pricesIn(d.note, today)
+  const left = prices.length ? `${prices.join(" and ")} ${prices.length > 1 ? "stay" : "stays"} in the note` : null
+  return [meaningOf(d, categories), left].filter(Boolean).join(". ") || null
 }

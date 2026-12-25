@@ -3,12 +3,13 @@
 import { changedAt, stamp } from "./ledger.ts"
 import { isExpense, isLoan, type Data, type Entry } from "./model.ts"
 import { readLine } from "./parse.ts"
+import { mentionsLoan } from "./people-line.ts"
 import { wordsOf } from "./words.ts"
 
 /** Plain expenses in Other whose own words say the money was lent, as they should have been saved. */
 export function oldLoans(entries: readonly Entry[]): Entry[] {
   return entries.flatMap((e) => {
-    if (!isExpense(e) || e.category !== "other" || e.people || e.parts || !e.note) return []
+    if (!isExpense(e) || e.category !== "other" || e.people || e.parts || !mentionsLoan(e.note)) return []
     const read = readLine(`${e.note} ${e.amount / 100}`, { today: e.date })
     const people = read.kind === "entry" && read.draft.amount === e.amount && !read.draft.income ? read.draft.people : undefined
     return people?.length === 1 && people[0].amount === e.amount ? [{ ...e, people }] : []

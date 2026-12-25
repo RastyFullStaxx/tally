@@ -3,8 +3,9 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { billsOf, dueThisMonth, dueTotal, maybeBills, type Bill } from "../src/lib/bills.ts"
+import { alreadyDue, billsOf, dueThisMonth, dueTotal, keptFor, mayHavePaid, maybeBills, type Bill } from "../src/lib/bills.ts"
 import { shiftDay } from "../src/lib/dates.ts"
+import { forecastMonth } from "../src/lib/forecast.ts"
 import type { Cadence, Data, Entry, ExpenseId, PlannedBill } from "../src/lib/model.ts"
 
 let seq = 0
@@ -230,6 +231,100 @@ test("a bill you added is paid by an entry near its date that starts with its na
   assert.deepEqual(at([entry("2026-12-03", 300, "rental bike", "leisure")]), ["2026-12-05", true, false, null], "another word")
   assert.deepEqual(at([entry("2026-11-05", 8000, "rent")]), ["2026-12-05", true, false, "2026-11-05"], "last month's")
   assert.deepEqual(at([entry("2026-11-05", 8000, "rent"), entry("2026-12-05", 8000, "rent"), entry("2026-12-29", 8000, "rent")], "2026-12-30"), ["2027-02-05", false, true, "2026-12-29"], "paid early")
+})
+
+test("a payment typed the way people talk settles the bill", () => {
+  const paid = (name: string, pesos: number, note: string, amount = pesos) =>
+    one(book([entry("2026-12-05", amount, note)], { planned: [plan(name, pesos, "2026-12-05")], bills: { [note]: "not" } }), TODAY).paid
+  const ways: Record<string, string[]> = {
+    Rent: ["bayad renta", "bayad rent", "paid rent", "renta", "upa", "december rent", "monthly rent", "bayad sa rent", "rent payment", "renta kay aling nena", "bayad ng upa"],
+    "Cellphone hulugan": ["hulugan cellphone", "hulugan ng cellphone", "bayad cellphone hulugan"],
+    Kuryente: ["bayad kuryente", "bayad sa kuryente", "electricity", "electric bill", "meralco", "bayad meralco"],
+    "Water bill": ["tubig", "bayad tubig", "water"],
+    "Credit card": ["cc payment", "bayad cc"],
+  }
+  for (const [name, notes] of Object.entries(ways)) for (const note of notes) assert.ok(paid(name, 6500, note), `${note} pays ${name}`)
+  for (const note of ["van rent", "bayad", "december", "load", "rental van"]) assert.ok(!paid("Rent", 6500, note, 4000), note)
+  assert.ok(!paid("Rent", 6500, "car rent baguio", 4000), "another thing called rent, for another amount")
+  assert.ok(!paid("Phone", 1000, "phone case", 300))
+})
+
+test("a found bill you rename stays one bill, and its old name still pays it", () => {
+  const meralco = on(["2026-09-08", "2026-10-08", "2026-11-08", "2026-12-08"], 1700, "meralco")
+  const renamed: Partial<Data> = { planned: [{ ...plan("Ilaw sa bahay", 1700, "2026-12-08"), item: "meralco" }] }
+  const b = one(book(meralco, renamed), TODAY)
+  assert.deepEqual([b.name, b.paid, b.due, dueTotal([b], TODAY)], ["Ilaw sa bahay", true, "2027-01-08", 0])
+  const before = one(book(meralco.slice(0, 3), renamed), "2026-12-01")
+  assert.equal(dueTotal([before], "2026-12-01"), 170000, "set aside once")
+})
+
+test("something kept for one day is due once, and paid once", () => {
+  const data = book(on(["2026-12-08", "2026-12-09"], 180, "grab home", "transport"))
+  const kept = keptFor(data, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", "k", 1e6)
+  assert.deepEqual([kept.name, kept.times, kept.from, kept.category], ["grab", 1, "2026-12-11", "transport"])
+  const at = (entries: Entry[], today: string) => {
+    const b = billsOf({ ...data, entries: [...data.entries, ...entries], planned: [kept] }, today).find((x) => x.key === "grab")!
+    return [b.left, dueTotal([b], today) / 100]
+  }
+  assert.deepEqual(at([], TODAY), [1, 200], "yesterday's ride isn't tomorrow's")
+  assert.deepEqual(at([entry("2026-12-11", 190, "grab", "transport", { createdAt: 2e6 })], "2026-12-11"), [0, 0])
+  assert.deepEqual(at([entry("2026-12-10", 200, "grab", "transport", { createdAt: 2e6 })], TODAY), [0, 0], "early, and after it was written down")
+  assert.deepEqual(at([entry("2026-12-20", 200, "grab", "transport", { createdAt: 2e6 })], "2026-12-20"), [0, 0], "late")
+  assert.deepEqual(billsOf({ ...data, planned: [kept] }, "2027-01-20"), [], "never logged, it doesn't stay for ever")
+})
+
+test("a ride kept for tomorrow doesn't take every other ride out of the forecast", () => {
+  const rides = Array.from({ length: 60 }, (_, i) => entry(shiftDay("2026-10-12", i), 200, "grab", "transport"))
+  const data = book(rides)
+  const kept: Partial<Data> = { planned: [keptFor(data, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", "k", 1e6)] }
+  const rate = (d: Data, today = TODAY) => forecastMonth(d, today, billsOf(d, today)).rate
+  assert.equal(rate({ ...data, ...kept }), rate(data))
+  const next = [...rides, ...["2026-12-11", "2026-12-12", "2026-12-13"].map((d) => entry(d, 200, "grab", "transport", { createdAt: 2e6 }))]
+  assert.ok(rate({ ...data, ...kept, entries: next }, "2026-12-13") > rate({ ...data, entries: next }, "2026-12-13") * 0.9, "only the one it was for")
+})
+
+test("a second thing kept under the same name gets a number, and one payment settles one of them", () => {
+  const draft = { note: "dentist", amount: 150000, category: "health" as const }
+  const first = keptFor(book([]), draft, "2026-12-18", "a", 1)
+  const second = keptFor(book([], { planned: [first] }), draft, "2026-12-29", "b", 2)
+  assert.equal(second.name, "dentist 2")
+  const data = book([entry("2026-12-18", 1500, "dentist", "health", { createdAt: 50 })], { planned: [first, second] })
+  assert.deepEqual(
+    billsOf(data, "2026-12-19").map((b) => [b.name, b.left]),
+    [
+      ["dentist", 0],
+      ["dentist 2", 1],
+    ]
+  )
+})
+
+test("what's typed for a day ahead isn't added to a bill that already covers it", () => {
+  const rent = book([], { planned: [plan("Rent", 6500, "2026-12-05")] })
+  assert.equal(alreadyDue(rent, { note: "renta", amount: 650000 }, "2026-12-15", TODAY)?.name, "Rent")
+  assert.equal(alreadyDue(rent, { note: "dentist", amount: 150000 }, "2026-12-15", TODAY), undefined)
+  const kept = book([], { planned: [keptFor(rent, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", "k", 1)] })
+  assert.ok(alreadyDue(kept, { note: "grab", amount: 20000 }, "2026-12-11", TODAY), "the same line twice")
+  assert.equal(alreadyDue(kept, { note: "grab", amount: 20000 }, "2026-12-12", TODAY), undefined, "another day")
+})
+
+test("an entry of a due bill's exact amount under another name asks once, and the answer pays it", () => {
+  const paid = entry("2026-12-05", 6500, "kay aling nena")
+  const data = book([paid], { planned: [plan("Rent", 6500, "2026-12-05")] })
+  const found = mayHavePaid(data, paid, TODAY)
+  assert.deepEqual([found?.plan.name, found?.item], ["Rent", "kay aling nena"])
+  const answered = { ...data, planned: [{ ...data.planned![0], item: found!.item }] }
+  assert.equal(one(answered, TODAY).paid, true)
+  assert.equal(mayHavePaid(answered, paid, TODAY), undefined)
+  const other = entry("2026-12-05", 6400, "kay aling nena")
+  assert.equal(mayHavePaid({ ...data, entries: [other] }, other, TODAY), undefined, "not the same amount")
+  const shoes = entry("2026-12-05", 6500, "shoes", "shopping")
+  assert.equal(mayHavePaid({ ...data, entries: [shoes] }, shoes, TODAY), undefined, "not a bill")
+})
+
+test("money put aside pays a bill that was planned for it", () => {
+  const turn: Entry = { ...entry("2026-12-07", 500, "paluwagan"), category: "savings" }
+  const planned = [plan("Paluwagan", 500, "2026-12-07", "week")]
+  assert.deepEqual([one(book([turn], { planned }), "2026-12-08").due, one(book([], { planned }), "2026-12-08").due], ["2026-12-14", "2026-12-07"])
 })
 
 test("a small buy with the same first word doesn't pay a bill you added", () => {

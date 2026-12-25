@@ -152,7 +152,7 @@ test("lending, borrowing and paying back are neither spending nor income", () =>
 test("a date at either end moves the line to that day", () => {
   const at = (text: string) => {
     const r = read(text)
-    return r.kind === "entry" ? [r.date, r.draft.amount, r.draft.note] : r
+    return r.kind === "entry" || r.kind === "later" ? [r.date, r.draft.amount, r.draft.note] : r
   }
   assert.deepEqual(at("yesterday grab 120"), ["2026-12-24", 12000, "grab"])
   assert.deepEqual(at("grab 120 kahapon"), ["2026-12-24", 12000, "grab"])
@@ -161,7 +161,9 @@ test("a date at either end moves the line to that day", () => {
   assert.deepEqual(at("last thursday movie 380"), ["2026-12-24", 38000, "movie"])
   assert.deepEqual(at("dec 20 gifts 1500"), ["2026-12-20", 150000, "gifts"])
   assert.deepEqual(at("gifts 1500 20 dec"), ["2026-12-20", 150000, "gifts"])
-  assert.deepEqual(at("dec 30 party 500"), ["2025-12-30", 50000, "party"], "never in the future")
+  assert.deepEqual(at("dec 30 party 500"), ["2026-12-30", 50000, "party"], "five days ahead, not a year ago")
+  assert.equal(read("dec 30 party 500").kind, "later", "and not spent yet")
+  assert.deepEqual(at("mar 30 party 500"), ["2026-03-30", 50000, "party"], "further off, it's the one gone by")
   assert.deepEqual(at("12/3 load 100"), ["2026-12-03", 10000, "load"])
   assert.deepEqual(at("today lunch 90"), ["2026-12-25", 9000, "lunch"], "said, so it holds on another day's page too")
   assert.deepEqual(at("feb 30 lunch 90"), [null, 9000, "feb 30 lunch"], "not a real date")

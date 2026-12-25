@@ -25,7 +25,7 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
   const [editing, setEditing] = useState<string | null>(add ? "new" : null)
   const bills = billsOf(data, today)
   const ignored = notBills(data)
-  const monthly = bills.reduce((n, b) => n + (b.left === 0 ? 0 : b.amount * PER_MONTH[b.every]), 0)
+  const monthly = bills.reduce((n, b) => n + (b.left === 0 || b.times === 1 ? 0 : b.amount * PER_MONTH[b.every]), 0)
 
   const drop = (bill: Bill) => {
     const planned = data.planned?.find((p) => p.name.toLowerCase() === bill.name.toLowerCase())
@@ -43,7 +43,7 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
     <Frame title="Bills" tall>
       {bills.length > 0 && (
         <>
-          <p className="mb-1 text-center text-small text-muted money">About {pesos(monthly)} a month in all</p>
+          {monthly > 0 && <p className="mb-1 text-center text-small text-muted money">About {pesos(monthly)} a month in all</p>}
           <ul>
             {bills.map((b) =>
               editing === b.source + b.key ? (
@@ -133,7 +133,21 @@ function BillForm({ data, today, bill, onDone }: { data: Data; today: string; bi
     event.preventDefault()
     event.stopPropagation()
     if (!ready || !amount) return
-    change((d) => withPlanned(d, { id: plan?.id ?? crypto.randomUUID(), name: name.trim(), amount, ...filedUnder(category, categories), every, from, ...(times ? { times } : {}), at: Date.now() }))
+    // A found bill keeps being paid by the entries it was found in, whatever it's called now.
+    const item = bill?.source === "found" ? bill.key : plan?.item
+    change((d) =>
+      withPlanned(d, {
+        id: plan?.id ?? crypto.randomUUID(),
+        name: name.trim(),
+        amount,
+        ...filedUnder(category, categories),
+        every,
+        from,
+        ...(times ? { times } : {}),
+        ...(item ? { item } : {}),
+        at: Date.now(),
+      })
+    )
     onDone()
   }
   return (
