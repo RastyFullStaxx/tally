@@ -136,7 +136,45 @@ const OTHER_NAMES: Record<string, string> = {
   medicine: "medicin",
   birthday: "bday",
   "computer shop": "compshop",
+  "credit card": "cc",
+  kain: "kumain, kinain, kakain",
+  inom: "uminom",
+  sakay: "sumakay",
+  load: "paload",
+  print: "paprint",
 }
+
+/** The same thing in two languages. A search for one finds the other, and a bill called one is paid by the other. */
+const SAME = [
+  "rent renta upa",
+  "electricity electric kuryente meralco",
+  "water tubig",
+  "installment hulugan hulog",
+  "coffee kape",
+  "lunch tanghalian",
+  "dinner hapunan",
+  "breakfast almusal",
+  "snack merienda",
+  "bread tinapay",
+  "rice bigas",
+  "egg itlog",
+  "fish isda",
+  "chicken manok",
+  "meat karne",
+  "vegetable veggies gulay",
+  "fruit prutas",
+  "milk gatas",
+  "market palengke",
+  "fare pamasahe",
+  "gas gasolina gasoline",
+  "medicine gamot",
+  "haircut gupit",
+  "clothes damit",
+  "shoes sapatos",
+  "gift regalo",
+  "church simbahan",
+  "salary sweldo suweldo sahod",
+]
 
 const toMap = (list: List) => {
   const map = new Map<string, ExpenseId>()
@@ -169,7 +207,27 @@ export const SPELLINGS: ReadonlyMap<string, string> = new Map([...KNOWN.keys()].
 export function canonical(phrase: string): string {
   const key = squash(phrase)
   const found = SPELLINGS.get(key)
-  if (found || key.length < 4 || !key.endsWith("s")) return found ?? phrase
+  if (found || key.length < 4) return found ?? phrase
   // A plural: "eggs", "burgers", "sandwiches".
-  return SPELLINGS.get(key.slice(0, -1)) ?? (key.endsWith("es") ? SPELLINGS.get(key.slice(0, -2)) : undefined) ?? phrase
+  const one = key.endsWith("s") ? (SPELLINGS.get(key.slice(0, -1)) ?? (key.endsWith("es") ? SPELLINGS.get(key.slice(0, -2)) : undefined)) : undefined
+  // Tagalog makes a verb of any noun: "nagpaload" is to buy load, "nagkape" and "nag-grab" are what they look like.
+  return one ?? (/^[nm]ag./.test(key) ? (SPELLINGS.get(key.replace(/^[nm]agpa/, "")) ?? SPELLINGS.get(key.slice(3))) : undefined) ?? phrase
+}
+
+/** Each name with all the others for the same thing: the rows of SAME, and the other spellings of every name. */
+const ALIKE: ReadonlyMap<string, readonly string[]> = (() => {
+  const others = new Map<string, string[]>()
+  for (const [other, name] of ALIASES) others.set(name, [...(others.get(name) ?? [name]), other])
+  const all = new Map<string, readonly string[]>(others)
+  for (const row of SAME) {
+    const names = row.split(" ").flatMap((name) => others.get(name) ?? [name])
+    for (const name of names) all.set(name, names)
+  }
+  return all
+})()
+
+/** Everything a folded word is also called, the same list whichever of them is asked about: "kape" and "coffee" both give both. */
+export function alsoCalled(word: string): readonly string[] {
+  const name = canonical(word)
+  return ALIKE.get(name) ?? [name]
 }

@@ -9,7 +9,7 @@ import { isLoan, isRefund, mine, spending, type Entry } from "./model.ts"
 import { parseAmount } from "./parse.ts"
 import { isShared, peopleOf } from "./people.ts"
 import { readDate } from "./when.ts"
-import { fold, wordsOf } from "./words.ts"
+import { alsoCalled, fold, wordsOf } from "./words.ts"
 
 /** One filter. Amounts are centavos and dates are days, both ends included. */
 export type Token =
@@ -26,8 +26,11 @@ export type Token =
  */
 export type Hit = { entry: Entry; amount: number; part: string | null }
 
-/** `corrected` is the text that was really searched, when a misspelt word had to be replaced. */
-export type Result = { hits: Hit[]; spent: number; income: number; saved: number; average: number; corrected: string | null }
+/**
+ * `corrected` is the text that was really searched, when a misspelt word had to be replaced. `ignored` are the words left
+ * out of it, because nothing in the notebook has them and the rest was enough to go on.
+ */
+export type Result = { hits: Hit[]; spent: number; income: number; saved: number; average: number; corrected: string | null; ignored: string[] }
 
 /** Picking one adds `token` to the filters, when it has one, and leaves `text` in the box (nothing when it's missing). */
 export type Suggestion = { id: string; label: string; detail?: string; token?: Token; text?: string }
@@ -54,12 +57,22 @@ const TYPE_WORDS = new Map<string, { flags: number; type?: keyof typeof TYPES }>
   ["borrowed", { flags: BORROWED }],
 ])
 
-/** Words that only make it a question: "how much did I spend on grab". */
-const FILLER = new Set("how much did i spend spent on in for the my total magkano ang sa ko gastos".split(" "))
+/** Words that only make it a question: "how much did I spend on grab", "magkano yung kape ngayong buwan". */
+const FILLER = new Set("how much did i spend spent on in for the that my total magkano ilan ang yung ung iyong sa ng mga ko gastos nagastos nung noong".split(" "))
+/** Filler too beside a word that says more: "that shopee order", "binili sa lazada". */
+const ASIDE = new Set("order orders bought buy binili bumili nabili".split(" "))
 
 const PERIODS = ["today", "yesterday", "this week", "last week", "this month", "last month", "last 30 days"]
 /** What a phrase starts with. Half typed at the end of the text, it isn't a word to look for yet. */
-const OPENINGS = [...PERIODS, "over", "above", "under", "below", "more than", "less than"]
+const OPENINGS = [...PERIODS, "over", "above", "under", "below", "more than", "less than", ...["linggo", "buwan", "taon"].flatMap((t) => [`ngayong ${t}`, `nakaraang ${t}`])]
+/** "Ngayong taon" is this year, and "nakaraang buwan" and "noong isang buwan" are last month. */
+const TAGALOG: [RegExp, string][] = [
+  [/^(?:ngayong|itong) /, "this "],
+  [/^(?:nakaraang|n(?:oo|u)ng (?:nakaraang|isang)) /, "last "],
+  [/ linggo$/, " week"],
+  [/ buwan$/, " month"],
+  [/ taon$/, " year"],
+]
 
 /** The words of a text, with each emoji as a word of its own. */
 const terms = (text: string) => [...wordsOf(text), ...(text.match(/\p{Extended_Pictographic}/gu) ?? [])]
@@ -75,7 +88,8 @@ const dayText = (date: string, today: string) => (date.slice(0, 4) === today.sli
 const oneDay = (date: string, today: string): Period => ({ from: date, to: date, label: date === today ? "Today" : date === shiftDay(today, -1) ? "Yesterday" : dayText(date, today) })
 
 /** "last week", "october", "oct 2026", "oct 3", "2026", "last 30 days", "kahapon". A month or a day is the latest one that isn't ahead. */
-function readPeriod(text: string, today: string): Period | null {
+function readPeriod(phrase: string, today: string): Period | null {
+  const text = TAGALOG.reduce((t, [said, means]) => t.replace(said, means), phrase)
   if (isRealDay(text)) return oneDay(text, today)
   const thisYear = Number(today.slice(0, 4))
   const near = /^(this|last) (week|month|year)$/.exec(text)
@@ -382,6 +396,18 @@ function lookUp(index: Index, word: string): Ranks | null {
   return found
 }
 
+/** Adds the rows that have another name for the word: "kape" finds coffee, and "mcdo" finds McDonald's. */
+function withOtherNames(index: Index, word: string, own: Ranks | null): Ranks | null {
+  let found = own
+  for (const name of alsoCalled(word)) {
+    const rows = name === word ? undefined : index.words.get(name)
+    if (!rows) continue
+    found ??= new Uint8Array(index.rows.length)
+    for (const row of rows) found[row] = 1
+  }
+  return found
+}
+
 /**
  * The fewest edits that turn `typed` into the start of `known`, and into all of it. An edit adds, drops or changes a
  * letter, or swaps two neighbours. Null past `most`. The three rows of `table` are written over each time, because this
@@ -454,9 +480,9 @@ const isWord = (index: Index, word: string) => (word === "may" || /[-/]/.test(wo
  * How well each row matches everything that was asked, from `lo` up to `hi`. Amounts are apart, because a receipt can fit
  * one as a whole.
  */
-type Ask = { about: Ranks; amounts: Ranks; lo: number; hi: number; corrected: string | null }
+type Ask = { about: Ranks; amounts: Ranks; lo: number; hi: number; corrected: string | null; ignored: string[] }
 
-/** Null when nothing was asked, or when a word is nowhere in the notebook. */
+/** Null when nothing was asked, or when nothing in the notebook has any of it. */
 function ask(index: Index, text: string, tokens: readonly Token[], today: string): Ask | null {
   const { typed, clauses } = read(text, today, index.labels)
   if (!clauses.length && !tokens.length) return null
@@ -495,6 +521,8 @@ function ask(index: Index, text: string, tokens: readonly Token[], today: string
   const picked = new Set(wanted)
   const withName: number[][] = [] // rows with a category's name in the note
   let corrected: string | null = null
+  const ignored: string[] = []
+  let known = filters.length
   for (const clause of clauses) {
     if (isFilter(clause)) continue
     const { at, word = "", token, flags: kinds, either, unfinished } = clause
@@ -503,21 +531,32 @@ function ask(index: Index, text: string, tokens: readonly Token[], today: string
       if (picked.has(token.category)) continue
       wanted.add(token.category)
       withName.push(index.words.get(word) ?? [])
-    } else if (kinds) about.push(test((row) => (flags[row] & kinds) > 0, marks(index, index.words.get(word))))
+    } else if (ASIDE.has(word) && clauses.some((c) => !isFilter(c) && !ASIDE.has(c.word!))) continue
+    else if (kinds) about.push(test((row) => (flags[row] & kinds) > 0, marks(index, index.words.get(word))))
     else {
-      const found = lookUp(index, word)
+      const own = lookUp(index, word)
+      const found = withOtherNames(index, word, own)
       if (either && token?.kind === "amount") amounts.push(fits(token, found))
-      else if (found) about.push(found)
+      else if (own) about.push(found!)
       else {
         if (unfinished && clauses.length + tokens.length > 1) continue
         const meant = unfinished ? null : closest(index, word)
-        if (!meant) return null
-        about.push(lookUp(index, meant)!)
-        typed[at] = meant
-        corrected = typed.join(" ")
+        if (meant && (!found || alsoCalled(word).includes(meant))) {
+          about.push(withOtherNames(index, meant, lookUp(index, meant))!)
+          typed[at] = meant
+          corrected = typed.join(" ")
+        } else if (found) about.push(found)
+        else {
+          // One word nobody wrote shouldn't hide what the others find. A number is too exact to leave out.
+          if (/\d/.test(word)) return null
+          ignored.push(typed[at])
+          continue
+        }
       }
     }
+    known++
   }
+  if (!known) return null
   // Several categories are a choice between them. Everything else has to hold.
   if (wanted.size) {
     const fitting = Uint8Array.from({ length: NONE + 1 }, (_, i) => Number(i < labels.length && wanted.has(labels[i].key)))
@@ -530,7 +569,7 @@ function ask(index: Index, text: string, tokens: readonly Token[], today: string
     for (const ranks of list) for (let row = lo; row < hi; row++) out[row] = out[row] && ranks[row] && Math.max(out[row], ranks[row])
     return out
   }
-  return { about: weakest(about), amounts: weakest(amounts), lo, hi, corrected }
+  return { about: weakest(about), amounts: weakest(amounts), lo, hi, corrected, ignored }
 }
 
 const rankOf = ({ about, amounts }: Ask, row: number) => about[row] && amounts[row] && Math.max(about[row], amounts[row])
@@ -561,7 +600,7 @@ function foundReceipt({ rows }: Index, asked: Ask, row: number, parts: number[])
 export function search(entries: readonly Entry[], text: string, tokens: readonly Token[], today: string, categories: Categories = BUILT_IN): Result {
   const index = indexOf(entries, categories)
   const asked = ask(index, text, tokens, today)
-  const result: Result = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: asked?.corrected ?? null }
+  const result: Result = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: asked?.corrected ?? null, ignored: asked?.ignored ?? [] }
   if (!asked) return result
   const { rows, flags, own } = index
   const ranked: Hit[][] = [[], [], []]

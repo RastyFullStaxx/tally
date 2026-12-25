@@ -1,7 +1,7 @@
 // The main flows in a real browser at iPhone size: `npm run e2e` after `npm run build`. It serves dist/ and uses the app the
 // way a person does, storage and all. Playwright isn't a dependency, so `npm ci` stays light: install it once with
 // `npm i --no-save playwright && npx playwright install chromium webkit`. Pass webkit to run it on Safari's engine, and
-// set CHROME to use a browser that's already there.
+// set CHROME to use a browser that's already there. PORT moves it when 4179 is taken.
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 import { readFileSync } from "node:fs"
@@ -15,8 +15,9 @@ try {
   process.exit(1)
 }
 const engine = process.argv[2] === "webkit" ? "webkit" : "chromium"
-const server = await preview({ preview: { port: 4179, strictPort: true }, logLevel: "error" })
-const url = "http://localhost:4179/"
+const PORT = Number(process.env.PORT ?? 4179)
+const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: "error" })
+const url = `http://localhost:${PORT}/`
 const browser = await playwright[engine].launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
 const NOW = "2026-12-10T10:30:00+08:00"
 const failures = []
@@ -229,6 +230,13 @@ await flow(
       .waitFor()
     await box.fill("last month")
     await sheet(page).getByText("grab to office").waitFor()
+    await box.fill("xylophone kape")
+    await sheet(page)
+      .getByText(/Nothing has “xylophone”/)
+      .waitFor()
+    await sheet(page)
+      .getByText(/5 entries, ₱630 spent/)
+      .waitFor()
     await box.fill("245")
     await sheet(page).getByRole("listitem").getByText("Jollibee").click()
     await sheet(page).getByText("Edit entry").waitFor()
@@ -319,6 +327,102 @@ await flow("an installment counts down as its payments are logged", null, async 
   await page.getByRole("button", { name: "All bills" }).click()
   await sheet(page).getByText("Payment 2 of 12").waitFor()
   await sheet(page).getByText("₱11,000 to go").waitFor()
+})
+
+await flow("a line for a day ahead is kept as a bill, not spent, and Undo takes it back", null, async (page) => {
+  await line(page).fill("dentist dec 18 1500")
+  await page.getByText("Keep ₱1,500 for Fri 18 Dec. Not spent yet").waitFor()
+  await line(page).press("Enter")
+  await notice(page).getByText("₱1,500 kept for 18 December.").waitFor()
+  const kept = await stored(page)
+  assert.equal(kept.entries.length, 0)
+  assert.deepEqual(
+    kept.planned.map((p) => [p.name, p.amount, p.category, p.from, p.times]),
+    [["dentist", 150000, "health", "2026-12-18", 1]]
+  )
+  await page.getByRole("button", { name: "Undo" }).click()
+  assert.deepEqual((await stored(page)).planned, [])
+  await type(page, "dentist dec 18 1500")
+  await type(page, "dentist dec 18 1500")
+  await notice(page)
+    .getByText(/in your bills already/)
+    .waitFor()
+  assert.equal((await stored(page)).planned.length, 1)
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: /Dentist.*Log it/ }).click()
+  await line(page).press("Enter")
+  await tab(page, "Budget")
+  await page.getByText("Nothing more this month.").waitFor()
+})
+
+await flow("a line that may be money in is put right with one tap, and remembered", null, async (page) => {
+  await line(page).fill("zumbayanihan 5000")
+  await page.getByRole("button", { name: "It came in" }).click()
+  await page.getByRole("listitem").getByText("+₱5,000").waitFor()
+  assert.equal(await line(page).inputValue(), "")
+  await line(page).fill("zumbayanihan 6000")
+  await page.getByText("+₱6,000").waitFor()
+  assert.equal(await page.getByRole("button", { name: "It came in" }).count(), 0)
+  await line(page).press("Enter")
+  assert.deepEqual(
+    (await stored(page)).entries.map((e) => [e.income, e.category, e.amount]),
+    [
+      [true, "income", 500000],
+      [true, "income", 600000],
+    ]
+  )
+})
+
+await flow("moving your own money says there's nothing to log, and saves nothing", null, async (page) => {
+  await line(page).fill("transfer to bpi 5000")
+  await page.getByText(/Still your money/).waitFor()
+  await line(page).press("Enter")
+  await page.getByRole("alert").getByText(/Still your money/).waitFor() // prettier-ignore
+  assert.equal(await line(page).inputValue(), "transfer to bpi 5000")
+  assert.equal((await stored(page)).entries.length, 0)
+})
+
+const planned = { id: "rent", name: "Rent", amount: 650000, category: "bills", every: "month", from: "2026-12-05", at: 1 }
+await flow("a bill is paid by its name in another language, or by an answer when the name says nothing", { budget: 0, entries: [], planned: [planned] }, async (page) => {
+  await type(page, "kay aling nena 6500")
+  await page.getByRole("listitem").getByText("kay aling nena").click()
+  await sheet(page).getByRole("button", { name: "Delete" }).click()
+  await type(page, "bayad bahay kay aling nena 6500")
+  await stored(page)
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: /Rent.*Log it/ }).waitFor()
+  await tab(page, "Today")
+  await type(page, "bayad renta 6500")
+  await tab(page, "Budget")
+  await page.getByText("Nothing more this month.").waitFor()
+})
+
+await flow(
+  "an entry of a due bill's exact amount asks if it was that bill",
+  { budget: 0, entries: [entry("a", day(1), 6400, "aling nena", { category: "bills" })], planned: [planned] },
+  async (page) => {
+    await type(page, "aling nena 6500")
+    await notice(page).getByText("Was this Rent?").waitFor()
+    await page.getByRole("button", { name: "Yes", exact: true }).click()
+    await notice(page).getByText("Rent is paid.").waitFor()
+    assert.equal((await stored(page)).planned[0].item, "aling nena")
+    await tab(page, "Budget")
+    await page.getByText("Nothing more this month.").waitFor()
+  }
+)
+
+const power = { budget: 0, entries: ["2026-09-08", "2026-10-08", "2026-11-08", day(8)].map((d, i) => entry(`m${i}`, d, 1700, "meralco", { category: "bills" })) }
+await flow("a found bill that's renamed stays one bill", power, async (page) => {
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "All bills" }).click()
+  await sheet(page)
+    .getByRole("button", { name: /Meralco.*Change it/ })
+    .click()
+  await sheet(page).getByLabel("What it is").fill("Ilaw sa bahay")
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await sheet(page).getByText("Ilaw sa bahay", { exact: true }).waitFor()
+  assert.equal(await sheet(page).getByText("Meralco", { exact: true }).count(), 0)
+  await sheet(page).getByText("About ₱1,700 a month in all").waitFor()
 })
 
 await flow("a tap on the empty page starts a line, and a half-typed one is kept", null, async (page) => {

@@ -19,6 +19,19 @@ const first = <T>(xs: readonly string[], of: (x: string) => T | undefined) => {
   }
 }
 
+type Named = { words: string[]; pairs: string[]; whole: string; place: string | undefined }
+/** Every note read so far. Notes repeat, and what a note names never changes, so it's kept for as long as the app runs. */
+const read = new Map<string, Named>()
+function namesIn(note: string): Named {
+  let seen = read.get(note)
+  if (!seen) {
+    const words = nameWords(note)
+    const pairs = words.slice(1).map((w, k) => `${words[k]} ${w}`)
+    read.set(note, (seen = { words, pairs, whole: words.join(" "), place: first(pairs, placeOf) ?? first(words, placeOf) }))
+  }
+  return seen
+}
+
 /**
  * One item per entry. A place Tally knows wins ("puregold" in "noche buena puregold"). After that, a word you've used as
  * a whole note in the same category: once "grab" has been a note, "grab home" is Grab too, while "dog food" in Groceries
@@ -26,14 +39,18 @@ const first = <T>(xs: readonly string[], of: (x: string) => T | undefined) => {
  * item, so "wooden picture frame" isn't filed under "wooden".
  */
 export function itemKeys(entries: readonly Pick<Entry, "note" | "category">[]): string[] {
-  const names = entries.map((e) => nameWords(e.note))
-  const alone = new Set<string>()
-  names.forEach((words, i) => {
-    if (words.length === 1 || words.length === 2) alone.add(`${entries[i].category}:${words.join(" ")}`)
+  const names = entries.map((e) => namesIn(e.note))
+  // The one and two word notes in each category.
+  const alone = new Map<string, Set<string>>()
+  names.forEach(({ words, whole }, i) => {
+    if (words.length !== 1 && words.length !== 2) return
+    const { category } = entries[i]
+    if (!alone.has(category)) alone.set(category, new Set())
+    alone.get(category)!.add(whole)
   })
-  return names.map((words, i) => {
-    const pairs = words.slice(1).map((w, k) => `${words[k]} ${w}`)
-    const yours = (key: string) => alone.has(`${entries[i].category}:${key}`)
-    return first(pairs, placeOf) ?? first(words, placeOf) ?? words.find(yours) ?? pairs.find(yours) ?? (words.join(" ") || entries[i].category)
+  return names.map(({ words, pairs, whole, place }, i) => {
+    const { category } = entries[i]
+    const yours = (key: string) => !!alone.get(category)?.has(key)
+    return place ?? words.find(yours) ?? pairs.find(yours) ?? (whole || category)
   })
 }

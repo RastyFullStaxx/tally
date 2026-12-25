@@ -210,6 +210,7 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
         Object.hasOwn(CADENCES, p.every) &&
         isDay(p.from) &&
         (p.times === undefined || isAmountLike(p.times)) &&
+        (p.item === undefined || typeof p.item === "string") &&
         time(p.at) !== null
     )
   )

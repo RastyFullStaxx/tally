@@ -170,6 +170,7 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
       {found && (
         <>
           <div aria-live="polite" className="pt-1 pb-2 text-small text-muted money">
+            {found.ignored.length > 0 && <p>Nothing has “{found.ignored.join("”, “")}”, so it was left out</p>}
             {found.corrected && found.hits.length > 0 && (
               <p>
                 Showing <span className="font-medium text-ink">{found.corrected}</span>

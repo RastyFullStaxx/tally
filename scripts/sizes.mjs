@@ -3,7 +3,8 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { gzipSync } from "node:zlib"
 
-const BUDGET = { index: 116, SheetHost: 60, later: 25, css: 12 } // KB
+// The index has everything the first line typed needs, so the words the reader knows weigh there.
+const BUDGET = { index: 118, SheetHost: 60, later: 25, css: 12 } // KB
 const DIR = "dist/assets"
 let failed = false
 for (const [name, most] of Object.entries(BUDGET)) {

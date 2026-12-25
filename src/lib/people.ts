@@ -35,12 +35,6 @@ export function shareEvenly(amount: number, others: string[]): Share[] {
   return each > 0 ? others.map((name) => ({ name, amount: each })) : []
 }
 
-/** The same split without names: one share holding everyone else's part. */
-export const shareWith = (amount: number, count: number): Share[] => {
-  const each = Math.floor(amount / count)
-  return each > 0 && count > 1 ? [{ name: "", amount: each * (count - 1) }] : []
-}
-
 /** Marks what came back from a person as theirs, up to what they owe. Anything above it stays your income. */
 export function payback(entry: Entry, person: Pick<Person, "name" | "balance">): Entry {
   const amount = Math.min(entry.amount, Math.max(0, person.balance))

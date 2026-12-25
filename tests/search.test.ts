@@ -294,6 +294,46 @@ test("a question works as it's asked", () => {
   assert.deepEqual(notes("on", [], [entry("2026-12-01", 5, "on call"), entry("2026-12-02", 5, "tea")]), ["on call"])
 })
 
+test("a question works in Tagalog, and a thing is found by its other names", () => {
+  const list = [
+    entry("2026-11-11", 1849, "shopee shoes", "shopping"),
+    entry("2026-11-03", 130, "iced coffee"),
+    entry("2026-12-02", 120, "kape"),
+    entry("2025-11-03", 90, "coffee"),
+    entry("2026-12-01", 6500, "rent", "bills"),
+    entry("2026-12-05", 245, "mcdo"),
+    entry("2026-12-06", 300, "online order pizza"),
+  ]
+  const found: Record<string, string[]> = {
+    "shopee order last month": ["shopee shoes"],
+    "that shopee order last month": ["shopee shoes"],
+    "order sa shopee": ["shopee shoes"],
+    "yung shopee nung november": ["shopee shoes"],
+    "shopee nakaraang buwan": ["shopee shoes"],
+    "magkano kape this year": ["kape", "iced coffee"],
+    "coffee ngayong taon": ["kape", "iced coffee"],
+    "kape noong isang buwan": ["iced coffee"],
+    "ngayong buwan mcdonalds": ["mcdo"],
+    upa: ["rent"],
+    order: ["online order pizza"],
+    "order december": ["online order pizza"],
+  }
+  for (const [text, want] of Object.entries(found)) assert.deepEqual([notes(text, [], list), find(text, [], list).ignored], [want, []], text)
+  assert.deepEqual(dates("nakaraang linggo"), dates("last week"))
+  assert.deepEqual(readQuery("ngayong taon", today).tokens, readQuery("this year", today).tokens)
+})
+
+test("a word nobody wrote is left out when the rest says enough, and named", () => {
+  const ignored = (text: string, tokens: Token[] = []) => [notes(text, tokens).length, find(text, tokens).ignored]
+  assert.deepEqual(ignored("grab xylophone october"), [2, ["xylophone"]])
+  assert.deepEqual(ignored("Xylophone! grab zzzzzz"), [4, ["Xylophone!", "zzzzzz"]])
+  assert.deepEqual(ignored("xylophone", [category("transport")]), [4, ["xylophone"]])
+  assert.deepEqual(ignored("xylophone"), [0, []], "nothing else to go on")
+  assert.deepEqual(ignored("xylophone zzzzzz"), [0, []])
+  assert.deepEqual(ignored("grab 14th"), [0, []], "a number is too exact to leave out")
+  assert.deepEqual(ignored("grab jollibee"), [0, []], "both are there, only never together")
+})
+
 test("half a phrase at the end waits for the rest of it", () => {
   for (const text of ["grab last", "grab last m", "grab this mon", "grab over", "grab last 3"]) assert.deepEqual([notes(text).length, find(text).corrected], [4, null], text)
   assert.deepEqual(notes("last", [], [entry("2026-12-01", 5, "last minute gift"), entry("2026-12-02", 5, "tea")]), ["last minute gift"])
@@ -310,7 +350,7 @@ test("filters and text work together", () => {
 })
 
 test("nothing typed finds nothing, and no text breaks it", () => {
-  const none = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: null }
+  const none = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: null, ignored: [] }
   for (const text of ["", "   ", "\n\t", "?!", "-", "...", "()", "*"]) assert.deepEqual(find(text), none, JSON.stringify(text))
   assert.deepEqual(find("grab", [], []), none)
   assert.deepEqual(find("", [category("food")], []), none)

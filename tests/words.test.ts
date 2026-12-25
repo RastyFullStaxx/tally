@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { itemKeys } from "../src/lib/items.ts"
 import { isExpenseId } from "../src/lib/model.ts"
-import { ALIASES, KNOWN, MARKETS, MERCHANTS, PLACES, SPELLINGS, THINGS, canonical, fold, squash, wordsOf } from "../src/lib/words.ts"
+import { ALIASES, KNOWN, MARKETS, MERCHANTS, PLACES, SPELLINGS, THINGS, alsoCalled, canonical, fold, squash, wordsOf } from "../src/lib/words.ts"
 
 const phrases = (list: Record<string, string>) => Object.entries(list).flatMap(([category, text]) => text.split(",").map((p) => ({ category, phrase: p.trim() })))
 const places = phrases(PLACES)
@@ -64,12 +64,28 @@ test("one name, many spellings", () => {
     burger: ["burgers"],
     sandwich: ["sandwiches"],
     pinya: ["pinya", "Piñya"],
+    load: ["nagpaload", "magpaload", "paload"],
+    grab: ["nag-grab", "naggrab", "mag grab"],
+    pasta: ["nagpasta"],
   }
   for (const [name, ways] of Object.entries(same)) for (const way of ways) assert.equal(canonical(fold(way)), name, way)
 })
 
 test("words that aren't on the list, and short ones ending in s, stay as they are", () => {
-  for (const word of ["bus", "gas", "sss", "zzqx", "manang tess", "", "150"]) assert.equal(canonical(word), word)
+  for (const word of ["bus", "gas", "sss", "zzqx", "manang tess", "", "150", "magnum", "magazine", "nagoya", "mag"]) assert.equal(canonical(word), word)
+})
+
+test("all the names of one thing lead to the same list", () => {
+  for (const [a, b] of [
+    ["kape", "coffee"],
+    ["renta", "upa"],
+    ["mcdo", "mcdonalds"],
+    ["Meralco", "kuryente"],
+    ["nagkape", "coffees"],
+  ])
+    assert.deepEqual(alsoCalled(fold(a)), alsoCalled(fold(b)), `${a} and ${b}`)
+  assert.deepEqual(alsoCalled("zzqx"), ["zzqx"])
+  assert.ok(!alsoCalled("coffee").includes("tea"))
 })
 
 test("the guide's fine lines", () => {

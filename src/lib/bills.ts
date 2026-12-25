@@ -1,13 +1,14 @@
 // Bills: the ones you added, and the ones Tally finds in your entries. A bill keeps to a calendar, so it's found by its
 // dates: one due date is fitted per cadence, and every payment has to sit close to it. Measured with
 // `npm run eval:bills`.
-import { between, bookOf, type Spend } from "./book.ts"
+import { between, bookOf, type Book, type Spend } from "./book.ts"
 import { keyOf } from "./categories.ts"
 import { dayInMonth, dayNumber, dayOf, daysBetween, daysIn, fromDayNumber, monthOf, shiftDay, shiftMonth } from "./dates.ts"
 import { capitalize } from "./format.ts"
-import type { Cadence, Data, ExpenseId, PlannedBill } from "./model.ts"
+import type { Cadence, Data, Entry, ExpenseId, PlannedBill } from "./model.ts"
 import { nameWords } from "./items.ts"
-import { MARKETS, fold, wordsOf } from "./words.ts"
+import { isMonthName } from "./when.ts"
+import { MARKETS, alsoCalled, fold, wordsOf } from "./words.ts"
 
 export type Bill = {
   key: string // the item for a found bill, the folded name for a planned one
@@ -26,6 +27,8 @@ export type Bill = {
   change: { from: number; to: number } | null // a new price, once it's been paid twice
   times: number | null // how many payments there are, for one that ends
   left: number | null // how many of those are still to come, `due` included. 0 once it's over
+  item?: string // entries about this pay it too, whatever the bill is called (see PlannedBill)
+  since?: number // for a single payment: when it was written down. What was bought before that isn't it
 }
 
 /** Days from one payment to the next, how far a payment may sit from its due date, and how many make a pattern. */
@@ -146,25 +149,48 @@ const begins = (text: string, name: string) => text === name || text.startsWith(
 /** A note as a planned bill's name is compared: its words, or the whole of it when it has none ("🏠"). */
 const nameKey = (text: string) => wordsOf(text).join(" ") || fold(text).trim()
 
+/** Words around a bill's name that don't change which bill it is, like the names of months: "bayad sa renta", "december rent". */
+const AROUND = new Set("bayad nagbayad binayaran nabayaran paid pay payment bill bills monthly month this last for the my our sa ng na ko para".split(" "))
+/** What a bill or a note is about: its words without the ones around them, each by the first of its names, in no order. */
+const about = (text: string) => new Set(text.split(" ").flatMap((w) => (AROUND.has(w) || isMonthName(w) || /^\d+$/.test(w) ? [] : alsoCalled(w)[0].split(" "))))
+
 /** Less than this part of a planned bill isn't a payment of it: "globe load 50" doesn't settle a ₱1,699 plan. */
 const ENOUGH = 0.4
+/** With other words in the note, the amount has to be this close: "renta kay aling nena" is the rent, "van rent" isn't. */
+const CLOSE = 0.2
+
+type Payable = Pick<Bill, "source" | "key" | "amount" | "item" | "since"> & Partial<Pick<Bill, "due" | "last">>
+/** How far from its date a payment may be, as a part of the time between two. */
+const nearDays = (every: Cadence) => Math.floor(TIMING[every].days / 3)
+/** How long a planned bill waits for a payment that never came. A yearly one isn't due again every month until next year. */
+const LATE_DAYS = 31
 
 /** Tells whether a spend is a payment of this bill. */
-export function paymentOf(bill: Pick<Bill, "source" | "key" | "amount">): (spend: Pick<Spend, "item" | "note" | "amount">) => boolean {
-  const { key } = bill
+export function paymentOf(bill: Payable): (spend: Pick<Spend, "item" | "note" | "amount" | "date" | "at">) => boolean {
+  const { key, since, due = "", last } = bill
   if (bill.source === "found") return (s) => s.item === key
-  // A notebook repeats its notes, so each different one is compared once.
-  const known = new Map<string, boolean>()
-  return ({ item, note, amount }) => {
+  // How much of the bill a note has to be for: none of it when the note has nothing to do with it. A notebook repeats its
+  // notes, so each different one is compared once.
+  const known = new Map<string, "no" | "enough" | "close">()
+  const wanted = about(key)
+  const compare = (note: string, item: string) => {
+    const text = nameKey(note)
+    // "netflix" pays "Netflix Premium" too, but "water" doesn't pay the "Water bill".
+    if (key && (begins(text, key) || begins(item, key) || (BILLERS.has(text) && begins(key, text)))) return "enough"
+    const said = about(text)
+    if (!wanted.size || ![...wanted].every((w) => said.has(w))) return "no"
+    return said.size === wanted.size ? "enough" : "close"
+  }
+  return ({ item, note, amount, date, at }) => {
+    const same = !!bill.item && item === bill.item
+    // Something kept for one day is paid once: from that day on, or early if it was already written down. The same thing
+    // bought last week, or again next week, isn't it.
+    if (since !== undefined && (last ? date !== last : date < due ? at < since && !same : daysBetween(due, date) > LATE_DAYS)) return false
+    if (same) return true
     if (amount < bill.amount * ENOUGH) return false
-    let is = known.get(note)
-    if (is === undefined) {
-      const text = nameKey(note)
-      // "netflix" pays "Netflix Premium" too, but "water" doesn't pay the "Water bill".
-      is = !!key && (begins(text, key) || begins(item, key) || (BILLERS.has(text) && begins(key, text)))
-      known.set(note, is)
-    }
-    return is
+    if (!known.has(note)) known.set(note, compare(note, item))
+    const is = known.get(note)
+    return is === "enough" || (is === "close" && Math.abs(amount - bill.amount) <= bill.amount * CLOSE)
   }
 }
 
@@ -172,17 +198,16 @@ const monthEnd = (today: string) => dayInMonth(monthOf(today), 31)
 /** Whether the current period is paid for, given that the next payment is due on `due`. */
 const isPaid = (every: Cadence, last: string | null, due: string, today: string) => !!last && daysBetween(last, due) < TIMING[every].days * 1.5 && due > (isLong(every) ? monthEnd(today) : today)
 
-/** How long a planned bill waits for a payment that never came. A yearly one isn't due again every month until next year. */
-const LATE_DAYS = 31
-
 /**
  * A bill you added. Its date stays late until it's paid, the next one comes, or a month has gone by. An installment stops
- * after its last payment.
+ * after its last payment. `used` holds the entries that paid for something kept for one day, so one visit to the dentist
+ * doesn't settle two.
  */
-function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bill {
+function planned(plan: PlannedBill, book: Pick<Book, "spends" | "savings">, today: string, used: Set<string>): Bill {
   const { days } = TIMING[plan.every]
   const key = nameKey(plan.name)
-  const pays = paymentOf({ source: "planned", key, amount: plan.amount })
+  const own = { ...(plan.item ? { item: plan.item } : {}), ...(plan.times === 1 ? { since: plan.at } : {}) }
+  const pays = paymentOf({ source: "planned", key, amount: plan.amount, due: plan.from, ...own })
   const at = (k: number) => dateAt(plan.every, plan.from, k)
   let now = Math.floor(daysBetween(plan.from, today) / days)
   while (at(now + 1) <= today) now++
@@ -190,12 +215,19 @@ function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bi
   const times = plan.times ?? Infinity
   now = Math.min(now, times - 1)
 
-  const near = Math.floor(days / 3)
-  const payments = between(spends, shiftDay(at(now - 1), -near), monthEnd(today)).filter((s) => s.amount > 0 && pays(s))
+  // A single payment may come as early as you like.
+  const near = plan.times === 1 ? 400 : nearDays(plan.every)
+  const during = <T extends { date: string }>(list: readonly T[]) => between(list, shiftDay(at(now - 1), -near), monthEnd(today))
+  // Money put aside pays one too: a paluwagan, a fund you add to every month.
+  const payments = [...during(book.spends), ...during(book.savings)]
+    .filter((s) => s.amount > 0 && pays(s) && !(plan.times === 1 && used.has(s.id)))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
   const paidOn = (date: string) => payments.findLast((s) => Math.abs(daysBetween(date, s.date)) <= near)?.date
   let last = paidOn(at(now)) ?? paidOn(at(now - 1)) ?? null
   let next = Math.max(now, 0) // never before the date you gave
   for (let paid = paidOn(at(next)); paid && next < times; paid = paidOn(at(++next))) last = paid
+  const once = plan.times === 1 && last ? payments.find((s) => s.date === last) : undefined
+  if (once) used.add(once.id)
   if (next < times && daysBetween(at(next), today) > LATE_DAYS) next++
   const over = next >= times
   const due = at(over ? times - 1 : next)
@@ -216,6 +248,7 @@ function planned(plan: PlannedBill, spends: readonly Spend[], today: string): Bi
     change: null,
     times: plan.times ?? null,
     left: plan.times ? times - Math.min(next, times) : null,
+    ...own,
   }
 }
 
@@ -325,7 +358,39 @@ function look(data: Data, plans: readonly Bill[], today: string): Bill[] {
   return found.sort((a, b) => b.strength - a.strength || b.bill.amount - a.bill.amount).map((f) => f.bill)
 }
 
-const plansOf = (data: Data, today: string) => (data.planned ?? []).map((p) => planned(p, bookOf(data.entries).spends, today))
+function plansOf(data: Data, today: string): Bill[] {
+  const used = new Set<string>()
+  return [...(data.planned ?? [])].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)).map((p) => planned(p, bookOf(data.entries), today, used))
+}
+
+/** Something typed for a day that hasn't come: a bill with one payment, named after its note. */
+export function keptFor(data: Data, draft: Pick<Entry, "note" | "amount" | "category" | "own">, date: string, id: string, at: number): PlannedBill {
+  const taken = new Set((data.planned ?? []).map((p) => fold(p.name.trim())))
+  let name = draft.note
+  for (let n = 2; taken.has(fold(name)); n++) name = `${draft.note} ${n}`
+  return { id, name, amount: draft.amount, category: draft.category as ExpenseId, ...(draft.own ? { own: draft.own } : {}), every: "month", from: date, times: 1, at }
+}
+
+/** The bill you already have that something typed for a day ahead would count a second time. */
+export const alreadyDue = (data: Data, { note, amount }: Pick<Entry, "note" | "amount">, date: string, today: string): Bill | undefined =>
+  billsOf(data, today).find(
+    // Two things kept for two days are two things, however alike.
+    (b) => b.left !== 0 && Math.abs(daysBetween(b.due, date)) <= (b.since === undefined ? nearDays(b.every) : 0) && paymentOf(b)({ item: nameWords(note).join(" "), note, amount, date, at: Infinity })
+  )
+
+/**
+ * A planned bill that an entry of exactly its amount may have paid under a name Tally doesn't connect with it. Worth
+ * asking about: until it's settled, the money is set aside a second time.
+ */
+export function mayHavePaid(data: Data, entry: Entry, today: string): { plan: PlannedBill; item: string } | undefined {
+  const spend = bookOf(data.entries).spends.find((s) => s.id === entry.id)
+  if (!spend || spend.base !== "bills" || !spend.whole) return
+  const bills = billsOf(data, today)
+  if (bills.some((b) => paymentOf(b)(spend))) return
+  const bill = bills.find((b) => b.source === "planned" && !b.paid && b.amount === spend.amount && Math.abs(daysBetween(b.due, spend.date)) <= nearDays(b.every))
+  const plan = bill && data.planned?.find((p) => p.name === bill.name)
+  return plan && { plan, item: spend.item }
+}
 
 /** Your bills, soonest due first: the ones you added, and the ones the entries are sure about. A finished one stays for its last month. */
 export function billsOf(data: Data, today: string): Bill[] {

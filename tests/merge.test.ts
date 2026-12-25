@@ -69,7 +69,16 @@ function anyNotebook(r: Random): Data {
   if (r.chance(0.7)) data.stamps = record(["goal", "carry", ...ITEMS.map((i) => `bill:${i}`)], 0.6, () => r.int(1, 3))
   if (r.chance(0.5)) data.votes = some(["t1", "t2", "t3"], 0.6, (id): TipVote => ({ id, kind: "limit", vote: r.pick([1, -1]), at: r.int(1, 3), features: { spent: r.int(1, 2) } }))
   if (r.chance(0.5))
-    data.planned = some(["p1", "p2"], 0.6, (id): PlannedBill => ({ id, name: r.pick(ITEMS), amount: r.int(1, 2) * 1000, category: "bills", every: "month", from: "2026-12-05", at: r.int(1, 4) }))
+    data.planned = some(["p1", "p2"], 0.6, (id): PlannedBill => ({
+      id,
+      name: r.pick(ITEMS),
+      amount: r.int(1, 2) * 1000,
+      category: "bills",
+      every: "month",
+      from: "2026-12-05",
+      ...(r.chance(0.4) ? { item: r.pick(ITEMS) } : {}),
+      at: r.int(1, 4),
+    }))
   if (r.chance(0.5)) data.checks = some(["k1", "k2"], 0.6, (id): Check => ({ id, of: r.pick(["cash", "savings"] as const), date: day(r), at: r.int(1, 4), amount: r.int(-1, 2) * 1000 }))
   if (r.chance(0.5))
     data.categories = some(["own:x", "own:y", "food"], 0.6, (id): CategorySetting => ({
