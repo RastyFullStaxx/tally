@@ -114,7 +114,7 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
         <PaceChart month={month} daily={now.daily} day={dayOf(today)} budget={plan?.available ?? null} forecast={forecast} />
         <InOut month={now} going />
       </Card>
-      {top.length > 1 && <AdviceCards top={top.slice(1)} more={more} today={today} votes={data.votes} onVote={vote} />}
+      {(top.length > 1 || more.length > 0) && <AdviceCards top={top.slice(1)} more={more} today={today} votes={data.votes} onVote={vote} />}
     </>
   )
 }
