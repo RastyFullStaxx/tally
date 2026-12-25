@@ -173,10 +173,10 @@ test("the spreadsheet adds up to what Tally says, and can't run a formula", () =
     ...sampleNotebook("2026-12-25").entries,
   ]
   const csv = toCsv(entries)
-  assert.ok(csv.startsWith("\uFEFFDate,Type,Category,Note,Amount,Full amount,Entry\r\n"))
+  assert.ok(csv.startsWith("\uFEFFDate,Type,Category,Note,Amount,Full amount,Entry,Goal,Paid from savings\r\n"))
   assert.ok(csv.includes("'=HYPERLINK(1)") && csv.includes('"dinner, ""late"""'))
   const rows = csv.trim().split("\r\n").slice(1)
-  const sum = (type: string) => rows.filter((r) => r.split(",")[1] === type).reduce((n, r) => n + Math.round(Number(/,(\d+\.\d\d),\d+\.\d\d,[^,]+$/.exec(r)![1]) * 100), 0)
+  const sum = (type: string) => rows.filter((r) => r.split(",")[1] === type).reduce((n, r) => n + Math.round(Number(/,(\d+\.\d\d),\d+\.\d\d,[^,]+,[^,]*,[^,]*$/.exec(r)![1]) * 100), 0)
   const book = bookOf(entries)
   assert.equal(
     sum("Expense") - sum("Refund"),
@@ -187,4 +187,7 @@ test("the spreadsheet adds up to what Tally says, and can't run a formula", () =
     [...book.months.values()].reduce((n, m) => n + m.income, 0)
   )
   assert.equal(sum("To Ana"), 380000)
+  const phone = entry("p", 12000, { note: "phone and case", category: "shopping", goal: "g", covered: 1000000, parts: [{ category: "other", amount: 100000 }] })
+  const paid = toCsv([phone], undefined, [{ id: "g", name: "Phone", amount: 1000000, at: 1 }]).trim().split("\r\n").slice(1) // prettier-ignore
+  assert.deepEqual(paid.map((r) => r.split(",").slice(-2)), [["Phone", "10000.00"], ["Phone", ""]]) // prettier-ignore
 })

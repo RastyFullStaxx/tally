@@ -6,12 +6,13 @@ import { DownIcon } from "@/components/icons"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Button } from "@/components/ui/Button"
 import { Hero } from "@/components/ui/Hero"
+import { between, bookOf, total } from "@/lib/book"
 import { budgetFor } from "@/lib/budget"
 import { dayName, dayOf, longDate, monthName, monthOf, shiftDay } from "@/lib/dates"
 import { dayLine } from "@/lib/day"
 import { count, formatPeso } from "@/lib/format"
 import { withoutQuiet, withQuiet } from "@/lib/ledger"
-import { spending, type Data } from "@/lib/model"
+import { type Data } from "@/lib/model"
 import { EntryLine } from "@/screens/EntryLine"
 import { change } from "@/store/notebook"
 import { goTo, openSheet, showDay, startLine, useUi } from "@/store/ui"
@@ -23,7 +24,7 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
   const date = picked && picked < today ? picked : today
   const lines = useMemo(() => data.entries.filter((e) => e.date === date).sort((a, b) => b.createdAt - a.createdAt), [data.entries, date])
   const line = useMemo(() => dayLine(data, date, today), [data, date, today])
-  const spent = lines.reduce((n, e) => n + spending(e).reduce((m, s) => m + s.amount, 0), 0)
+  const spent = total(between(bookOf(data.entries).spends, date, date))
   const quiet = data.quiet?.includes(date)
   const show = (next: string) => showDay(next >= today ? null : next)
 

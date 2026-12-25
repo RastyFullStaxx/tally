@@ -8,7 +8,7 @@ import { categoriesOf } from "@/lib/categories"
 import { localDate } from "@/lib/dates"
 import { settle } from "@/lib/ledger"
 import { changed, merge, readData } from "@/lib/merge"
-import { EMPTY, isEmpty, type Data } from "@/lib/model"
+import { EMPTY, isEmpty, type Data, type SavingGoal } from "@/lib/model"
 import { readMirror, writeMirror } from "@/store/mirror"
 
 const KEY = "tally:v1"
@@ -199,4 +199,7 @@ const subscribe = (listener: () => void) => {
 
 export const useNotebook = () => useSyncExternalStore(subscribe, () => state)
 /** The categories in use, under the names you gave them. */
+const NO_GOALS: SavingGoal[] = []
+/** What you're saving for, for the lists that name it. */
+export const useGoals = () => useSyncExternalStore(subscribe, () => state.data.goals ?? NO_GOALS)
 export const useCategories = () => useSyncExternalStore(subscribe, () => categoriesOf(state.data.categories))

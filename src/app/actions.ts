@@ -5,9 +5,10 @@ import { alreadyDue, billsOf, keptFor, mayHavePaid } from "@/lib/bills"
 import { bookOf } from "@/lib/book"
 import { savingsNow, unlogged } from "@/lib/cash"
 import { localDate, fullDate, longDate, monthOf } from "@/lib/dates"
-import { capitalize, formatPeso } from "@/lib/format"
+import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
+import { goalOf, savingsOf } from "@/lib/goals"
 import { addEntries, editEntry, logMissing, newEntry, removeEntries, restoreEntries, withBill, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
-import { FIRST_GOAL, isLoan, isSaving, othersShare, type Entry, type SavingGoal } from "@/lib/model"
+import { FIRST_GOAL, fromSavings, isLoan, isSaving, othersShare, type Data, type Entry, type SavingGoal } from "@/lib/model"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
@@ -36,8 +37,9 @@ function afterSaving(entry: Entry, shown: string) {
       )
     if (!isLoan(entry)) return say(`${formatPeso(share.amount)} to get back from the others.`)
   }
-  if (isSaving(entry) && entry.income && savingsNow(data, entry.date).amount < 0)
+  if (((isSaving(entry) && entry.income) || fromSavings(entry)) && savingsNow(data, entry.date).amount < 0)
     return say("That's more than you've logged as saved.", { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
+  if (goalMet(data, entry)) return
   const paid = mayHavePaid(data, entry, localDate())
   if (paid)
     return say(`Was this ${capitalize(paid.plan.name)}?`, {
@@ -51,6 +53,29 @@ function afterSaving(entry: Entry, shown: string) {
   const odd = oddAmount(data.entries, entry)
   if (odd) return say(describeOdd(odd, entry.amount), { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
   if (entry.date !== shown) say(`Saved to ${fullDate(entry.date)}.`, { label: "Go there", run: () => showDay(entry.date === localDate() ? null : entry.date) })
+}
+
+/** Says so when a saving completes its goal, or when the goal was just bought. Tells whether it said anything. */
+function goalMet(data: Data, entry: Entry): boolean {
+  if (!isSaving(entry) && !entry.goal) return false
+  const id = goalOf(entry, data.goals ?? [])
+  const pot = savingsOf(data, localDate()).goals.find((g) => g.goal.id === id)
+  if (!pot?.goal.amount || pot.goal.done || pot.goal.again) return false
+  const { goal, saved } = pot
+  if (isSaving(entry) && !entry.income && saved >= goal.amount && saved - entry.amount < goal.amount) {
+    say(`${goal.name} is all there: ${formatPesoWhole(goal.amount)}.`, { label: "See it", run: () => openSheet({ kind: "goals", id: goal.id }) })
+    return true
+  }
+  // Half of it or more: this was the thing itself, not something small that goes with it.
+  if (fromSavings(entry) * 2 < goal.amount) return false
+  say(`Paid from ${goal.name}. Finished with that goal?`, {
+    label: "Yes",
+    run: () => {
+      change((d) => withGoal(d, { ...goal, done: localDate(), at: Date.now() }))
+      say(`${goal.name} is finished.`, { label: "Undo", run: () => (change((d) => withGoal(d, { ...goal, at: Date.now() })), hush()) })
+    },
+  })
+  return true
 }
 
 /** Keeps something typed for a day that hasn't come yet. It's a bill until it's logged, so nothing counts as spent. */
@@ -121,9 +146,11 @@ export function saveGoal(goal: Omit<SavingGoal, "id" | "at"> & { id?: string }):
   return id
 }
 
-/** The same thing again, today. */
-export function repeatEntry({ amount, income, note, category, own, parts, people }: Entry) {
-  const entry = make({ amount, income, note, category, ...(own ? { own } : {}), ...(parts ? { parts } : {}), ...(people ? { people } : {}) }, localDate())
+/** The same thing again, today. A saving goes to the same goal. What savings paid for once isn't paid by them again. */
+export function repeatEntry(same: Entry) {
+  const { amount, income, note, category, own, parts, people, goal } = same
+  const kept = isSaving(same) && goal && currentData().goals?.some((g) => g.id === goal && !g.done)
+  const entry = make({ amount, income, note, category, ...(own ? { own } : {}), ...(parts ? { parts } : {}), ...(people ? { people } : {}), ...(kept ? { goal } : {}) }, localDate())
   change((d) => addEntries(d, [entry]))
   say(`Logged ${note || "it"} again today, ${formatPeso(amount)}.`, { label: "Undo", run: () => removeMany([entry]) })
 }

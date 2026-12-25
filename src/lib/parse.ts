@@ -3,13 +3,14 @@
 // that doesn't fully match one is read as an ordinary line. Pure, so `npm test` runs it under plain Node.
 import { BUILT_IN, filedUnder, type Categories } from "./categories.ts"
 import { longDate } from "./dates.ts"
-import { isExpense, othersShare, type Entry, type ExpenseId, type Part } from "./model.ts"
+import { isExpense, othersShare, type Entry, type ExpenseId, type Part, type SavingGoal } from "./model.ts"
 import { formatPeso } from "./format.ts"
+import { goalNamed } from "./goals.ts"
 import { readPeople, takeSplit, type Known } from "./people-line.ts"
 import { isMonthName, readDate, takeDate } from "./when.ts"
 import { KNOWN, MARKETS, MERCHANTS, canonical, fold, wordsOf } from "./words.ts"
 
-export type Draft = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people">
+export type Draft = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people" | "goal" | "covered">
 
 export type Reading =
   // date: only when the line names another day. maybeIn: it's read as spending, and its words could also mean it came in
@@ -22,7 +23,11 @@ type EntryReading = Extract<Reading, { kind: "entry" }>
 
 /** Picks a category for a note, by its key. */
 export type Guess = (note: string, amount: number) => string
-export type Context = { today: string; guess?: Guess; people?: Known; categories?: Categories }
+/** What's put aside, in all and for each goal, so a line can name one and say how much of a price it covers. */
+export type Pots = { total: number; goals: readonly { goal: Pick<SavingGoal, "id" | "name" | "done" | "amount">; saved: number }[] }
+export type Context = { today: string; guess?: Guess; people?: Known; categories?: Categories; savings?: Pots }
+
+const NO_POTS: Pots = { total: 0, goals: [] }
 
 /** The largest amount a line can hold: ₱999,999,999. Past that it's a typo, and money stops being exact. */
 export const MAX_AMOUNT = 99_999_999_900
@@ -88,6 +93,8 @@ const TAKING = "galing kuha kinuha kumuha nakuha bawas binawas binawasan nabawas
 /** Money leaving the savings: "from savings", "kuha sa ipon", "used my savings". "Save 500 from salary" still goes in. */
 const FROM_SAVINGS = new RegExp(`\\b(?:from|${TAKING.replaceAll(" ", "|")})(?: (?:my|our|the|some|sa|ng|ko|ako|kay|ang))* (?:savings?|ipon)\\b|\\b(?:savings|ipon) out\\b`)
 const OUT_WORDS = set(`${TAKING} out ako`)
+/** With one of these the money only came out: what it was for is still to be bought. "Used my savings for" says it was. */
+const TAKES = set("kuha kinuha kumuha nakuha bawas binawas binawasan nabawasan bumawas took take taken out move moved lipat nilipat naglipat borrow borrowed hiram hiniram humiram")
 // Joining words left out of a savings note: "2000 to savings" needs none, "ipon para sa laptop" is "laptop".
 const SAVING_FILLER = set("to into in from for my the put move moved transfer transferred add added deposit deposited sa para ng nag mag ko galing")
 /** Paluwagan is money your group holds for you: put aside each turn, and yours again when your turn to collect comes. */
@@ -128,6 +135,30 @@ function nothingToLog(words: string[]): string | null {
   if (/\b(?:ni|si|kay)\b/.test(text)) return null
   const shop = words.find((w) => MARKETS.has(canonical(w)) || KNOWN.get(canonical(w)) === "shopping")
   return shop && words.some((w) => GAVE_BACK.has(w)) && !words.some((w) => FEES.has(w)) ? `For money back, type refund: refund 500 ${shop}` : null
+}
+
+/**
+ * What a line takes out of savings, and what it was for: "laptop 45000 from savings" bought a laptop, and "500 from japan
+ * trip" only takes from that goal. `goal` is set when the line names one. Null when nothing comes out, or when only the
+ * savings words say so and nothing was bought: those are read with the other savings lines.
+ */
+function takenFrom(note: string, { goals }: Pots, people: Known): { goal: string | null; bought: string } | null {
+  const lower = wordsOf(note)
+  const open = goals.filter(({ goal }) => !goal.done && !people.some((p) => fold(p.name) === fold(goal.name))).map(({ goal }) => goal)
+  let [said, from] = [new RegExp(FROM_SAVINGS.source, "i").exec(note), null as string | null]
+  for (const goal of open) {
+    const name = goal.name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+") // prettier-ignore
+    const named = new RegExp(
+      `\\b(?:from|galing|(?:${TAKING.replaceAll(" ", "|")}) (?:from|sa))(?: (?:my|our|the|sa|ng|ko))* ${name}(?: (?:savings?|ipon|fund|goal)(?=\\s|$)|(?=$| (?:for|para|pang) ))`,
+      "i"
+    ).exec(note)
+    if (named && named[0].length > (from ? said![0].length : 0)) [said, from] = [named, goal.id]
+  }
+  if (!said) return null
+  const rest = `${note.slice(0, said.index)} ${note.slice(said.index + said[0].length)}`.trim().replace(/^(?:for|on|para|pang|sa|ng|kay)(?:\s+(?:sa|kay|the|my|a))*\s+/i, "")
+  const bought = noteOf(rest.split(/\s+/))
+  const only = lower.some((w) => TAKES.has(w) || MOVED.has(w) || WITHDRAW_WORDS.has(w)) || wordsOf(bought).every((w) => ACCOUNTS.has(w) || SAVE_WORDS.has(w) || w === "cash")
+  return only ? (from ? { goal: from, bought: "" } : null) : { goal: from ?? goalNamed(bought, open), bought }
 }
 
 /** The built-in guess: the category of the longest phrase Tally knows in the note, else Other. */
@@ -318,7 +349,7 @@ export function readLine(text: string, context: Context): Reading {
 }
 
 /** Reads the words of a line once its date is out. */
-function readWords(words: string[], { today, guess = keywordCategory, people = [], categories = BUILT_IN }: Context): Reading {
+function readWords(words: string[], { today, guess = keywordCategory, people = [], categories = BUILT_IN, savings = NO_POTS }: Context): Reading {
   const spentOn = (note: string, amount: number) => filedUnder(guess(note, amount), categories)
   const line = words.join(" ")
   const entry = (draft: Draft): EntryReading => ({ kind: "entry", draft, date: null })
@@ -355,6 +386,23 @@ function readWords(words: string[], { today, guess = keywordCategory, people = [
     return entry({ amount, income: collected, note: said.join(" "), category: "savings" })
   }
 
+  const taken = found.plus ? null : takenFrom(note, savings, people)
+  if (taken) {
+    const pot = savings.goals.find((g) => g.goal.id === taken.goal)
+    if (!taken.bought) return entry({ amount, income: true, note: pot!.goal.name.toLowerCase(), category: "savings", goal: pot!.goal.id })
+    const key = guess(taken.bought, amount)
+    // What isn't there can't have paid for it. With nothing logged there, your word is all there is.
+    const held = pot ? pot.saved : savings.total
+    return entry({
+      amount,
+      income: false,
+      note: taken.bought,
+      ...filedUnder(key === "income" ? "other" : key, categories),
+      goal: pot?.goal.id ?? "",
+      ...(held > 0 && held < amount ? { covered: held } : {}),
+    })
+  }
+
   const plus = (found.plus ||= RECEIVED.has(lower[0]))
   const passed = found.rest.length ? readPeople(found, note, people) : null
   if (passed && passed !== "maybe") return "hint" in passed ? hint(passed.hint) : entry(passed)
@@ -362,12 +410,16 @@ function readWords(words: string[], { today, guess = keywordCategory, people = [
   const moves = (w: string) => SAVE_WORDS.has(w) || (WITHDRAW_WORDS.has(w) && !lower.some((x) => FEES.has(x)))
   // "save more" is SaveMore, the supermarket.
   if (lower.some(moves) && !/\bsave\s+more\b/i.test(note)) {
-    const taken = FROM_SAVINGS.test(lower.join(" "))
-    const label = note.split(/\s+/).filter((w) => {
-      const word = wordsOf(w)[0] ?? ""
-      return !moves(word) && !SAVING_FILLER.has(word) && !(taken && OUT_WORDS.has(word))
-    })
-    return entry({ amount, income: taken || lower.some((w) => WITHDRAW_WORDS.has(w)), note: label.join(" "), category: "savings" })
+    const out = FROM_SAVINGS.test(lower.join(" "))
+    const label = note
+      .split(/\s+/)
+      .filter((w) => {
+        const word = wordsOf(w)[0] ?? ""
+        return !moves(word) && !SAVING_FILLER.has(word) && !(out && OUT_WORDS.has(word))
+      })
+      .join(" ")
+    const goal = goalNamed(label, savings.goals.map((g) => g.goal)) // prettier-ignore
+    return entry({ amount, income: out || lower.some((w) => WITHDRAW_WORDS.has(w)), note: label, category: "savings", ...(goal ? { goal } : {}) })
   }
   if (lower.some((w) => REFUND_WORDS.has(w))) {
     const about = lower.filter((w) => !REFUND_WORDS.has(w)).join(" ")
@@ -434,6 +486,18 @@ function runs(piece: string, today: string): string[] {
 
 const JOINED = /[,;]\s+|\s+(?:and|at|tsaka|saka|pati|plus|\+)\s+/i
 
+/** "save 500 laptop, 300 japan": one saving for each goal. Null unless every piece names its own. */
+function forEachGoal(words: string[], context: Context): EntryReading[] | null {
+  if (!context.savings?.goals.length || !SAVE_WORDS.has(fold(words[0] ?? ""))) return null
+  const pieces = words
+    .slice(1)
+    .join(" ")
+    .split(JOINED)
+    .flatMap((p) => runs(p, context.today))
+  const readings = pieces.map((p) => readLine(`save ${p}`, context)).filter((r): r is EntryReading => r.kind === "entry" && r.draft.category === "savings" && !r.draft.income && !!r.draft.goal)
+  return pieces.length > 1 && new Set(readings.map((r) => r.draft.goal)).size === pieces.length ? readings : null
+}
+
 /**
  * Several entries typed on one line: "lunch 150, coffee 90", "jeep 13 tricycle 20". Null unless every piece is words with
  * a price, all on the same side, so "gifts 500, 10 kids" and "fish and chips 200" stay one entry. A date at either end is
@@ -443,6 +507,8 @@ export function readMany(text: string, context: Context): EntryReading[] | null 
   if (text.includes(":")) return null
   const { words, date } = takeDate(split(text), context.today, isAmount, true)
   if (date && date > context.today) return null
+  const saved = forEachGoal(words, context)
+  if (saved) return saved.map((r) => ({ ...r, date: r.date ?? date }))
   for (const between of [JOINED, /[,;]\s+/]) {
     const pieces = words
       .join(" ")

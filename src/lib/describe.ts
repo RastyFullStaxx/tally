@@ -1,11 +1,11 @@
 // Entries and readings in words, for the line's preview and for every list.
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { formatPeso } from "./format.ts"
-import { isExpense, isIncome, isLoan, isRefund, isSaving, mine, spending, type Entry } from "./model.ts"
-import { pricesIn, type Draft } from "./parse.ts"
+import { fromSavings, isExpense, isIncome, isLoan, isRefund, isSaving, mine, spending, type Entry, type SavingGoal } from "./model.ts"
+import { pricesIn, type Draft, type Pots } from "./parse.ts"
 import { fold } from "./words.ts"
 
-type Line = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people">
+type Line = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people" | "goal" | "covered">
 
 const names = (e: Line) =>
   (e.people ?? [])
@@ -26,13 +26,23 @@ export function labelOf(e: Line, categories: Categories = BUILT_IN): string {
   return categories.get(keyOf(e)).name
 }
 
+/** Which savings an entry went into, or was paid from. Null when it has nothing to do with them, or its note says it. */
+function potOf(e: Line, goals: readonly Pick<SavingGoal, "id" | "name">[]): string | null {
+  const name = goals.find((g) => g.id === e.goal)?.name
+  const from = fromSavings(e)
+  if (from) return `${from < e.amount ? `${formatPeso(from)} of it` : "Paid"} from ${name ?? "savings"}`
+  return isSaving(e) && name && fold(name) !== fold(e.note) ? `${e.income ? "From" : "For"} ${name}` : null
+}
+
 /** The extra line under an entry that isn't a plain one, or null. */
-export function detailOf(e: Line, categories: Categories = BUILT_IN): string | null {
+export function detailOf(e: Line, categories: Categories = BUILT_IN, goals: readonly Pick<SavingGoal, "id" | "name">[] = []): string | null {
   const people = e.people?.length ? names(e) : ""
   if (isLoan(e)) return e.income ? `From ${people}` : `To ${people}`
   const bits: string[] = []
   if (people) bits.push(isIncome(e) ? `${formatPeso(e.amount)} in all, some from ${people}` : `Your share of ${formatPeso(e.amount)}, with ${people}`)
   if (e.parts?.length) bits.push(partsOf(e, categories))
+  const pot = potOf(e, goals)
+  if (pot) bits.push(pot)
   return bits.length ? bits.join(". ") : null
 }
 
@@ -46,7 +56,14 @@ export function amountOf(e: Line): { text: string; tone: "ink" | "mint" | "lime"
 }
 
 /** What a line does when it's more than plain spending or income, or null. */
-function meaningOf(d: Draft, categories: Categories): string | null {
+function meaningOf(d: Draft, categories: Categories, savings: Pots): string | null {
+  const pot = savings.goals.find((g) => g.goal.id === d.goal)
+  if (pot && isSaving(d)) {
+    const { name, amount } = pot.goal
+    return `${name} then has ${formatPeso(Math.max(0, pot.saved + (d.income ? -d.amount : d.amount)))}${!d.income && amount ? ` of ${formatPeso(amount)}` : ""}`
+  }
+  const from = fromSavings(d)
+  if (from) return `${potOf(d, savings.goals.map((g) => g.goal))}${from < d.amount ? ", the rest from this month" : ", not from your budget"}` // prettier-ignore
   const people = d.people?.length ? names(d) : ""
   if (isLoan(d)) return d.income ? `From ${people}, not income` : `To ${people}, not spending`
   if (people) return isExpense(d) ? `Your share of ${formatPeso(d.amount)}, with ${people}` : `The rest of ${formatPeso(d.amount)} was owed to you by ${people}`
@@ -57,9 +74,9 @@ function meaningOf(d: Draft, categories: Categories): string | null {
 }
 
 /** What to know about a line before it's saved. Null for a plain one: its chip says enough. */
-export function previewOf(d: Draft, today: string, categories: Categories = BUILT_IN): string | null {
+export function previewOf(d: Draft, today: string, categories: Categories = BUILT_IN, savings: Pots = { total: 0, goals: [] }): string | null {
   // A number that looks like a price and doesn't count has to say so.
   const prices = pricesIn(d.note, today)
   const left = prices.length ? `${prices.join(" and ")} ${prices.length > 1 ? "stay" : "stays"} in the note` : null
-  return [meaningOf(d, categories), left].filter(Boolean).join(". ") || null
+  return [meaningOf(d, categories, savings), left].filter(Boolean).join(". ") || null
 }

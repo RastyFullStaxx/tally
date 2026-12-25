@@ -7,10 +7,12 @@ import { bookOf, monthBook } from "../src/lib/book.ts"
 import { budgetPlan, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow } from "../src/lib/cash.ts"
 import { shiftDay, shiftMonth } from "../src/lib/dates.ts"
+import { detailOf, previewOf } from "../src/lib/describe.ts"
 import { goalNamed, paceOf, reachOf, savingsOf } from "../src/lib/goals.ts"
 import { withGoal, withoutGoal } from "../src/lib/ledger.ts"
 import { readData } from "../src/lib/merge.ts"
 import type { Data, Entry, SavingGoal } from "../src/lib/model.ts"
+import { readLine, readMany, type Pots } from "../src/lib/parse.ts"
 
 const TODAY = "2026-12-10"
 let n = 0
@@ -198,4 +200,88 @@ test("only one goal takes the rest", () => {
       ["trip", true],
     ]
   )
+})
+
+const POTS: Pots = {
+  total: 6000000,
+  goals: [
+    { goal: { id: "lap", name: "Laptop", amount: 4500000 }, saved: 4000000 },
+    { goal: { id: "jp", name: "Japan trip", amount: 9000000 }, saved: 1500000 },
+    { goal: { id: "ef", name: "Emergency fund", amount: 0 }, saved: 0 },
+    { goal: { id: "old", name: "Phone", amount: 100, done: "2026-01-01" }, saved: 0 },
+  ],
+}
+/** A line about savings in a few words: what it is, how much, for what, and from which goal. */
+function says(line: string, savings: Pots | undefined = POTS): string {
+  const context = { today: TODAY, savings, people: [{ name: "Ana", balance: 0 }] }
+  return (readMany(line, context) ?? [readLine(line, context)])
+    .map((r) => {
+      if (r.kind !== "entry") return r.kind
+      const { category, income, amount, note, goal, covered } = r.draft
+      return [category === "savings" ? (income ? "out" : "in") : category, amount / 100, `(${note})`, goal === "" ? "savings" : goal, covered && covered / 100].filter((x) => x !== undefined).join(" ")
+    })
+    .join(" + ")
+}
+
+test("a line names its goal, going in and coming out", () => {
+  for (const [line, want] of Object.entries({
+    "save 500 laptop": "in 500 (laptop) lap",
+    "ipon 500 para sa japan": "in 500 (japan) jp",
+    "Save 500 emergency": "in 500 (emergency) ef",
+    "save 500": "in 500 ()",
+    "save 500 phone": "in 500 (phone)",
+    "save 500 laptop, 300 japan": "in 500 (laptop) lap + in 300 (japan) jp",
+    "save laptop 500 and japan 300 yesterday": "in 500 (laptop) lap + in 300 (japan) jp",
+    "save 500 laptop, 300 shoes": "in 500 (laptop, 300 shoes) lap",
+    "withdraw 500 laptop": "out 500 (laptop) lap",
+    "withdraw 500 from japan trip": "out 500 (japan trip) jp",
+    "500 from laptop": "out 500 (laptop) lap",
+    "took 500 from laptop fund": "out 500 (laptop) lap",
+    "kuha 500 sa ipon": "out 500 ()",
+  }))
+    assert.equal(says(line), want, line)
+})
+
+test("something bought with savings is spending that savings paid for", () => {
+  for (const [line, want] of Object.entries({
+    "laptop 39000 from savings": "shopping 39000 (laptop) lap",
+    "Laptop 45000 from savings": "shopping 45000 (Laptop) lap 40000",
+    "ticket 8000 from japan trip": "leisure 8000 (ticket) jp",
+    "hotel 20000 from japan trip fund": "leisure 20000 (hotel) jp 15000",
+    "used savings for medicine 700": "health 700 (medicine) savings",
+    "gamit ipon tuition 90000": "bills 90000 (tuition) savings 60000",
+    "medicine 700 from emergency fund": "health 700 (medicine) ef",
+    // Moving money isn't buying, and neither is lending it.
+    "transfer 500 from savings": "out 500 ()",
+    "took 500 from savings for laptop": "out 500 (laptop) lap",
+    "borrowed 500 from savings": "out 500 (borrowed)",
+    // What isn't savings stays what it was.
+    "used laptop 15000": "shopping 15000 (used laptop)",
+    "grab from laptop repair 200": "transport 200 (grab from laptop repair)",
+    "grab from office 200": "transport 200 (grab from office)",
+  }))
+    assert.equal(says(line), want, line)
+  assert.equal(says("laptop 39000 from savings", { total: 0, goals: [] }), "shopping 39000 (laptop) savings", "nothing logged there: your word counts")
+})
+
+test("a goal named like someone you know leaves their name to them", () => {
+  const savings: Pots = { total: 100000, goals: [{ goal: { id: "a", name: "Ana", amount: 100000 }, saved: 100000 }] }
+  const read = readLine("500 from ana", { today: TODAY, savings, people: [{ name: "Ana", balance: 50000 }] })
+  assert.ok(read.kind === "entry" && read.draft.people?.[0].name === "Ana")
+})
+
+test("what a saving does is said before it's saved, and what paid stays with the entry", () => {
+  const preview = (line: string) => {
+    const read = readLine(line, { today: TODAY, savings: POTS })
+    return read.kind === "entry" ? previewOf(read.draft, TODAY, undefined, POTS) : read.kind
+  }
+  assert.equal(preview("save 500 laptop"), "Laptop then has ₱40,500 of ₱45,000")
+  assert.equal(preview("withdraw 500 laptop"), "Laptop then has ₱39,500")
+  assert.equal(preview("laptop 39000 from savings"), "Paid from Laptop, not from your budget")
+  assert.equal(preview("laptop 45000 from savings"), "₱40,000 of it from Laptop, the rest from this month")
+  assert.equal(preview("medicine 700 from savings"), "Paid from savings, not from your budget")
+  const goals = POTS.goals.map((g) => g.goal)
+  assert.equal(detailOf({ ...save("2026-12-01", 500, "jp"), note: "bonus" }, undefined, goals), "For Japan trip")
+  assert.equal(detailOf({ ...save("2026-12-01", 500, "lap"), note: "laptop" }, undefined, goals), null, "its note says it")
+  assert.equal(detailOf({ ...save("2026-12-01", 500, "gone"), note: "x" }, undefined, goals), null)
 })

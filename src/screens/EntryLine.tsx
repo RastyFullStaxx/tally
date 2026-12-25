@@ -3,7 +3,6 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ClipboardE
 import { saveMany, saveReading } from "@/app/actions"
 import { CategoryChip } from "@/components/category"
 import { DownIcon, ReturnIcon } from "@/components/icons"
-import { savingsNow } from "@/lib/cash"
 import { keyOf } from "@/lib/categories"
 import { predictCategory, trainCategoryModel } from "@/lib/classifier"
 import { cx } from "@/lib/cx"
@@ -11,15 +10,16 @@ import { dayLabel, fullDate, longDate, monthShort } from "@/lib/dates"
 import { amountOf, labelOf, previewOf } from "@/lib/describe"
 import { formatPeso } from "@/lib/format"
 import { isExpense, isLoan, isSaving, type Entry } from "@/lib/model"
-import { BIG_AMOUNT, maybeIncome, parseAmount, readLine, readLines, readMany, type Reading } from "@/lib/parse"
+import { savingsOf } from "@/lib/goals"
+import { BIG_AMOUNT, maybeIncome, parseAmount, readLine, readLines, readMany, type Pots, type Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { usualLines } from "@/lib/usuals"
 import { halfTyped, keepHalfTyped } from "@/store/device"
-import { currentData, useCategories } from "@/store/notebook"
+import { useCategories, useNotebook } from "@/store/notebook"
 import { openSheet, useUi } from "@/store/ui"
 
 /** What the line will become, said before it's saved. `cameIn` saves it as income, for a line whose words don't say which it was. */
-function Preview({ reading, date, today, cameIn }: { reading: Exclude<Reading, { kind: "hint" }>; date: string; today: string; cameIn: (() => void) | null }) {
+function Preview({ reading, date, today, savings, cameIn }: { reading: Exclude<Reading, { kind: "hint" }>; date: string; today: string; savings: Pots; cameIn: (() => void) | null }) {
   const categories = useCategories()
   if (reading.kind === "balance")
     return (
@@ -31,7 +31,7 @@ function Preview({ reading, date, today, cameIn }: { reading: Exclude<Reading, {
   const on = reading.date ?? date
   const amount = amountOf(draft)
   const chip = <CategoryChip category={isLoan(draft) ? "other" : keyOf(draft)} label={labelOf(draft, categories)} />
-  const more = previewOf(draft, today, categories)
+  const more = previewOf(draft, today, categories, savings)
   if (reading.kind === "later")
     return (
       <>
@@ -42,7 +42,7 @@ function Preview({ reading, date, today, cameIn }: { reading: Exclude<Reading, {
         </p>
       </>
     )
-  const left = isSaving(draft) && draft.income ? savingsNow(currentData(), today).amount - draft.amount : -1
+  const left = isSaving(draft) && draft.income && !draft.goal ? savings.total - draft.amount : -1
   return (
     <>
       {isExpense(draft) && !isLoan(draft) ? (
@@ -85,7 +85,9 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   const categories = useCategories()
   const model = useMemo(() => trainCategoryModel(learned, categories), [learned, categories])
   const people = useMemo(() => peopleOf(entries), [entries])
-  const context = { today, people, categories, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
+  const data = useNotebook().data
+  const savings = useMemo(() => savingsOf(data, today), [data, today])
+  const context = { today, people, categories, savings, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
 
   const reading = text.trim() ? readLine(text, context) : null
   const many = text.trim() ? readMany(text, context) : null
@@ -195,7 +197,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
             {many.some((r) => r.date !== many[0].date) ? " on different days" : many[0].date && many[0].date !== date && ` on ${fullDate(many[0].date, today)}`}
           </p>
         ) : good ? (
-          <Preview reading={good} date={date} today={today} cameIn={asks ? cameIn : null} />
+          <Preview reading={good} date={date} today={today} savings={savings} cameIn={asks ? cameIn : null} />
         ) : why ? (
           <p className="line-clamp-2 text-small text-muted">{why}</p>
         ) : usuals.length ? (

@@ -37,6 +37,7 @@ const MORE = {
   RefreshIcon: "refresh-2-line",
   QuestionIcon: "question-line",
   PhoneIcon: "cellphone-line",
+  TargetIcon: "target-line",
   ShareIcon: "share-3-line",
   AddSquareIcon: "add-square-line",
   ThumbUpIcon: "thumb-up-2-line",

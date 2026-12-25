@@ -5,10 +5,11 @@ import { CloseIcon } from "@/components/icons"
 import { PeopleIcon, PlusIcon, RepeatIcon, TrashIcon } from "@/components/icons-more"
 import { Button, IconButton } from "@/components/ui/Button"
 import { Segments } from "@/components/ui/Choice"
-import { BigPeso, Field, PesoField } from "@/components/ui/Field"
+import { BigPeso, Field, PesoField, Select } from "@/components/ui/Field"
 import { formatPeso } from "@/lib/format"
 import { filedUnder, keyOf } from "@/lib/categories"
-import { isDay, isExpenseId, isRefund, isSaving, type Data, type Entry } from "@/lib/model"
+import { savingsOf } from "@/lib/goals"
+import { fromSavings, isDay, isExpenseId, isRefund, isSaving, type Data, type Entry } from "@/lib/model"
 import { parseAmount } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { CategoryList, CategorySelect } from "@/sheets/CategoryList"
@@ -43,6 +44,12 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
   const [parts, setParts] = useState<PartRow[]>(() => (entry.parts ?? []).map((p) => ({ key: keys++, category: keyOf(p), text: pesosText(p.amount), note: p.note })))
   const [people, setPeople] = useState<ShareRow[]>(() => (entry.people ?? []).map((p) => ({ key: keys++, name: p.name, text: pesosText(p.amount) })))
 
+  const pots = useMemo(() => savingsOf(data, today), [data, today])
+  // The goal savings go to or come from. On an expense it's what paid for it: "" is savings in general, null is this month.
+  const [pot, setPot] = useState<string | null>(entry.goal ?? null)
+  const [from, setFrom] = useState(entry.covered ? pesosText(entry.covered) : "") // how much of it came from there. Empty is all
+  const choices = pots.goals.filter(({ goal }) => !goal.done || goal.id === entry.goal).map(({ goal }) => goal)
+
   const amount = parseAmount(text)
   const splits = kind === "expense" && !back ? parts : []
   const shares = kind === "savings" || (kind === "expense" && back) ? [] : people
@@ -60,11 +67,22 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
           ? `The parts are ${formatPeso(-rest)} more than ${formatPeso(amount)}`
           : splits.length && rest === 0
             ? `Leave something for ${nameOf(category)}`
-            : null
+            : kind === "expense" && !back && pot !== null && from && !((parseAmount(from) ?? Infinity) <= amount)
+              ? `From savings can't be more than ${formatPeso(amount)}`
+              : null
+
+  /** Chooses what paid for it. When less is there than it cost, that's how much came from it. */
+  const payFrom = (choice: string | null) => {
+    setPot(choice)
+    const there = (choice ? pots.goals.find((g) => g.goal.id === choice)!.saved : pots.total) + (choice === entry.goal ? fromSavings(entry) : 0)
+    setFrom(choice !== null && amount && there > 0 && there < amount ? pesosText(there) : "")
+  }
 
   function save(event: FormEvent) {
     event.preventDefault()
     if (problem || !amount) return
+    const covered = parseAmount(from)
+    const ofSavings = kind === "savings" ? !!pot : kind === "expense" && !back && pot !== null
     saveEdit({
       id: entry.id,
       createdAt: entry.createdAt,
@@ -75,6 +93,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
       ...(kind === "expense" ? filedUnder(category, categories) : { category: kind }),
       ...(splits.length ? { parts: splits.map((p) => ({ ...filedUnder(p.category, categories), amount: parseAmount(p.text)!, ...(p.note ? { note: p.note } : {}) })) } : {}),
       ...(shares.length ? { people: shares.map((p) => ({ name: p.name.trim(), amount: parseAmount(p.text)! })) } : {}),
+      ...(ofSavings ? { goal: pot!, ...(kind === "expense" && covered && covered < amount ? { covered } : {}) } : {}),
     })
     closeSheet()
   }
@@ -110,6 +129,19 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
             onChange={(v) => setBack(v === "out")}
           />
         )}
+        {kind === "savings" && choices.length > 0 && (
+          <label className="block">
+            <span className="mb-1 block text-small text-muted">{back ? "Out of" : "For"}</span>
+            <Select value={pot ?? ""} onChange={(e) => setPot(e.target.value || null)}>
+              <option value="">No goal in particular</option>
+              {choices.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
 
         {kind === "expense" && (
           <section aria-label="Category">
@@ -142,6 +174,31 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
               </div>
             )}
           </section>
+        )}
+
+        {kind === "expense" && !back && (choices.length > 0 || pots.total > 0 || pot !== null) && (
+          <div className="flex flex-wrap gap-2">
+            <label className="flex-[1_1_9rem]">
+              <span className="mb-1 block text-small text-muted">Paid from</span>
+              <Select value={pot ?? "month"} onChange={(e) => payFrom(e.target.value === "month" ? null : e.target.value)}>
+                <option value="month">This month's money</option>
+                <option value="">Savings</option>
+                {choices.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            {pot !== null && (
+              <div className="flex-[1_1_7rem]">
+                <span aria-hidden className="mb-1 block text-small text-muted">
+                  How much of it
+                </span>
+                <PesoField label="How much of it came from savings" value={from} placeholder="All" onChange={(e) => setFrom(e.target.value)} />
+              </div>
+            )}
+          </div>
         )}
 
         {shares.length > 0 && (

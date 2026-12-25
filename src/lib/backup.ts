@@ -1,5 +1,5 @@
 // Getting data out and back in: the JSON backup (and restoring it) and the CSV for spreadsheets.
-import { isEmpty, isExpense, isIncome, isLoan, isSaving, spending, type Data, type Entry } from "./model.ts"
+import { fromSavings, isEmpty, isExpense, isIncome, isLoan, isSaving, spending, type Data, type Entry, type SavingGoal } from "./model.ts"
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { pad } from "./dates.ts"
 import { count } from "./format.ts"
@@ -126,11 +126,17 @@ function rowsOf(e: Entry, categories: Categories): [type: string, category: stri
 
 /**
  * Every entry as a spreadsheet, oldest first. Amounts are plain numbers ("1250.50") so they add up: all the Expense rows
- * together are what Tally says you spent, before refunds. Starts with a byte-order mark so Excel reads ₱ and ñ as UTF-8.
+ * together are what Tally says you spent, before refunds and with what savings paid for. Starts with a byte-order mark so
+ * Excel reads ₱ and ñ as UTF-8.
  */
-export function toCsv(entries: Entry[], categories: Categories = BUILT_IN) {
+export function toCsv(entries: Entry[], categories: Categories = BUILT_IN, goals: readonly SavingGoal[] = []) {
+  const pot = (e: Entry) => goals.find((g) => g.id === e.goal)?.name ?? ""
+  // On the first row only, so the column adds up too.
+  const paid = (e: Entry, row: number) => (row || !fromSavings(e) ? "" : pesos(fromSavings(e)))
   const rows = [...entries]
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt)
-    .flatMap((e) => rowsOf(e, categories).map(([type, category, note, amount]) => [e.date, type, category, note, pesos(amount), pesos(e.amount), e.id].map(csvField).join(",")))
-  return "\uFEFF" + ["Date,Type,Category,Note,Amount,Full amount,Entry", ...rows].join("\r\n") + "\r\n"
+    .flatMap((e) =>
+      rowsOf(e, categories).map(([type, category, note, amount], row) => [e.date, type, category, note, pesos(amount), pesos(e.amount), e.id, pot(e), paid(e, row)].map(csvField).join(","))
+    )
+  return "\uFEFF" + ["Date,Type,Category,Note,Amount,Full amount,Entry,Goal,Paid from savings", ...rows].join("\r\n") + "\r\n"
 }

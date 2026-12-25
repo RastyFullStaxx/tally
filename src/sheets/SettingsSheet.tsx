@@ -4,7 +4,7 @@ import { exportAll } from "@/app/actions"
 import { checkForUpdate, install, installWay, useUpdates } from "@/app/updates"
 import { Cat } from "@/components/Cat"
 import { AlertIcon, RightIcon, WalletIcon } from "@/components/icons"
-import { DownloadIcon, HistoryIcon, PhoneIcon, QuestionIcon, ReceiptIcon, RefreshIcon, TableIcon, TagIcon, TrashIcon, UploadIcon } from "@/components/icons-more"
+import { BulbIcon, DownloadIcon, HistoryIcon, PhoneIcon, QuestionIcon, ReceiptIcon, RefreshIcon, TableIcon, TagIcon, TargetIcon, TrashIcon, UploadIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { bringBack, summarize, type Restore } from "@/lib/backup"
@@ -124,10 +124,12 @@ export function SettingsSheet({ data }: { data: Data }) {
       </Group>
       <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ""))} />
 
-      <Group title="Budget">
+      <Group title="Your money">
         <Item icon={WalletIcon} label="This month's budget" detail="The amount, limits, and what carries over" onClick={() => openSheet({ kind: "budget", month: monthOf(localDate()) })} />
         <Item icon={ReceiptIcon} label="Bills" onClick={() => openSheet({ kind: "bills" })} />
+        <Item icon={TargetIcon} label="Savings goals" detail="What you're saving for, and how much to put aside" onClick={() => openSheet({ kind: "goals" })} />
         <Item icon={TagIcon} label="Categories" detail="What goes where, and your own" onClick={() => openSheet({ kind: "categories" })} />
+        <Item icon={BulbIcon} label="What Tally watches" detail="Which advice you get, and money news" onClick={() => openSheet({ kind: "watch" })} />
       </Group>
 
       <Group title="Look">

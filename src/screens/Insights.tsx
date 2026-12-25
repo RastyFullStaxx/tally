@@ -205,6 +205,7 @@ function Where({ month, facts }: { month: MonthBook; facts: Facts | null }) {
           </RowButton>
         )
       })}
+      {month.paid > 0 && <p className="pt-1 text-small text-muted money">{pesos(month.paid)} more was paid from savings, so it isn't counted here.</p>}
       {compared && <p className="pt-1 text-small text-faint">Above or below is against your usual by this day of the month.</p>}
     </Card>
   )
