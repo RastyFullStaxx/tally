@@ -9,7 +9,7 @@ import { isLoan, isRefund, mine, spending, type Entry } from "./model.ts"
 import { parseAmount } from "./parse.ts"
 import { isShared, peopleOf } from "./people.ts"
 import { readDate } from "./when.ts"
-import { alsoCalled, fold, wordsOf } from "./words.ts"
+import { KNOWN, alsoCalled, canonical, fold, wordsOf } from "./words.ts"
 
 /** One filter. Amounts are centavos and dates are days, both ends included. */
 export type Token =
@@ -251,6 +251,27 @@ export function readQuery(text: string, today: string, categories: Categories = 
 
 // ---- The index
 
+/**
+ * Words that open the name of something in another category: the "electric" of "electric fan", the "milk" of "milk tea".
+ * The last word names the thing, so "bottled water" still is water. So are groceries by their first: "water refill", "coffee beans".
+ */
+const OPENERS: ReadonlyMap<string, RegExp> = (() => {
+  const all = new Map<string, string[]>()
+  for (const [phrase, category] of KNOWN) {
+    for (const word of phrase.split(" ").slice(0, -1)) {
+      const own = KNOWN.get(canonical(word))
+      if (own && own !== category && category !== "groceries") all.set(word, [...(all.get(word) ?? []), phrase])
+    }
+  }
+  return new Map([...all].map(([word, phrases]) => [word, new RegExp(` (?:${phrases.join("|")})(?:e?s)?(?= )`, "g")]))
+})()
+
+/** Whether a word of a note is only there as part of another thing's name. */
+function opensAnother(words: readonly string[], word: string): boolean {
+  const names = OPENERS.get(word)
+  return !!names && !` ${words.join(" ")} `.replace(names, "").includes(` ${word} `)
+}
+
 type Vocabulary = { word: string; rows: number[] }[]
 
 /**
@@ -266,6 +287,7 @@ type Index = {
   own: Float64Array // the amount of each hit
   moved: Float64Array // all the money that moved, or a part's own amount
   words: Map<string, number[]> // the rows each word is on, in order
+  inNames: Map<string, Set<number>> // the rows where a word only opens another thing's name: "electric" in "electric fan"
   vocabulary: Vocabulary
   people: Map<string, { name: string; rows: number[] }> // by folded name
   names: Set<string> // the words in people's names
@@ -292,6 +314,7 @@ function build(entries: readonly Entry[], categories: Categories): Index {
   const flags: number[] = []
   const places: number[] = []
   const words = new Map<string, number[]>()
+  const inNames: Index["inNames"] = new Map()
   const people: Index["people"] = new Map(everyone.map((p) => [p.key, { name: p.name, rows: [] }]))
   const used: Index["used"] = new Map()
   const seen = new Map<string, string[]>() // notes repeat
@@ -305,10 +328,12 @@ function build(entries: readonly Entry[], categories: Categories): Index {
     flags.push(flag)
     places.push(key === null ? NONE : (placeOf.get(key) ?? placeOf.get("other")!))
     for (const text of texts) {
-      for (const word of termsOf(text)) {
+      const said = termsOf(text)
+      for (const word of said) {
         const list = words.get(word)
         if (!list) words.set(word, [row])
         else if (list[list.length - 1] !== row) list.push(row)
+        if (opensAnother(said, word)) inNames.set(word, (inNames.get(word) ?? new Set()).add(row))
       }
     }
     for (const share of hit.entry.people ?? []) people.get(fold(share.name.trim()))!.rows.push(row)
@@ -347,6 +372,7 @@ function build(entries: readonly Entry[], categories: Categories): Index {
     own: Float64Array.from(rows, (hit) => hit.amount),
     moved: Float64Array.from(rows, (hit) => (hit.part ? hit.amount : hit.entry.amount)),
     words,
+    inNames,
     vocabulary: Array.from(words, ([word, list]) => ({ word, rows: list })),
     people,
     names: new Set(everyone.flatMap((p) => terms(p.name))),
@@ -396,14 +422,18 @@ function lookUp(index: Index, word: string): Ranks | null {
   return found
 }
 
-/** Adds the rows that have another name for the word: "kape" finds coffee, and "mcdo" finds McDonald's. */
+/**
+ * Adds the rows that have another name for the word: "kape" finds coffee, and "mcdo" finds McDonald's. "Kuryente" doesn't
+ * find an electric fan.
+ */
 function withOtherNames(index: Index, word: string, own: Ranks | null): Ranks | null {
   let found = own
   for (const name of alsoCalled(word)) {
     const rows = name === word ? undefined : index.words.get(name)
     if (!rows) continue
     found ??= new Uint8Array(index.rows.length)
-    for (const row of rows) found[row] = 1
+    const other = index.inNames.get(name)
+    for (const row of rows) if (!other?.has(row)) found[row] = 1
   }
   return found
 }
