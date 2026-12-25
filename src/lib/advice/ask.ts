@@ -8,7 +8,7 @@ import { formatPesoWhole as pesos, roundDown } from "../format.ts"
 import type { Cadence } from "../model.ts"
 import { days, isChoice, list, nameOf, row, short, up, type Line } from "./card.ts"
 import { fullMonths, topItems, type Facts } from "./facts.ts"
-import { surprisesOf } from "./habits.ts"
+import { isMeal, surprisesOf } from "./habits.ts"
 import { runsOut } from "./safety.ts"
 import { nextGoal, reachText, spare } from "./saving.ts"
 
@@ -21,14 +21,15 @@ const PER_MONTH: Record<Cadence, number> = { week: 52 / 12, fortnight: 26 / 12, 
 function lasts(f: Facts): Reply | null {
   const { cash, ahead, basics } = f
   if (!cash.known || basics === null) return null
-  const until = ahead.payday ? `pay around ${shortDate(ahead.payday)}` : shortDate(shiftDay(ahead.end, 1))
+  const until = shortDate(ahead.payday ?? shiftDay(ahead.end, 1))
+  const pay = ahead.payday ? "payday, around " : ""
   const out = runsOut(f)
   const free = cash.amount - ahead.dueTotal
   const each = roundDown(free / (ahead.days + 1))
   return {
     headline: out ? `Not at your usual pace` : `Yes, ${pesos(Math.max(0, each))} a day until ${until}`,
     detail: out
-      ? `It would run out around ${longDate(out)}. ${each > 0 ? `${pesos(each)} a day gets you to ${until}.` : "The bills alone need more than that."}`
+      ? `It would run out around ${longDate(out)}. ${each > 0 ? `${pesos(each)} a day gets you to ${pay}${until}.` : "The bills alone need more than that."}`
       : `Your needs come to about ${pesos(basics)} a day, bills apart.`,
     sums: [["In hand", pesos(cash.amount)], ...row(`Bills until ${until}`, -ahead.dueTotal), ["Days", String(ahead.days + 1)], ["Needs, a day", pesos(basics)]],
   }
@@ -148,7 +149,7 @@ function runway(f: Facts): Reply | null {
 function trim(f: Facts): Reply | null {
   const from = shiftDay(f.today, -27)
   if (!f.book.first || f.book.first > from) return null
-  const spends = between(f.book.spends, from, f.today).filter((s) => isChoice(f, s.category) && s.amount > 0 && !f.odd.includes(s))
+  const spends = between(f.book.spends, from, f.today).filter((s) => isChoice(f, s.category) && s.amount > 0 && !f.odd.includes(s) && !isMeal(s.item))
   const by = new Map<string, number>()
   for (const s of spends) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
   const top = [...by].sort((a, b) => b[1] - a[1]).slice(0, 3)
@@ -200,7 +201,7 @@ function goalWhen(f: Facts): Reply | null {
 function saveNow(f: Facts): Reply | null {
   const free = spare(f)
   if (free === null || f.basics === null) return null
-  const until = f.ahead.payday ? `pay around ${shortDate(f.ahead.payday)}` : shortDate(shiftDay(f.ahead.end, 1))
+  const until = shortDate(f.ahead.payday ?? shiftDay(f.ahead.end, 1))
   const half = roundDown(free / 2)
   return {
     headline: half >= 10000 ? `About ${pesos(half)} is safe to put aside` : "Not today, it's needed until pay",

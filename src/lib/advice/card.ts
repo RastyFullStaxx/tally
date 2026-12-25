@@ -39,6 +39,7 @@ export type Card = {
   figure?: number // the one it turns on: a card that was seen comes back when this moves
   saves?: boolean // it asks to put money aside. Only one such card shows at a time
   fact?: FactId
+  bill?: string // the bill it's about, so two cards don't say the same one
 }
 export type Line = [label: string, value: string]
 export type Rule = (f: Facts) => Omit<Card, "kind" | "topic"> | null
@@ -52,6 +53,8 @@ export const down = (centavos: number, to: number) => Math.floor(centavos / (to 
 export const line = (word: string, centavos: number, rest = "") => `${word} ${Math.round(centavos / 100)}${rest && ` ${rest}`}`
 /** Names in a card stay short: a note can be a whole sentence. */
 export const short = (name: string, most = 18) => capitalize(name.length > most ? `${name.slice(0, most - 1).trimEnd()}…` : name)
+/** Ends a sentence, also one that ends in a shortened name. */
+export const stop = (text: string) => (text.endsWith("…") ? text : `${text}.`)
 export const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`
 export const list = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`)
 export const nameOf = (f: Facts, category: string) => f.categories.get(category).name

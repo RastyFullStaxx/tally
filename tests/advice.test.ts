@@ -62,7 +62,7 @@ test("over budget: names the cause, or offers a budget that fits when this one n
   const steady = [...daily("2026-09-01", "2026-12-20", 300), ...daily("2026-12-01", "2026-12-20", 300, "shopee", { category: "shopping" })]
   const near = kind(book(steady, { budget: 1000000 }), "2026-12-20", "budget-over")!
   assert.match(verdict(factsOf(book(steady, { budget: 1000000 }), "2026-12-20")).headline, /₱2,000 over budget/)
-  assert.match(near.headline, /Shopping is what's pushing it/)
+  assert.equal(near.headline, "It comes down to shopping")
   assert.match(near.reason, /₱6,000 above your usual/)
   assert.deepEqual(near.action?.do, { type: "search", text: "this month", category: "shopping" })
   const tiny = kind(book(steady, { budget: 200000 }), "2026-12-20", "budget-over")!
@@ -271,7 +271,7 @@ test("lunch is never a habit to break, coffee can be", () => {
 })
 
 test("what stays true for weeks takes turns, and never fills the screen for a month", () => {
-  const data = book([...daily("2026-10-01", "2026-12-31", 150, "lunch"), ...daily("2026-10-01", "2026-12-31", 160, "coffee")])
+  const data = book([...daily("2026-10-01", "2026-12-31", 150, "lunch"), ...daily("2026-10-01", "2026-12-31", 160, "coffee")], { budget: 1500000 })
   const shown = Array.from({ length: 30 }, (_, i) => shiftDay("2026-12-01", i)).map((day) => {
     const { top, more } = shortlist(cards({ ...data, entries: data.entries.filter((e) => e.date <= day) }, day), day)
     assert.ok(

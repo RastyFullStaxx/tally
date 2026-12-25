@@ -75,7 +75,7 @@ export function advise(f: Facts, votes: readonly TipVote[] = [], now = 0): Card[
     if (kind === "above-usual" && cards.some((c) => c.kind === "budget-over" || c.kind === "budget-heading" || c.kind === "limit")) continue
     const card = rule(f)
     // Two rules can reach the same conclusion: the more important one says it.
-    if (!card || cards.some((c) => c.id === card.id)) continue
+    if (!card || cards.some((c) => c.id === card.id || (card.bill && c.bill === card.bill))) continue
     if (SAFETY.has(kind) || !(against.some((v) => v.id === card.id) || resting(kind))) cards.push({ ...card, kind, topic })
   }
   return cards
@@ -89,7 +89,8 @@ export function shortlist(cards: readonly Card[], today = "1970-01-01"): { top: 
   const broke = cards.some((c) => c.kind === "cash-short")
   const saver = broke ? undefined : cards.find((c) => c.saves)
   const slow = cards.filter((c) => SLOW.has(c.kind))
-  const turn = slow[Math.floor(dayNumber(today) / TURN) % Math.max(slow.length, LEAST_TURNS)]
+  // Without a budget there's little else to say, so that one fills an empty screen.
+  const turn = slow[Math.floor(dayNumber(today) / TURN) % Math.max(slow.length, LEAST_TURNS)] ?? (cards.length === slow.length ? slow.find((c) => c.kind === "no-budget") : undefined)
   const fits = cards.filter((c) => (!c.saves || c === saver) && (!SLOW.has(c.kind) || c === turn))
   const warnings = fits.filter((c) => c.group === "now").slice(0, 2)
   const good = warnings.length < 2 ? fits.find((c) => c.group === "good") : undefined
@@ -118,7 +119,7 @@ export function verdict(f: Facts): { headline: string; detail: string; tone: "ov
   const counted = likely ? ` ${pesos(likely)} of likely bills is counted.` : ""
   return {
     headline: under ? `Heading for ${pesos(Math.abs(under))} ${under > 0 ? "under" : "over"}` : "Heading for right on budget",
-    detail: `${trust === "range" ? `Anywhere from ${pesos(up(low, 500))} to ${pesos(up(high, 500))}` : `About ${pesos(total)} in all`}. The budget is ${pesos(f.plan.available)}.${counted}`,
+    detail: `${trust === "range" && up(low, 500) < up(high, 500) ? `Anywhere from ${pesos(up(low, 500))} to ${pesos(up(high, 500))}` : `About ${pesos(total)} in all`}. The budget is ${pesos(f.plan.available)}.${counted}`,
     // Coral is for what's really over: here, when even the low end is.
     tone: (trust === "range" ? low : total) > f.plan.available ? "over" : under >= 0 ? "good" : "plain",
   }

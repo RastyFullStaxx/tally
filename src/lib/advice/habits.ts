@@ -15,7 +15,7 @@ import { shortfall } from "./saving.ts"
 const MEALS = new Set(
   "lunch dinner breakfast rice food ulam baon water almusal tanghalian hapunan canteen cafeteria carinderia karinderya turo jollijeep silog tapsilog longsilog meal meals merienda groceries".split(" ")
 )
-const isMeal = (item: string) => item.split(" ").some((w) => MEALS.has(w))
+export const isMeal = (item: string) => item.split(" ").some((w) => MEALS.has(w))
 
 export const lentBefore: Rule = (f) => {
   const loans = oldLoans(f.data.entries)
@@ -62,16 +62,22 @@ export const youOwe: Rule = (f) => {
 }
 
 export const overIncome: Rule = (f) => {
-  const short = shortfall(f)
-  if (!short) return null
+  const gone = shortfall(f)
+  if (!gone) return null
+  const since = `${shiftMonth(f.month, -3)}-01`
+  const big = f.odd.filter((s) => s.date >= since && s.date < `${f.month}-01`).sort((a, b) => b.amount - a.amount)[0]
+  // One big thing explains it: that's worth knowing, and there's nothing to cut back on.
+  const once = big && big.amount >= gone.gap
   return {
     id: `over-income:${f.month}`,
     group: "look",
-    figure: short.gap,
-    headline: `${pesos(short.gap)} more went out than came in`,
-    reason: `Over the last 3 whole months, by what's logged. Seeing where it could give is a good first step.`,
-    action: { label: "What could give?", do: { type: "ask", id: "trim" } },
-    why: [["Came in", pesos(short.income)], ["Went out", pesos(short.spent)]], // prettier-ignore
+    figure: gone.gap,
+    headline: `${pesos(gone.gap)} more went out than came in`,
+    reason: once
+      ? `Over the last 3 whole months. ${short(big.item)} was most of it, and without that more came in than went out.`
+      : "Over the last 3 whole months, by what's logged. Seeing where it could give is a good first step.",
+    action: once ? null : { label: "What could give?", do: { type: "ask", id: "trim" } },
+    why: [["Came in", pesos(gone.income)], ["Went out", pesos(gone.spent)], ...(once ? [[short(big.item, 24), pesos(big.amount)] as Line] : [])],
   }
 }
 

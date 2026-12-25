@@ -6,8 +6,8 @@ import { dueBetween } from "../bills.ts"
 import { formatPesoWhole as pesos, roundDown } from "../format.ts"
 import { MOST_DAYS } from "../forecast.ts"
 import type { Card, Line, Rule } from "./card.ts"
-import { CREDIT_CARD, days, down, isChoice, label, LENDING_APP, line, list, nameOf, row, short, up } from "./card.ts"
-import { againstUsual, fullMonths, type Facts } from "./facts.ts"
+import { CREDIT_CARD, days, down, isChoice, label, LENDING_APP, line, list, nameOf, row, short, stop, up } from "./card.ts"
+import { againstUsual, fullMonths, topItems, type Facts } from "./facts.ts"
 
 /** The first day the cash doesn't cover, at `each` a day and the known bills, until pay comes. Null when it lasts. */
 export function runsOut(f: Facts, each = f.basics): string | null {
@@ -40,6 +40,7 @@ export const cashShort: Rule = (f) => {
   const helps = f.people.find((p) => p.name && p.balance >= gap)
   return {
     id: `cash-short:${ahead.end}`,
+    ...(bill ? { bill: bill.bill.key } : {}),
     group: "now",
     figure: gap,
     headline: bill
@@ -123,6 +124,7 @@ export const billsDue: Rule = (f) => {
     }
   return {
     id: `bill-due:${bill.key}:${bill.due}`,
+    bill: bill.key,
     group: urgent ? "now" : "soon",
     figure: amount,
     headline: `${short(bill.name)} ${bill.late ? "is usually paid by now" : `is due ${when(first)}`}`,
@@ -189,10 +191,14 @@ function cause(f: Facts, gap: number): Cause | null {
     // A need only gets named when it explains most of it. Then a choice that's up is the more useful thing to say.
     const other = choice ? null : compared.find((c) => isChoice(f, c.category) && c.spent - c.usual >= 50000)
     const said = !choice && above.spent - above.usual < gap / 2 && other ? other : above
+    const [mostly] = topItems(
+      f.now.spends.filter((s) => s.category === said.category),
+      1
+    )
     return {
       category: said.category,
-      headline: `${short(nameOf(f, said.category))} is ${isChoice(f, said.category) ? "what's pushing it" : "what's different"}`,
-      reason: `It's ${pesos(said.spent - said.usual)} above your usual by this day of the month.`,
+      headline: `It comes down to ${label(f, said.category)}`,
+      reason: stop(`That's ${pesos(said.spent - said.usual)} above your usual by this day of the month${mostly ? `, mostly ${short(mostly.item)}` : ""}`),
     }
   }
   if (compared.length) return null
@@ -284,7 +290,7 @@ export const limitReached: Rule = (f) => {
         group: "look",
         figure: near.left,
         headline: `${pesos(near.left)} left for ${label(f, near.category!)}`,
-        reason: `That's the limit you set, with ${days(daysLeft)} to go: about ${pesos(near.left / daysLeft)} a day.`,
+        reason: `That's the limit you set, with ${days(daysLeft)} to go${near.left / daysLeft >= 2000 ? `: about ${pesos(near.left / daysLeft)} a day` : ""}.`,
         action: { label: `See ${label(f, near.category!)}`, do: { type: "search", text: "this month", category: near.category! } },
         why: [["Limit", pesos(near.limit)], ["Spent", pesos(near.spent)]], // prettier-ignore
       }
