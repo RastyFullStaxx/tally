@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import props  # noqa: E402
 import studio  # noqa: E402
 from cat import blend, cat  # noqa: E402
+from keepsakes import KEEPSAKES  # noqa: E402
 
 LIME, NAVY_SOFT = studio.LIME, studio.NAVY_SOFT
 
@@ -78,7 +79,7 @@ def wave(frame):
 FRAMES = 16
 
 SCENES = {f"cat-{name}": scene for name, scene in CATS.items()}
-SCENES |= {name: thing(build) for name, build in props.CATEGORIES.items()}
+SCENES |= {name: thing(build) for name, build in {**props.CATEGORIES, **KEEPSAKES}.items()}
 SCENES |= {f"strip-idle-{n:02}": idle(n) for n in range(FRAMES)} | {f"strip-wave-{n:02}": wave(n) for n in range(FRAMES)}
 # The face alone: the app icon, and the button that opens Settings.
 SCENES["face"] = portrait({"head": (0, -4, 0)}, aim=(0, 0, 1.66), span=1.95, tilt=3)
