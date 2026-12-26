@@ -4,11 +4,12 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { bringBack, restoreBackup, toBackup, toCsv } from "../src/lib/backup.ts"
+import { bringBack, inWords, restoreBackup, toBackup, toCsv } from "../src/lib/backup.ts"
 import { bookOf } from "../src/lib/book.ts"
-import { editEntry, removeEntries } from "../src/lib/ledger.ts"
+import { editEntry, removeEntries, withoutCheck, withoutGoal, withoutPlanned } from "../src/lib/ledger.ts"
 import { savingsOf } from "../src/lib/goals.ts"
-import { readData } from "../src/lib/merge.ts"
+import { merge, readData } from "../src/lib/merge.ts"
+import { withoutCategory } from "../src/lib/own-categories.ts"
 import type { Data, Entry } from "../src/lib/model.ts"
 import { sampleNotebook } from "../scripts/sample-notebook.ts"
 
@@ -178,10 +179,36 @@ test("the newest version of an entry wins, unreadable lines are counted, and del
   const edited = editEntry(start, entry("a", 150), 50)
   const now = removeEntries(edited, ["b"], 60).data
   const r = restoreBackup(now, saved)
-  assert.deepEqual([r.data.entries.map((e) => [e.id, e.amount]), r.added, r.skipped, r.deletedHere.map((e) => e.id)], [[["a", 15000]], 0, 1, ["b"]])
-  const all = bringBack(r.data, r.deletedHere, 70)
+  assert.deepEqual([r.data.entries.map((e) => [e.id, e.amount]), r.added, r.skipped, r.gone.entries.map((e) => e.id)], [[["a", 15000]], 0, 1, ["b"]])
+  const all = bringBack(r.data, r.file, 70)
   assert.deepEqual(all.entries.map((e) => e.id).sort(), ["a", "b"])
   assert.equal(restoreBackup(now, JSON.parse(JSON.stringify(all))).data.entries.length, 2, "and they stay back")
+})
+
+test("a goal, a bill, a balance and a category that were removed here come back whole, and stay when the copies meet", () => {
+  const pets = { id: "own:pets", name: "Pets", like: "groceries" as const, at: 1 }
+  const whole: Data = {
+    entries: [entry("a", 500, { category: "groceries", own: "own:pets" }), entry("s", 900, { category: "savings", goal: "trip" })],
+    budget: 0,
+    goals: [{ id: "trip", name: "Baguio trip", amount: 1200000, at: 1, start: 300000 }],
+    planned: [{ id: "p", name: "gym", amount: 150000, category: "health", every: "month", from: "2026-12-05", at: 1 }],
+    checks: [{ id: "c", of: "cash", date: "2026-12-01", at: 1, amount: 500000 }],
+    categories: [pets],
+  }
+  const saved = file(whole)
+  let now = withoutGoal(whole, "trip", 50)
+  now = withoutPlanned(now, "p", 50)
+  now = withoutCheck(now, "c", 50)
+  now = withoutCategory(now, "own:pets", 50)
+  const r = restoreBackup(now, saved)
+  assert.deepEqual(inWords(r.gone), ["the goal Baguio trip", "the bill Gym", "a balance of ₱5,000", "the category Pets"])
+  assert.deepEqual([r.added, r.also], [0, []], "and nothing of it comes by itself")
+  const back = bringBack(r.data, r.file, 70)
+  for (const d of [back, merge(back, now), merge(now, back)]) {
+    assert.deepEqual([d.goals?.[0].name, d.goals?.[0].start, d.planned?.[0].name, d.checks?.map((c) => c.id), d.categories?.[0].name], ["Baguio trip", 300000, "gym", ["c"], "Pets"])
+    assert.equal(d.entries.find((e) => e.id === "a")?.own, "own:pets")
+  }
+  assert.deepEqual(inWords(restoreBackup(back, saved).gone), [], "and then nothing is missing")
 })
 
 test("a file never changes or clears what's here unless it's newer", () => {

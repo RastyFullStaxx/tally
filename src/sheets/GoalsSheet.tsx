@@ -18,9 +18,9 @@ import { bookOf } from "@/lib/book"
 import { cx } from "@/lib/cx"
 import { dayInMonth, fullDate, monthName, monthOf, shiftDay, shiftMonth, shortDate } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { replanned } from "@/lib/goal-plans"
+import { replanned, restoreGoal } from "@/lib/goal-plans"
 import { flowsOf, needOf, savingsOf, startOf, type GoalState } from "@/lib/goals"
-import { intoGoal, SAVINGS_KEPT, withAside, withGoal, withoutCheck, withoutGoal } from "@/lib/ledger"
+import { intoGoal, withAside, withGoal, withoutGoal } from "@/lib/ledger"
 import { isDay, type Data, type SavingGoal } from "@/lib/model"
 import { parseAmount } from "@/lib/line/amounts"
 import { Frame } from "@/sheets/Frame"
@@ -224,22 +224,9 @@ function GoalForm({ was, draft, data, today, onDone }: { was?: GoalState; draft?
   }
   const remove = () => {
     if (!goal) return
-    // The goal that takes the rest can get a part of this one, and what savings come to can be written down: an undo takes
-    // all of it back.
-    const { goals, checks } = currentData()
-    const before = goals?.filter((g) => g.id === goal.id || g.rest) ?? [goal]
-    const kept = `${SAVINGS_KEPT}${goal.id}`
+    const before = currentData()
     change((d) => withoutGoal(d, goal.id, Date.now()))
-    say(`${goal.name} removed. What was put aside stays in your savings.`, {
-      label: "Undo",
-      run: () => {
-        change((d) => {
-          const back = before.reduce((next, g) => withGoal(next, { ...g, at: Date.now() }), d)
-          return checks?.some((c) => c.id === kept) || !back.checks?.some((c) => c.id === kept) ? back : withoutCheck(back, kept, Date.now())
-        })
-        hush()
-      },
-    })
+    say(`${goal.name} removed. What was put aside stays in your savings.`, { label: "Undo", run: () => (change((d) => restoreGoal(d, before, goal.id, Date.now())), hush()) })
     openSheet({ kind: "goals" })
   }
 

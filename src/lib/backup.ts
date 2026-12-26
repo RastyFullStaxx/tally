@@ -4,9 +4,11 @@ import { budgetFor } from "./budget.ts"
 import { BUILT_IN, categoriesOf, keyOf, type Categories } from "./categories.ts"
 import { localDate, monthOf, pad } from "./dates.ts"
 import { capitalize, count, formatPeso } from "./format.ts"
+import { restoreGoal } from "./goal-plans.ts"
 import { goalOf, restOf } from "./goals.ts"
-import { changedAt, restoreEntries } from "./ledger.ts"
+import { changedAt, placed, restoreEntries, withPlanned } from "./ledger.ts"
 import { changed, merge, readData } from "./merge.ts"
+import { restoreCategory } from "./own-categories.ts"
 
 export type Summary = { entries: number; first: string | null; last: string | null }
 
@@ -25,15 +27,20 @@ export function toBackup(data: Data, now = new Date()): string | null {
   return JSON.stringify({ app: "tally", version: 2, exportedAt: now.toISOString(), contains: { entries, first, last }, ...data }, null, 2)
 }
 
+/** What was in a notebook and isn't here any more, besides settings. */
+export type Gone = Required<Pick<Data, "entries" | "goals" | "planned" | "checks" | "categories">>
+
 export type Restore = {
   data: Data
+  file: Data // the notebook in the file, to bring back from it what was removed here
   added: number // entries that weren't here
   updated: number // entries the file had a newer version of
+  kept: number // entries that were changed here since, which stay as they are
   also: string[] // what else it brings, in words: "2 bills", "Baguio trip in place of Laptop"
   stranger: boolean // there's a notebook here and the file has nothing of it, so it may be somebody else's
   skipped: number // things in the file that can't be read. They're kept, out of every figure
   unreadable: number // how many of those weren't here already
-  deletedHere: Entry[] // entries in the file that were deleted here later; kept out unless asked for
+  gone: Gone // what the file has and was removed here later. Kept out unless it's asked for
 }
 
 /** Whether one version of a thing has all that's in another. */
@@ -41,6 +48,8 @@ const holds = (more: unknown, less: unknown): boolean =>
   less && typeof less === "object" ? !!more && typeof more === "object" && Object.entries(less).every(([k, v]) => holds((more as Record<string, unknown>)[k], v)) : more === less
 /** A later change to an entry, or the same one with what an older version of the app leaves out when it saves: its goal, its category. */
 const improves = (theirs: Entry, ours: Entry) => changedAt(theirs) > changedAt(ours) || (changedAt(theirs) === changedAt(ours) && holds(theirs, ours) && !holds(ours, theirs))
+/** Whether two versions of an entry say the same, whenever each was saved. */
+const alike = (a: Entry, b: Entry) => holds({ ...a, updatedAt: 0 }, { ...b, updatedAt: 0 }) && holds({ ...b, updatedAt: 0 }, { ...a, updatedAt: 0 })
 
 /**
  * A file from another notebook can have its own goal that takes the savings naming none. The one here goes on doing that,
@@ -155,21 +164,56 @@ export function restoreBackup(current: Data, file: unknown, today = localDate())
   const here = new Map(current.entries.map((e) => [e.id, e]))
   const theirs = new Map(incoming.entries.map((e) => [e.id, e]))
   const data = merge(current, asAnAddition(current, incoming))
-  const now = new Set(data.entries.map((e) => e.id))
   const added = data.entries.filter((e) => !here.has(e.id)).length
   return {
     data,
+    file: incoming,
     added,
     updated: data.entries.filter((e) => here.has(e.id) && theirs.has(e.id) && improves(e, here.get(e.id)!)).length,
+    kept: incoming.entries.filter((e) => here.has(e.id) && changedAt(here.get(e.id)!) > changedAt(e) && !alike(here.get(e.id)!, e)).length,
     also: alsoBrings(current, data, monthOf(today)),
     stranger: current.entries.length >= A_NOTEBOOK && added > 0 && added === incoming.entries.length,
     skipped: Math.max(read.skipped, incoming.unread?.length ?? 0),
     unreadable: (data.unread?.length ?? 0) - (current.unread?.length ?? 0),
-    deletedHere: incoming.entries.filter((e) => !now.has(e.id) && !here.has(e.id)),
+    gone: goneFrom(data, incoming),
   }
 }
 
-export const bringBack = (data: Data, entries: Entry[], now: number) => restoreEntries(data, entries, now)
+/** What `was` had that isn't here any more. A bill or a category that was added again by hand is here: two would count twice. */
+export function goneFrom(data: Data, was: Data): Gone {
+  const missing = <T extends Item>(had: readonly T[] = [], have: readonly T[] = [], again = false) => {
+    const [ids, names] = [new Set(have.map((x) => x.id)), new Set(again ? have.map((x) => x.name?.toLowerCase()) : [])]
+    return had.filter((x) => !ids.has(x.id) && !names.has(x.name?.toLowerCase()))
+  }
+  return {
+    entries: missing(was.entries, data.entries),
+    goals: missing(was.goals, data.goals),
+    planned: missing(was.planned, data.planned, true),
+    checks: missing(was.checks, data.checks),
+    categories: missing(was.categories, data.categories, true),
+  }
+}
+
+/** The same in words: "1 entry", "the goal Baguio trip". */
+export const inWords = (gone: Gone): string[] => [
+  ...(gone.entries.length ? [count(gone.entries.length, "entry", "entries")] : []),
+  ...gone.goals.map((g) => `the goal ${g.name}`),
+  ...gone.planned.map((p) => `the bill ${capitalize(p.name)}`),
+  ...gone.checks.map((c) => `a balance of ${formatPeso(c.amount)}`),
+  ...gone.categories.map((c) => `the category ${c.name}`),
+]
+
+/** Brings all of that back as it was, each thing later than its removal, so no other copy removes it again. */
+export function bringBack(data: Data, was: Data, now: number): Data {
+  const gone = goneFrom(data, was)
+  // The entries first: a category takes back the ones that were in it.
+  let next = restoreEntries(data, gone.entries, now)
+  for (const c of gone.categories) next = restoreCategory(next, was, c.id, now)
+  for (const p of gone.planned) next = withPlanned(next, p)
+  for (const c of gone.checks) next = { ...next, checks: placed(next, next.checks, c) }
+  for (const g of gone.goals) next = restoreGoal(next, was, g.id, now)
+  return next
+}
 
 // A note typed as "=1+1" or "-50 refund" must stay text: spreadsheets would run it as a formula.
 const FORMULA = /^[=+\-@\t\r]/

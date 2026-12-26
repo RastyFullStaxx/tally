@@ -7,12 +7,13 @@ import { AlertIcon, RightIcon, WalletIcon } from "@/components/icons"
 import { BulbIcon, DownloadIcon, HistoryIcon, PhoneIcon, QuestionIcon, ReceiptIcon, RefreshIcon, TableIcon, TagIcon, TargetIcon, TrashIcon, UploadIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
-import { bringBack, summarize, type Restore } from "@/lib/backup"
+import { bringBack, goneFrom, inWords, summarize, type Restore } from "@/lib/backup"
 import { cx } from "@/lib/cx"
 import { fullDate, localDate, monthOf, shortDate } from "@/lib/dates"
-import { count, formatPeso } from "@/lib/format"
+import { capitalize, count, formatPeso } from "@/lib/format"
+import { restoreEntries } from "@/lib/ledger"
 import { merge, readData } from "@/lib/merge"
-import { readEntry, type Data } from "@/lib/model"
+import type { Data } from "@/lib/model"
 import { switchTheme, type Theme } from "@/lib/theme"
 import { Frame } from "@/sheets/Frame"
 import { catMoves, lastBackup, recentlyDeleted, saveCatMoves, saveTheme, savedTheme } from "@/store/device"
@@ -188,25 +189,29 @@ function Snapshots({ all, data }: { all: Snapshot[]; data: Data }) {
 function Versions({ all, data }: { all: Snapshot[]; data: Data }) {
   const here = new Set(data.entries.map((e) => e.id))
   return all.map((s) => {
-    const missing = s.data.entries.filter((e) => !here.has(e.id) && readEntry(e))
+    // Of its entries only the ones that aren't here are read, so two weeks of versions open at once.
+    const was = readData({ ...s.data, entries: s.data.entries.filter((e) => !here.has(e.id)) })!.data
+    const missing = listed(inWords(goneFrom(data, was)))
     return (
-      <li key={s.day} className="flex min-h-11 items-center justify-between gap-2 text-row">
-        <span>
+      <li key={s.day} className="flex min-h-11 items-center justify-between gap-2 py-1 text-row">
+        <span className="min-w-0">
           {shortDate(s.day)} <span className="text-small text-faint">{count(s.data.entries.length, "entry", "entries")}</span>
+          {missing && <span className="block text-small text-muted">Missing: {missing}</span>}
         </span>
-        {missing.length > 0 ? (
+        {missing ? (
           <Button
             kind="plain"
             size="small"
+            aria-label={`Bring back what's missing from ${shortDate(s.day)}`}
             onClick={() => {
-              change((d) => bringBack(merge(d, readData(s.data)?.data ?? d), missing, Date.now()))
-              say(`Brought back ${count(missing.length, "entry", "entries")}.`)
+              change((d) => bringBack(d, readData(s.data)!.data, Date.now()))
+              say(`Brought back ${missing}.`)
             }}
           >
-            Bring back {missing.length}
+            Bring back
           </Button>
         ) : (
-          <span className="text-small text-faint">Nothing missing</span>
+          <span className="text-small text-faint">Nothing to bring back</span>
         )}
       </li>
     )
@@ -231,7 +236,7 @@ function Deleted({ data }: { data: Data }) {
             size="small"
             aria-label={`Bring back ${entry.note || formatPeso(entry.amount)}`}
             onClick={() => {
-              change((d) => bringBack(d, [entry], Date.now()))
+              change((d) => restoreEntries(d, [entry], Date.now()))
               say(`Brought back ${entry.note || formatPeso(entry.amount)}, on ${shortDate(entry.date)}.`)
             }}
           >
@@ -267,48 +272,51 @@ const listed = (words: string[]) => new Intl.ListFormat("en-GB").format(words)
 
 /** What a backup would change, before it changes anything. */
 export function RestoreSheet({ restore, from }: { restore: Restore; from: string }) {
-  const { added, updated, also, stranger, skipped, unreadable, deletedHere } = restore
+  const { added, updated, kept, also, stranger, skipped, unreadable, gone } = restore
   const [all, setAll] = useState(false)
   const { first, last } = summarize(restore.data)
-  const nothing = !added && !updated && !also.length && !skipped && !deletedHere.length
+  const removed = listed(inWords(gone))
+  const brings = added > 0 || updated > 0 || also.length > 0 || unreadable > 0
   const run = () => {
     change((d) => {
       const merged = merge(d, restore.data)
-      return all ? bringBack(merged, deletedHere, Date.now()) : merged
+      return all ? bringBack(merged, restore.file, Date.now()) : merged
     })
     closeSheet()
-    const n = added + (all ? deletedHere.length : 0)
+    const n = added + (all ? gone.entries.length : 0)
     const brought = [
       ...(n ? [count(n, "entry", "entries")] : []),
       ...(updated ? [count(updated, "newer version")] : []),
       ...also,
+      ...(all ? inWords({ ...gone, entries: [] }) : []),
       ...(unreadable > 0 ? [`${count(unreadable, "line")} Tally can't read yet`] : []),
     ]
-    say(brought.length ? `Restored ${listed(brought)}.` : "Everything in it was already here.")
+    say(`Restored ${listed(brought)}.`)
   }
   return (
     <Frame title="Restore a backup">
       <div className="flex flex-col items-center text-center">
         <Cat pose="backup" size={132} />
         <p className="mt-1 max-w-full truncate text-small text-faint">{from}</p>
-        <p className="mt-2 text-title font-semibold">{nothing ? "It's all here already" : added ? count(added, "new entry", "new entries") : "No new entries"}</p>
+        <p className="mt-2 text-title font-semibold">{added ? count(added, "new entry", "new entries") : brings ? "No new entries" : "Nothing new in it"}</p>
         <p className="text-row text-muted">
           {added > 0 && first && last && `The notebook will run from ${fullDate(first)} to ${fullDate(last)}. `}
           {updated > 0 && `${count(updated, "entry", "entries")} will get a newer version. `}
           {also.length > 0 && `It ${added || updated ? "also " : ""}has ${listed(also)}. `}
+          {kept > 0 && `${count(kept, "entry was", "entries were")} changed here since, and ${kept === 1 ? "stays as it is" : "stay as they are"}. `}
           {skipped > 0 && `${count(skipped, "line")} in it couldn't be read. Tally keeps ${skipped === 1 ? "it" : "them"} out of your figures.`}
         </p>
         {stranger && <p className="mt-2 text-row">None of this is in your notebook yet. If it's someone else's, their money is added to yours.</p>}
       </div>
-      {deletedHere.length > 0 && (
+      {removed && (
         <div className="mt-3 border-y border-rule">
-          <Switch checked={all} onChange={setAll} hint="They were deleted on this phone after the backup was made">
-            Bring back {count(deletedHere.length, "deleted entry", "deleted entries")}
+          <Switch checked={all} onChange={setAll} hint={capitalize(removed)}>
+            Bring back what was removed here since
           </Switch>
         </div>
       )}
-      <Button full size="large" className="mt-4" onClick={nothing ? closeSheet : run}>
-        {nothing ? "Done" : "Restore"}
+      <Button full size="large" className="mt-4" onClick={brings || all ? run : closeSheet}>
+        {brings || all ? "Restore" : "Done"}
       </Button>
     </Frame>
   )

@@ -1230,7 +1230,7 @@ await flow("a restore says what else the file brings, and brings it", coffees, a
   assert.deepEqual([d.budget, d.goal.name, d.planned.length], [2000000, "Laptop", 1])
   await settings(page)
   await give(page, { app: "tally", version: 2, ...coffees })
-  await sheet(page).getByText("It's all here already").waitFor()
+  await sheet(page).getByText("Nothing new in it").waitFor()
 })
 
 await flow("a goal made in a tab and one made in the installed app are both there after a restore", null, async (page) => {
