@@ -19,7 +19,7 @@ export type Sheet =
   | { kind: "bills"; add?: boolean; bill?: string } // `bill` is the id of the one to open
   | { kind: "goals"; id?: string; add?: boolean; goal?: GoalDraft }
   | { kind: "person"; who: string }
-  | { kind: "search"; text?: string; category?: string; again?: boolean } // `again` is back to what was found before
+  | { kind: "search"; text?: string; category?: string; again?: boolean; limitIn?: string } // `again` is back to what was found before, `limitIn` the month of a limit to change
   | { kind: "settings" }
   | { kind: "watch" }
   | { kind: "help"; first?: boolean }

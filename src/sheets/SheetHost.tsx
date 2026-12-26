@@ -33,7 +33,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "person":
       return <PersonSheet data={data} personKey={sheet.who} />
     case "search":
-      return <SearchSheet data={data} today={today} start={sheet.text} category={sheet.category} again={sheet.again} />
+      return <SearchSheet data={data} today={today} start={sheet.text} category={sheet.category} again={sheet.again} limitIn={sheet.limitIn} />
     case "settings":
       return <SettingsSheet data={data} />
     case "watch":

@@ -24,7 +24,7 @@ import { openSheet } from "@/store/ui"
 
 // Kept while the app runs, so opening a result and coming back finds the same list.
 const PAGE = 60
-let left: { text: string; tokens: Token[]; shown: number; byAmount: boolean } = { text: "", tokens: [], shown: PAGE, byAmount: false }
+let left: { text: string; tokens: Token[]; shown: number; byAmount: boolean; limitIn?: string } = { text: "", tokens: [], shown: PAGE, byAmount: false }
 
 /** "12 entries, ₱3,410 spent, about ₱284 each". */
 const sumUp = (n: number, sums: Totals, fromSaved = 0) =>
@@ -47,13 +47,15 @@ const owing = ({ name, balance }: Owed) =>
       : `You and ${name || "the others"} are all settled`
 
 /** Every entry ever logged. Type what you remember of it, or tap a filter; all of them have to fit. */
-export function SearchSheet({ data, today, start, category, again }: { data: Data; today: string; start?: string; category?: string; again?: boolean }) {
+export function SearchSheet({ data, today, start, category, again, limitIn }: { data: Data; today: string; start?: string; category?: string; again?: boolean; limitIn?: string }) {
   const categories = useCategories()
   const nameOf = (t: Token) => tokenLabel(t, categories)
   const [text, setText] = useState(start ?? left.text)
   const [tokens, setTokens] = useState<Token[]>(category && !again ? [{ kind: "category", category }] : start === undefined ? left.tokens : [])
   const [shown, setShown] = useState(again ? left.shown : PAGE)
   const [byAmount, setByAmount] = useState(!!again && left.byAmount)
+  // The month of the limit on Budget this was opened from, also after looking at an entry.
+  const [month] = useState(again ? left.limitIn : limitIn)
   const [recent, setRecent] = useState(recentSearches)
   // The entries selected to change together, null when a tap opens one. `asking` is what for.
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
@@ -66,8 +68,8 @@ export function SearchSheet({ data, today, start, category, again }: { data: Dat
   const ideas = useMemo(() => suggest(data.entries, typed, today, categories, data.goals), [data.entries, data.goals, typed, today, categories])
 
   useEffect(() => {
-    left = { text, tokens, shown, byAmount }
-  }, [text, tokens, shown, byAmount])
+    left = { text, tokens, shown, byAmount, limitIn: month }
+  }, [text, tokens, shown, byAmount, month])
   // Straight to typing, unless it was opened with something to find, or it's back at what was found.
   useEffect(() => {
     if (start === undefined && !again) input.current?.focus({ preventScroll: true })
@@ -114,6 +116,7 @@ export function SearchSheet({ data, today, start, category, again }: { data: Dat
   const chosen = picked ? (found?.hits ?? []).filter((h) => picked.has(h.entry.id)) : []
   const entries = chosen.map((h) => h.entry)
   const finish = () => (setPicked(null), setAsking(null))
+  const select = () => (setPicked(new Set()), input.current?.blur())
   if (asking && chosen.length)
     return (
       <Frame key={asking} title={`Move ${count(chosen.length, "entry", "entries")} to`} back={() => setAsking(null)} tall>
@@ -133,11 +136,13 @@ export function SearchSheet({ data, today, start, category, again }: { data: Dat
       tall
       back={picked ? () => setPicked(null) : undefined}
       action={
-        !found?.hits.length
-          ? undefined
-          : picked
-            ? { label: all ? "None" : "All", run: () => setPicked(new Set(all ? [] : found.hits.map((h) => h.entry.id))) }
-            : { label: "Select", run: () => (setPicked(new Set()), input.current?.blur()) }
+        picked && found?.hits.length
+          ? { label: all ? "None" : "All", run: () => setPicked(new Set(all ? [] : found.hits.map((h) => h.entry.id))) }
+          : month && !picked
+            ? { label: "Change limit", run: () => openSheet({ kind: "budget", month }) }
+            : found?.hits.length
+              ? { label: "Select", run: select }
+              : undefined
       }
       foot={
         picked && (
@@ -273,13 +278,21 @@ export function SearchSheet({ data, today, start, category, again }: { data: Dat
                 </RowButton>
               ))}
             {found.hits.length > 0 && (
-              <div className="flex items-center justify-between gap-2">
-                <p>{chosen.length ? sumUp(chosen.length, totalsOf(chosen)) : sumUp(found.hits.length, found, found.paid)}</p>
-                {found.hits.length > 2 && !found.order && (
-                  <Button kind="plain" size="small" className="-mr-3 shrink-0" onClick={() => setByAmount(!byAmount)}>
-                    {byAmount ? "Newest first" : "Biggest first"}
-                  </Button>
-                )}
+              <div className="flex flex-wrap items-center justify-end gap-x-2">
+                <p className="min-w-0 flex-[1_1_8rem]">{chosen.length ? sumUp(chosen.length, totalsOf(chosen)) : sumUp(found.hits.length, found, found.paid)}</p>
+                <div className="-mr-3 flex shrink-0">
+                  {/* Its place in the header is taken by the limit. */}
+                  {month && !picked && (
+                    <Button kind="plain" size="small" onClick={select}>
+                      Select
+                    </Button>
+                  )}
+                  {found.hits.length > 2 && !found.order && (
+                    <Button kind="plain" size="small" onClick={() => setByAmount(!byAmount)}>
+                      {byAmount ? "Newest first" : "Biggest first"}
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
           </>
