@@ -63,9 +63,16 @@ nothing from the notebook is sent.
 
 The round button beside the tabs. Words, amounts and dates together: `grab last month`, `over 500`, `medicine oct`, `245`. Typos are fine.
 
+Or ask, in English, Tagalog or both: `when did i last go to jollibee`, `what did i eat yesterday`, `magkano nagastos ko last weekend`, `did i pay meralco
+this month`, `jacket around 2000`. Around is 15% either way. `ana owes`, `utang ni ana` or `who owes me` says the balance on top, and a tap opens the
+person's page.
+
 A row of months over the results shows what the search came to in each: a category, a shop, a person, a goal. Tap one to see only that month.
+For a trip, put the same word in every line, like `dinner baguio 890`, and Search adds them up.
 
 **Select** marks several entries: it says what they come to, and moves them to another category or day, or deletes them. Each has an Undo.
+
+A tap on a category's limit in Budget opens Search on what was spent there, with **Change limit** at the top.
 
 Days can be open-ended or a weekday (`since dec 10`, `before november`, `weekend jollibee`), and `biggest december` or `cheapest lunch` sorts by amount. A goal's
 name finds what it paid for, and `from savings` finds all of it.

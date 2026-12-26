@@ -358,7 +358,7 @@ function Limits({ plan, current }: { plan: BudgetPlan; current: boolean }) {
           key={row.category ?? "rest"}
           row={row}
           pace={current && steady(row) ? plan.day / plan.days : undefined}
-          onOpen={() => openSheet({ kind: "search", text: when, category: row.category ?? undefined })}
+          onOpen={() => openSheet({ kind: "search", text: when, category: row.category ?? undefined, limitIn: current && row.category ? plan.month : undefined })}
         />
       ))}
     </Card>
