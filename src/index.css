@@ -22,7 +22,6 @@
   --text-hero--letter-spacing: -0.02em;
   /* The sentence a screen is about. */
   --text-lead: 1.75rem;
-  --text-lead--line-height: 2.125rem;
   --text-lead--letter-spacing: -0.015em;
   --text-title: 1.375rem;
   --text-title--line-height: 1.75rem;
@@ -331,6 +330,17 @@
   letter-spacing: var(--text-title--letter-spacing);
   @media (width < 360px) {
     font-size: min(1.25rem, 9vw);
+  }
+}
+
+/* The sentence a screen is about. A long amount in it still fits when text is doubled. */
+@utility lead-title {
+  font-size: min(var(--text-lead), 10vw);
+  line-height: 1.22;
+  font-weight: 600;
+  letter-spacing: var(--text-lead--letter-spacing);
+  @media (width < 360px) {
+    font-size: min(var(--text-title), 10vw);
   }
 }
 

@@ -55,8 +55,16 @@ export function Frame({ title, action, back, tall, foot, children }: Props) {
         <Drawer.Title className="line-clamp-2 text-center sheet-title">{title}</Drawer.Title>
         <span className="flex justify-end">
           {action && (
-            // Only saving is the one main action. Going to an edit view, or to today, is another one.
-            <Button kind={action.form ? "primary" : "soft"} size="small" type={action.form ? "submit" : "button"} form={action.form} onClick={action.run} disabled={action.off}>
+            // Its text stops growing with the title's, or it would leave no room for it. Only saving is the one main action. Going to an edit view, or to today, is another one.
+            <Button
+              kind={action.form ? "primary" : "soft"}
+              size="small"
+              type={action.form ? "submit" : "button"}
+              form={action.form}
+              onClick={action.run}
+              disabled={action.off}
+              style={{ fontSize: "min(var(--text-row), 4.4vw)" }}
+            >
               {action.label}
             </Button>
           )}

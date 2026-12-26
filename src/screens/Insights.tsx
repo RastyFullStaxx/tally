@@ -81,7 +81,7 @@ function Lead({ pose, over, headline, detail }: { pose: Pose; over: boolean; hea
   return (
     <section className="-mx-4 mb-1 flex items-end gap-2 border-b border-margin px-4 pt-1">
       <div className="min-w-0 flex-1 pb-3">
-        <h2 className={cx("text-title font-semibold text-balance min-[360px]:text-lead", over && "text-coral")}>{headline}</h2>
+        <h2 className={cx("lead-title text-balance", over && "text-coral")}>{headline}</h2>
         <p className="mt-1 text-small text-balance text-muted money">{detail}</p>
       </div>
       {/* Its picture has a little air under the feet. */}

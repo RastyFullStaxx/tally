@@ -30,6 +30,8 @@ type PartRow = { key: number; category: string; text: string; note?: string }
 type ShareRow = { key: number; name: string; text: string | null } // null until somebody types it: it follows the amount
 let keys = 0
 const pesosText = (centavos: number) => String(centavos / 100)
+/** Both stay on one line when text is doubled, or they'd take a quarter of the sheet. */
+const FOOT = { fontSize: "min(var(--text-row), 4.6vw)" }
 
 /** Everything about one entry. The category holds what the parts and the shares leave, so it always adds up. */
 export function EntrySheet({ entry, data, today, back: list }: { entry: Entry; data: Data; today: string; back?: Sheet }) {
@@ -135,12 +137,12 @@ export function EntrySheet({ entry, data, today, back: list }: { entry: Entry; d
           <p aria-live="polite" className="text-small text-coral money">
             {problem}
           </p>
-          <div className="flex flex-wrap justify-between">
-            <Button kind="danger" onClick={() => (leave(), removeEntry(entry))} className="-ml-4">
+          <div className="flex justify-between">
+            <Button style={FOOT} kind="danger" onClick={() => (leave(), removeEntry(entry))} className="-ml-4">
               <TrashIcon className="size-5" />
               Delete
             </Button>
-            <Button kind="plain" onClick={() => (leave(), repeatEntry(entry))} className="-mr-4">
+            <Button style={FOOT} kind="plain" onClick={() => (leave(), repeatEntry(entry))} className="-mr-4">
               <RepeatIcon className="size-5" />
               Log it again
             </Button>
@@ -256,7 +258,7 @@ export function EntrySheet({ entry, data, today, back: list }: { entry: Entry; d
                   placeholder="Name"
                   autoComplete="off"
                   onChange={(e) => setPeople(people.map((x) => (x.key === p.key ? { ...x, name: e.target.value } : x)))}
-                  className="h-11 min-w-0 flex-[1_1_6rem] rounded-control bg-press px-3"
+                  className="h-11 min-w-0 flex-[2_1_6rem] rounded-control bg-press px-3"
                 />
                 <PesoField
                   label={`Amount for ${p.name || "this person"}`}
