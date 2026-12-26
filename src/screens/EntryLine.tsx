@@ -201,7 +201,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}
-          enterKeyHint="done"
+          enterKeyHint="enter"
           className="h-full min-w-0 flex-1 bg-transparent text-body caret-gold outline-none"
         />
         <button

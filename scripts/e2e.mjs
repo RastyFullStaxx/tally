@@ -216,6 +216,22 @@ await flow("one receipt over two categories, typed and then edited", null, async
   assert.deepEqual([e.category, e.parts], ["food", [{ category: "health", amount: 80000 }]])
 })
 
+await flow("what's said after a saved line stays above the keyboard that lies over the page", null, async (page) => {
+  const KEYBOARD = 336
+  await line(page).focus()
+  await page.evaluate((covered) => {
+    const view = window.visualViewport
+    const full = view.height
+    Object.defineProperty(view, "height", { configurable: true, get: () => full - covered })
+    view.dispatchEvent(new Event("resize"))
+  }, KEYBOARD)
+  await type(page, "dentist dec 28 1500")
+  await notice(page).getByText("₱1,500 kept for 28 December").waitFor()
+  await page.waitForTimeout(300)
+  const [box, full] = [await notice(page).boundingBox(), await page.evaluate(() => innerHeight)]
+  assert.ok(box.y + box.height <= full - KEYBOARD, `it ends at ${box.y + box.height}, and the keyboard starts at ${full - KEYBOARD}`)
+})
+
 await flow("a shared bill counts your share, and getting it back isn't income", null, async (page) => {
   await type(page, "dinner 1200 split with ana, ben")
   await page.getByText("Your share of ₱1,200, with Ana, Ben").waitFor()

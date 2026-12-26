@@ -37,6 +37,9 @@ const shared = (all: string, before: string, amount: string, among: string, _at:
 /** Typed words, cut at 200 characters: a long run of dots makes the patterns crawl, and this runs on every key. */
 export const split = (text: string) =>
   fromMessage(text.trim())
+    // The microphone key writes "Grab 180 pesos, jeep 13 pesos.": the word would part each price from its comma.
+    .replace(/(\d)\s+(?:pesos?|piso|php)\b/gi, "$1")
+    .replace(/[.!?]$/, "")
     // A comma before the split doesn't end anything: "dinner 1200, split 3". Last of all, it's of everything before it.
     .replace(/^(.*?),(?= +(?:split|hati|kkb)\b(.*)$)/i, (_, before: string, after: string) =>
       after.split(/\s+/).some((w) => isAmount(w) && worth(w)! >= 2100) ? before : before.replace(/[,;](?= )/g, "")
@@ -118,4 +121,4 @@ export const about = (words: string[]) => fold(words.filter((w) => !isAmount(w) 
 /** Nothing but the total: "total 245", "115 total". */
 export const isTotal = (words: string[]) => TOTAL.exec(about(words))?.[0] === about(words)
 
-export const JOINED = /[,;]\s+|\s+(?:and|at|tsaka|saka|pati|plus|\+)\s+/i
+export const JOINED = /[,;]\s+|\s+(?:and|at|tsaka|saka|pati|tapos|then|plus|\+)\s+/i

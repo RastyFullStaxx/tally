@@ -1052,6 +1052,20 @@ table(
   },
   MET
 )
+table("a line said to the keyboard's microphone, which writes it as a sentence", {
+  "Coffee, 120 pesos.": "Food 120 (Coffee)",
+  "Lunch 150 pesos, coffee 90 pesos.": "Food 150 (Lunch) + Food 90 (coffee)",
+  "Lunch 150 pesos and coffee 90 pesos.": "Food 150 (Lunch) + Food 90 (coffee)",
+  "Lunch 150 pesos tapos kape 90 pesos": "Food 150 (Lunch) + Food 90 (kape)",
+  "Grab 180 pesos, jeep 13 pesos, coffee 95 pesos.": "Transport 180 (Grab) + Transport 13 (jeep) + Food 95 (coffee)",
+  "Grab 120 pesos yesterday.": "Transport 120 (Grab) 2026-12-09",
+  "Sahod 18500 pesos, rent 6500 pesos": "in 18500 (Sahod) + Bills 6500 (rent)",
+  "Dinner 1200 pesos split with Ana.": "Food 1200 (Dinner), Ana 600",
+  "Save 500 pesos.": "to savings 500",
+  "piso wifi 10": "Bills 10 (piso wifi)",
+  "dr. reyes 500": "Health 500 (dr. reyes)",
+  "coffee 120.50": "Food 120.5 (coffee)",
+})
 table("a category's own name says which one it is", {
   "transport 50": "Transport 50 (transport)",
   "health 300": "Health 300 (health)",

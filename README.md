@@ -89,3 +89,5 @@ Node 24. The layers and rules are in [docs/architecture.md](docs/architecture.md
 belongs to it. A new version downloads in the background and waits for Update, in Settings.
 
 **Art.** `npm run art` renders the cat and the category objects in Blender and packs them into `public/art`.
+
+**Licences.** The icons are MingCute (Apache 2.0) and the font is Inter (OFL 1.1). The packages in the app are named in `licenses.md`, beside the built one.

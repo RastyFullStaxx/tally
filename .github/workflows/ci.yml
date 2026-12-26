@@ -54,3 +54,23 @@ jobs:
       - run: npm i --no-save playwright@1.66.1
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+
+  # The same flows on Safari's engine, the closest a check gets to an iPhone. It says what differs there without holding anything
+  # up: some of it is Playwright's WebKit and not Safari, like service workers. The keyboard still needs a real phone.
+  safari:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm i --no-save playwright@1.66.1
+      - run: npx playwright install --with-deps webkit
+      - run: npm run e2e -- webkit
