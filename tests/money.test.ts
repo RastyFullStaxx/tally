@@ -20,7 +20,7 @@ import { addEntries, newEntry, outOfGoal } from "../src/lib/ledger.ts"
 import { canAfford } from "../src/lib/advice/afford.ts"
 import { questions } from "../src/lib/advice/ask.ts"
 import { restOfToday } from "../src/lib/advice/saving.ts"
-import type { Line } from "../src/lib/advice/card.ts"
+import type { Action, Line } from "../src/lib/advice/card.ts"
 import { advise, LIMITS, shortlist, verdict } from "../src/lib/advice/rules.ts"
 import { factsOf } from "../src/lib/advice/facts.ts"
 import { EXPENSES, isExpenseId, fromSavings, isIncome, isSaving, mine, othersShare, readEntry, type Data, type Entry, type ExpenseId, type SavingGoal } from "../src/lib/model.ts"
@@ -390,7 +390,7 @@ test("whatever the notebook, what's said about money lasting adds up and never c
       let now = data
       let left = goalsShort.figure!
       for (let step = 0, next: typeof goalsShort | undefined = goalsShort; next; step++) {
-        const { do: way } = next.action!
+        const way: Action = next.action!.do
         const pots = savingsOf(now, today).goals
         if (way.type === "loosen") now = addEntries(now, outOfGoal(way.id, way.amount, today, [`out${step}`, `back${step}`], 2e6 + step))
         else if (way.type === "entry") {

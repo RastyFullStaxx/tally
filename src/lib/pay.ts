@@ -5,7 +5,7 @@ import { dayNumber, dayOf, daysBetween, fromDayNumber, shiftDay } from "./dates.
 import { median } from "./needs.ts"
 
 /** Pay by one of its names. */
-export const SALARY = /\b(salary|sweldo|suweldo|payroll|sahod)\b/i
+export const SALARY = /\b(salary|sweldo|suweldo|payroll|sahod|sumahod|nagsahod|sumweldo|paycheck|paycheque|wages?|kinsenas|payday)\b/i
 /** Money that comes beside pay. On one line with pay it's pay: "salary and 13th month". */
 export const EXTRA = /\b1[34]th month|\bbonus/i
 const isExtra = ({ note }: Money) => EXTRA.test(note) && !SALARY.test(note)

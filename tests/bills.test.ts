@@ -6,11 +6,11 @@ import test from "node:test"
 import { alreadyDue, billsOf, comingBills, dueIn, dueThisMonth, dueTotal, keptFor, likelyBills, mayHavePaid, maybeBills, type Bill } from "../src/lib/bills.ts"
 import { shiftDay } from "../src/lib/dates.ts"
 import { forecastMonth } from "../src/lib/forecast.ts"
-import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "../src/lib/model.ts"
+import type { Cadence, CategoryId, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "../src/lib/model.ts"
 import { unusual } from "../src/lib/needs.ts"
 
 let seq = 0
-const entry = (date: string, pesos: number, note: string, category: ExpenseId = "bills", extra: Partial<Entry> = {}): Entry => ({
+const entry = (date: string, pesos: number, note: string, category: CategoryId = "bills", extra: Partial<Entry> = {}): Entry => ({
   id: `e${++seq}`,
   date,
   amount: Math.round(pesos * 100),
@@ -21,7 +21,7 @@ const entry = (date: string, pesos: number, note: string, category: ExpenseId = 
   ...extra,
 })
 const book = (entries: Entry[], extra: Partial<Data> = {}): Data => ({ entries, budget: 0, ...extra })
-const on = (dates: string[], pesos: number, note: string, category?: ExpenseId) => dates.map((d) => entry(d, pesos, note, category))
+const on = (dates: string[], pesos: number, note: string, category?: CategoryId) => dates.map((d) => entry(d, pesos, note, category))
 const every = (from: string, days: number, count: number) => Array.from({ length: count }, (_, i) => shiftDay(from, i * days))
 const plan = (name: string, pesos: number, from: string, cadence: Cadence = "month", category: ExpenseId = "bills"): PlannedBill => ({
   id: `p${++seq}`,

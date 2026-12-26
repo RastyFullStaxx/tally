@@ -9,7 +9,7 @@ import { cashNow, savingsNow } from "../src/lib/cash.ts"
 import { daysIn, pad, shiftDay } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
 import { addEntries, editEntry, logMissing, withCheck } from "../src/lib/ledger.ts"
-import { peopleOf, payback } from "../src/lib/people.ts"
+import { peopleOf } from "../src/lib/people.ts"
 import type { Data, Entry, PlannedBill } from "../src/lib/model.ts"
 import { unwritten, whenMissing } from "../src/lib/unwritten.ts"
 
@@ -230,9 +230,7 @@ test("one word you've used by itself names the item, places first", () => {
   assert.deepEqual(items, ["grab", "grab", "puregold", "food", "dog food", "wooden picture frame"])
 })
 
-test("people: balances run both ways and a payback never becomes income", () => {
-  const back = payback(entry("2026-12-05", 3500, "ana"), { name: "Ana", balance: 300000 })
-  assert.deepEqual([back.income, back.category, back.people], [true, "income", [{ name: "Ana", amount: 300000 }]])
+test("people: balances run both ways", () => {
   const [mama] = peopleOf([
     entry("2026-12-01", 500, "borrowed from mama", { income: true, category: "income", people: [{ name: "Mama", amount: 50000 }] }),
     entry("2026-12-02", 200, "paid mama", { category: "other", people: [{ name: "mama", amount: 20000 }] }),

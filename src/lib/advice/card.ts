@@ -47,7 +47,7 @@ export type Card = {
   reason: string
   action: { label: string; do: Action } | null
   why: Line[]
-  figure?: number // the one it turns on: a card that was seen comes back when this moves
+  figure?: number // the one in the headline, which the rows behind it have to add up to
   saves?: boolean // it asks to put money aside. Only one such card shows at a time
   fact?: FactId
   bill?: string // the bill it's about, so two cards don't say the same one
@@ -137,7 +137,8 @@ export function rows(all: readonly { name: string; amount: number }[], most: num
 }
 
 /** Bills that are easy to stop. */
-export const SUBSCRIPTION = /\b(netflix|spotify|youtube|icloud|disney|hbo|max|prime|viu|vivamax|apple|chatgpt|claude|canva|adobe|capcut|xbox|playstation|notion|dropbox|google one|gym)\b/i
+export const SUBSCRIPTION =
+  /\b(netflix|spotify|youtube|icloud|disney|hbo|prime|viu|vivamax|crunchyroll|apple music|apple tv|microsoft|figma|grammarly|chatgpt|claude|canva|adobe|capcut|xbox|playstation|notion|dropbox|google one|gym)\b/i
 /** Lending apps, which have rules of their own. A home loan or a loan from SSS doesn't fall under those. */
 export const LENDING_APP = /\b(gloan|sloan|billease|tala|cashalo|juanhand|digido|mocamoca)\b/i
 export const CREDIT_CARD = /\bcredit card\b/i

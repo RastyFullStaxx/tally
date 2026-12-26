@@ -19,7 +19,7 @@ type Props = {
 /** A month of days. Each one's shade says how much went out without bills, its number how much in all. */
 export function Heatmap({ month, today, selected, quiet = [], onPick }: Props) {
   const everyday = [...month.daily]
-  for (const s of month.spends) if (s.category === "bills") everyday[Number(s.date.slice(8, 10)) - 1] -= s.amount
+  for (const s of month.spends) if (s.base === "bills") everyday[Number(s.date.slice(8, 10)) - 1] -= s.amount
   // Quarters of this month's own spending days, so the shades mean something for any budget.
   const sorted = everyday.filter((n) => n > 0).sort((a, b) => a - b)
   const cut = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0

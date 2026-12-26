@@ -35,11 +35,5 @@ export function shareEvenly(amount: number, others: string[]): Share[] {
   return each > 0 ? others.map((name) => ({ name, amount: each })) : []
 }
 
-/** Marks what came back from a person as theirs, up to what they owe. Anything above it stays your income. */
-export function payback(entry: Entry, person: Pick<Person, "name" | "balance">): Entry {
-  const amount = Math.min(entry.amount, Math.max(0, person.balance))
-  return amount ? { ...entry, income: true, category: "income", people: [{ name: person.name, amount }] } : entry
-}
-
 /** "₱400 of ₱1,200" only when some of the money was someone else's. */
 export const isShared = (e: Entry) => !!e.people?.length && mine(e) > 0

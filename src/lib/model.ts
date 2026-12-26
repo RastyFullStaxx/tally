@@ -99,7 +99,7 @@ export type SavingGoal = {
   at: number
 }
 
-/** A Helpful / Not helpful answer on a tip, with the numbers the tip was based on (training data for a future model). */
+/** An answer on a tip, helpful or not. `features` is always empty: older versions don't read a vote without it. */
 export type TipVote = { id: string; kind: string; vote: 1 | -1; at: number; features: Record<string, number> }
 
 /** Your answer on a bill Tally detected, by its item ("meralco"): it is one, or it isn't. Nothing is added either way. */

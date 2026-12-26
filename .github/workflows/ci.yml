@@ -29,7 +29,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run lint
+      - run: npm run format:check
       - run: npm run build
+      # What the tests can't say: how often the forecast's range holds, and how many bills are found or made up.
+      - run: npm run eval:forecast
+      - run: npm run eval:bills
 
   # What unit tests can't reach: real storage, the built app under its security headers, and what a first visit downloads.
   # A job of its own, so Playwright and its browser never touch the install that is deployed.

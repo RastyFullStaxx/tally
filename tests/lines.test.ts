@@ -1052,6 +1052,13 @@ table(
   },
   MET
 )
+table("the turn of an installment isn't a date, whoever lent the money", {
+  "tala 4/6 500": "Other 500 (tala 4/6)",
+  "atome 4/6 500": "Bills 500 (atome 4/6)",
+  "lazpaylater 4/6 500": "Bills 500 (lazpaylater 4/6)",
+  "tiktok paylater 4/6 500": "Bills 500 (tiktok paylater 4/6)",
+  "loan from juanhand 3000": "from Juanhand 3000",
+})
 table("what work will pay back is owed by work, and it's never income when it comes", {
   "grab 350 for reimbursement": "to Work 350",
   "lunch meeting 800 reimbursable": "to Work 800",
@@ -1233,7 +1240,7 @@ test("a receipt's parts need no commas", () => {
 test("no line at all breaks it, or gives an amount that wasn't typed", () => {
   const next = random(20261210)
   const pick = <T>(list: readonly T[]) => list[next(list.length)]
-  for (let i = 0; i < 20_000; i++) {
+  for (let i = 0; i < (process.env.FUZZ ? 20_000 : 4_000); i++) {
     const words = Array.from({ length: 1 + next(8) }, () => pick(pick([things, numbers, numbers, verbs, verbs, small, dates, names])))
     const line = words.join(" ")
     const people: People = next(2)

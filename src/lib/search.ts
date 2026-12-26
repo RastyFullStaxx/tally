@@ -313,8 +313,9 @@ function read(text: string, today: string, names: Names): { typed: string[]; cla
 const isMay = (c: Clause) => c.word === "may"
 
 /**
- * What a text says before looking at the notebook: the filters in it, and the words left to look for. `search` also checks
- * the notebook, so there a category's name or a bare number matches notes that have it as well.
+ * What a text says before looking at the notebook: the filters in it, and the words left to look for. For the tests, which
+ * hold how a text is read. `search` also checks the notebook, so there a category's name or a bare number matches notes that
+ * have it as well.
  */
 export function readQuery(text: string, today: string, categories: Categories = BUILT_IN): { tokens: Token[]; words: string[] } {
   const { clauses } = read(text, today, namesOf(categories))

@@ -1,4 +1,4 @@
-// A made-up notebook to try Tally with: `node scripts/sample-notebook.ts > sample.json`, then ··· → Import backup.
+// A made-up notebook to try Tally with: `node scripts/sample-notebook.ts > sample.json`, then Settings, Restore a backup.
 // Twelve weeks of a young professional in Metro Manila: two paydays a month, rent and utilities, commutes, food,
 // a Saturday grocery run, freelance money that comes whenever, a savings goal and a Christmas month. Seeded, so every
 // run gives the same entries. Synthetic on purpose: nobody's real spending belongs in this repository.

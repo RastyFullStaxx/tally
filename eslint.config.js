@@ -5,6 +5,9 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+/** What a folder may not import, so the layers in docs/architecture.md stay layers. */
+const only = (folder, group, message) => ({ files: [`src/${folder}/**`], rules: { 'no-restricted-imports': ['error', { patterns: [{ group, message }] }] } })
+
 export default defineConfig([
   globalIgnores(['dist']),
   {
@@ -24,4 +27,7 @@ export default defineConfig([
       '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
     },
   },
+  only('lib', ['@/*', 'react', 'react-dom', '**/store/*', '**/components/*'], 'lib is plain TypeScript and imports only lib.'),
+  only('store', ['@/app/*', '@/components/*', '@/screens/*', '@/sheets/*'], 'store imports only lib and store.'),
+  only('components', ['@/screens/*', '@/sheets/*'], "Components don't know the screens."),
 ])

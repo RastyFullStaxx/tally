@@ -99,7 +99,7 @@ for (const [text, tokens = []] of QUERIES) {
   }
   all.search.push(...searches)
   all.suggest.push(...suggestions)
-  const label = tokens.length ? `${text} + ${tokens.map((t) => (t.kind === "category" ? CATEGORIES[t.category] : t.kind)).join(", ")}` : text
+  const label = tokens.length ? `${text} + ${tokens.map((t) => (t.kind === "category" ? CATEGORIES[t.category as CategoryId] : t.kind)).join(", ")}` : text
   console.log(`${label.padEnd(30)}   ${ms(at(searches, 0.5))} ${ms(at(searches, 0.95))}       ${ms(at(suggestions, 0.5))} ${ms(at(suggestions, 0.95))}  ${String(found).padStart(7)}`)
 }
 console.log()

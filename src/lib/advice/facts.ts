@@ -10,7 +10,7 @@ import { dayInMonth, dayOf, daysBetween, monthOf, shiftDay, shiftMonth } from ".
 import { savingsOf, type Savings } from "../goals.ts"
 import type { Data, Entry } from "../model.ts"
 import { basicsIn, dayOfNeeds, median, unusual } from "../needs.ts"
-import { EXTRA, SALARY, aheadOf, nextAfter, paysOf, type Ahead } from "../pay.ts"
+import { aheadOf, nextAfter, paysOf, type Ahead } from "../pay.ts"
 import { peopleOf, type Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
 
@@ -25,8 +25,6 @@ export type Pay = {
   due: string | null // when it should come, or should have: up to three days ago
   coming: string[] // that one and the paydays after it, up to the first one past the next four months
   usual: number | null // what comes on a middling payday of the last half year, from 3 of them on
-  expected: number // still to come this month from sources that come back
-  salary: { item: string; thisYear: number; months: number; month: number } | null // a source called salary, for 13th month pay
 }
 
 export type Window = { days: number; income: number; spent: number; saved: number }
@@ -90,7 +88,7 @@ export function fullMonths(book: Book, month: string, most = 6): MonthBook[] {
   return months
 }
 
-function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
+function payFacts(book: Book, today: string): Pay | null {
   const incomes = between(book.incomes, "0000-01-01", today)
   const { checks, rhythm } = paysOf(incomes, today)
   const coming: string[] = []
@@ -99,19 +97,6 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
   // A small reward that came after pay isn't the last pay.
   const last = incomes.findLast((m) => m.amount >= usual * 0.4) ?? incomes.at(-1)
   if (!last) return null
-  // A source comes back when it showed up in at least 2 of the last 3 full months.
-  const lately = full.slice(0, 3)
-  const month = monthBook(book, monthOf(today))
-  let expected = 0
-  for (const item of new Set(lately.flatMap((m) => m.incomes.map((i) => i.item)))) {
-    const each = lately.map((m) => total(m.incomes.filter((i) => i.item === item))).filter((n) => n > 0)
-    if (lately.length >= 2 && each.length >= 2) expected += Math.max(0, median(each) - total(month.incomes.filter((i) => i.item === item)))
-  }
-  const year = between(incomes, `${today.slice(0, 4)}-01-01`, today).filter((m) => SALARY.test(m.note) && !EXTRA.test(m.note))
-  // By month, finished ones first: this month's pay may still be coming.
-  const byMonth = [...new Set(year.map((m) => monthOf(m.date)))].map((key) => ({ key, sum: total(year.filter((m) => monthOf(m.date) === key)) }))
-  const done = byMonth.filter((m) => m.key < monthOf(today))
-  const salary = year.length ? { item: year.at(-1)!.item, thisYear: total(year), months: byMonth.length, month: Math.round(median((done.length ? done : byMonth).map((m) => m.sum))) } : null
   return {
     last,
     sinceDays: daysBetween(last.date, today),
@@ -120,8 +105,6 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
     due: rhythm?.due ?? null,
     coming,
     usual: checks.length >= 3 ? usual : null,
-    expected: Math.round(expected),
-    salary,
   }
 }
 
@@ -163,7 +146,7 @@ export function factsOf(data: Data, today: string): Facts {
         }
       : null
 
-  const pay = payFacts(book, today, full)
+  const pay = payFacts(book, today)
   const ahead = aheadOf(coming, today, pay?.next && pay.due ? { next: pay.next, due: pay.due } : null, basics)
   const cash = cashNow(data, today)
   const counted = cash.since ?? pay?.last.date ?? shiftDay(today, -28)

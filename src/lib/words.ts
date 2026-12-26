@@ -29,7 +29,7 @@ export const PLACES: List = {
   groceries: `puregold, savemore, landers, s&r, alfamart, waltermart, shopwise, rustans, dali, osave, super8, gaisano`,
   transport: `grab, angkas, joyride, move it, indrive, uber, petron, shell, caltex, seaoil, cleanfuel, mrt, lrt, pnr, autosweep, easytrip, nlex, slex, sctex, cavitex, skyway, victory liner, partas,
     dltb, jac liner, ceres, ube express, 2go, oceanjet`,
-  bills: `meralco, maynilad, manila water, primewater, pldt, converge, globe, smart, dito, gomo, tnt, cignal, home credit, billease, spaylater, sloan, gloan, gcredit, ggives, sss, philhealth, pag-ibig, sun life,
+  bills: `meralco, maynilad, manila water, primewater, pldt, converge, globe, smart, dito, gomo, tnt, cignal, home credit, billease, spaylater, lazpaylater, tiktok paylater, atome, sloan, gloan, gcredit, ggives, sss, philhealth, pag-ibig, sun life,
     pru life, manulife, axa, st peter, netflix, spotify, youtube, apple music, icloud, disney plus, hbo max, prime video, crunchyroll, google one, microsoft 365, adobe, canva, figma, chatgpt, capcut, grammarly`,
   shopping: `shopee, lazada, tiktok, uniqlo, zalora, shein, temu, amazon, h&m, zara, penshoppe, nike, adidas, skechers, converse, crocs, miniso, muji, daiso, ikea, ace hardware, wilcon,
     forever 21, national bookstore, fully booked, datablitz, abenson, power mac, decathlon`,

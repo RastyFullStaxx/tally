@@ -561,7 +561,7 @@ export function comingBills(data: Data, today: string): Bill[] {
 /** What to call bills that take `due` in all: "likely bills" while Tally isn't sure of any of them. */
 export const billWord = (due: number, likely: number) => (due === likely ? "likely bills" : "bills")
 
-/** The same for the rest of this month. */
+/** Every payment still to come this month. */
 export const dueThisMonth = (bills: readonly Bill[], today: string): Due[] => dueBetween(bills, today, monthEnd(today))
 
 /** Every payment that falls in a later month. Payments due before it count as made, so an installment stops when it should. */

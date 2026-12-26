@@ -209,8 +209,8 @@ const subscribe = (listener: () => void) => {
 }
 
 export const useNotebook = () => useSyncExternalStore(subscribe, () => state)
-/** The categories in use, under the names you gave them. */
 const NO_GOALS: SavingGoal[] = []
 /** What you're saving for, for the lists that name it. */
 export const useGoals = () => useSyncExternalStore(subscribe, () => state.data.goals ?? NO_GOALS)
+/** The categories in use, under the names you gave them. */
 export const useCategories = () => useSyncExternalStore(subscribe, () => categoriesOf(state.data.categories))

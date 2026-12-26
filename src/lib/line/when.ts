@@ -104,7 +104,7 @@ const monthsAgo = (month: number, today: string) => (Number(today.slice(5, 7)) -
 const isSize = (phrase: string, rest: string) =>
   /^\d\/8$/.test(phrase) || (/^\d\/16$/.test(phrase) && /\b(?:bit|bolt|nut|screw|turnilyo|drill|pipe|tubo|hose|wrench|socket|plywood|bakal)s?\b/i.test(rest))
 /** Paid in turns: beside one of these, "4/6" is the fourth payment of six. */
-export const TURNS = /\b(?:hulog|hulugan|installments?|loan|ggives|home credit|spaylater|billease|gloan|sloan)\b/i
+export const TURNS = /\b(?:hulog|hulugan|installments?|loan|ggives|gcredit|home credit|\w*paylater|billease|gloan|sloan|atome|tala|cashalo|juanhand|digido|mocamoca)\b/i
 const isTurn = (phrase: string, rest: string, today: string) => {
   const m = /^(\d{1,2})\/(\d{1,2})$/.exec(phrase)
   if (!m || Number(m[1]) > Number(m[2])) return false
