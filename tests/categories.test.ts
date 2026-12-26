@@ -102,6 +102,13 @@ test("its name in a line picks it, and so does what you filed there before", () 
   ])
   assert.equal(read("puregold 2000: pets 500, food 300")?.category, "groceries")
 })
+
+test("a built-in one is found by the name you gave it", () => {
+  const named = categoriesOf([{ id: "leisure", name: "Gimik", at: 1 }])
+  const model = trainCategoryModel([], named)
+  assert.equal(predictCategory(model, "gimik", 20000).category, "leisure")
+  assert.equal(predictCategory(trainCategoryModel([]), "gimik", 20000).category, "other")
+})
 const filedOf = (d: Pick<Entry, "category" | "own"> | null) => d && { category: d.category, ...(d.own ? { own: d.own } : {}) }
 
 test("removing one puts its entries back, on this phone and on the next one that merges", () => {

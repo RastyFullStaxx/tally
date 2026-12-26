@@ -1,7 +1,7 @@
 // The two lines at the top of Today: what's left for the day showing, and for its month. Small on purpose: it loads
 // with the app, before anything else.
 import { billWord, comingBills, dueThisMonth, type Bill } from "./bills.ts"
-import { between, bookOf, total, type Book } from "./book.ts"
+import { between, bookOf, loggedOn, total, type Book } from "./book.ts"
 import { budgetPlan, everyday, fromTomorrow, usualDays } from "./budget.ts"
 import { cashNow } from "./cash.ts"
 import { monthName, monthOf, shortDate } from "./dates.ts"
@@ -44,6 +44,8 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
     const cost = everyday(day)
     // What savings paid for isn't the day's spending, and a day with only that isn't one with nothing on it.
     const paid = between(book.savings, date, date).some((m) => m.paid)
+    // A day nobody wrote down isn't one with nothing spent.
+    if (!loggedOn(data)(date)) return { main: "", amount: null, detail: "Nothing written" }
     if (spent < 0) return { main: "came back", amount: pesos(-spent), detail: cost ? `After ${pesos(cost)} spent` : "Nothing spent" }
     const detail = !spent
       ? day.length

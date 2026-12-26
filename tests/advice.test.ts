@@ -718,8 +718,8 @@ test("money that just came in gets a share moved first, and never twice", () => 
 
 test("a day's average goes by the days there are", () => {
   const says = (from: string, today: string) => verdict(factsOf(book(daily(from, today, 209)), today)).detail
-  assert.equal(says("2026-04-27", "2026-04-28"), "About ₱209 a day so far.", "two days of April, not twenty-eight")
-  assert.equal(says("2026-03-20", "2026-04-28"), "About ₱209 a day so far.")
+  assert.equal(says("2026-04-27", "2026-04-28"), "About ₱209 a day, bills apart.", "two days of April, not twenty-eight")
+  assert.equal(says("2026-03-20", "2026-04-28"), "About ₱209 a day, bills apart.")
   const began = bookOf([entry("2026-04-27", 209)])
   assert.deepEqual([daysKept(began, "2026-04", "2026-06-10"), daysKept(began, "2026-05", "2026-06-10"), daysKept(began, "2026-06", "2026-06-10")], [4, 31, 10])
 })

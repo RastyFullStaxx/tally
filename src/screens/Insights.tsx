@@ -21,8 +21,9 @@ import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } fro
 import { formatPesoWhole as pesos } from "@/lib/format"
 import { withVote } from "@/lib/ledger"
 import type { Data } from "@/lib/model"
+import { halfTyped } from "@/store/device"
 import { change, useCategories } from "@/store/notebook"
-import { goTo, hush, openSheet, say } from "@/store/ui"
+import { hush, openSheet, say, startLine, writeLine } from "@/store/ui"
 
 /** The month in one sentence, the first thing to do about it, then what it rests on. */
 export function Insights({ data, today }: { data: Data; today: string }) {
@@ -38,7 +39,7 @@ export function Insights({ data, today }: { data: Data; today: string }) {
           <Cat pose="thinking" size={176} />
           <h2 className="mt-3 text-title font-semibold">Nothing to read yet</h2>
           <p className="mt-1 text-row text-muted">Log a few days on Today. Tally looks for patterns here and tells you what's worth knowing.</p>
-          <Button className="mt-4" onClick={() => goTo("today")}>
+          <Button className="mt-4" onClick={() => (writeLine(halfTyped()?.text ?? ""), startLine())}>
             Write the first line
           </Button>
         </div>

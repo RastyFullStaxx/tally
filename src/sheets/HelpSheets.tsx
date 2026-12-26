@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/Button"
 import { count } from "@/lib/format"
 import type { Data } from "@/lib/model"
 import { Frame } from "@/sheets/Frame"
-import { closeSheet, writeLine } from "@/store/ui"
+import { halfTyped } from "@/store/device"
+import { startLine, writeLine } from "@/store/ui"
 
 /** Something to type. Tapping it tries it out on the line; nothing is saved until return. */
 const Try = ({ children }: { children: string }) => (
@@ -42,7 +43,7 @@ export function HelpSheet({ first }: { first?: boolean }) {
       tall={all}
       foot={
         <>
-          <Button full size="large" onClick={closeSheet}>
+          <Button full size="large" onClick={() => (writeLine(halfTyped()?.text ?? ""), startLine())}>
             Start writing
           </Button>
           {!all && (

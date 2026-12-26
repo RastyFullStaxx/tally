@@ -1052,6 +1052,13 @@ table(
   },
   MET
 )
+table("a category's own name says which one it is", {
+  "transport 50": "Transport 50 (transport)",
+  "health 300": "Health 300 (health)",
+  "leisure 200": "Leisure 200 (leisure)",
+  "utilities 1500": "Bills 1500 (utilities)",
+  "transport 60 food 150": "Transport 60 (transport) + Food 150 (food)",
+})
 table("the turn of an installment isn't a date, whoever lent the money", {
   "tala 4/6 500": "Other 500 (tala 4/6)",
   "atome 4/6 500": "Bills 500 (atome 4/6)",

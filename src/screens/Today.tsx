@@ -111,7 +111,9 @@ function Empty({ data, date, today }: { data: Data; date: string; today: string 
       ? ["A fresh page", "Type your first line above, or bring a notebook back."]
       : away
         ? [away, catchUp ? "Type what you have now, and Tally works out the rest." : "Carry on from today. What you remember can go on its own day."]
-        : [date === today ? "A fresh page" : "Nothing written here", "Type a line, or mark the day."]
+        : date === today
+          ? ["A fresh page", "Type a line, or mark the day."]
+          : ["A blank day", "Type what you remember, or mark the day."]
   const [label, run] = none
     ? ["Restore", () => openSheet({ kind: "settings" })]
     : catchUp
