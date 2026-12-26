@@ -5,7 +5,7 @@ import { filedUnder, type Categories } from "@/lib/categories"
 import { fullDate, localDate } from "@/lib/dates"
 import { count, formatPeso } from "@/lib/format"
 import { addEntries, editEntry, intoGoal, removeEntries, restoreEntries, withGoal, withoutGoal } from "@/lib/ledger"
-import { FIRST_GOAL, isSaving, type Entry, type SavingGoal } from "@/lib/model"
+import { isSaving, type Entry, type SavingGoal } from "@/lib/model"
 import { asTheyWere, canFile, fileUnder, moveToDay } from "@/lib/several"
 import { rememberDeleted } from "@/store/device"
 import { change, currentData } from "@/store/notebook"
@@ -44,13 +44,13 @@ export function deleteSeveral(entries: readonly Entry[]) {
 }
 
 /**
- * Saves a goal and gives back its id. The first one ever has the id older versions look for. `loose` are savings that were
- * for it before it was a goal: they go into it in the same change.
+ * Saves a goal and gives back its id. A new one always gets one of its own: while every notebook's first goal had the same,
+ * restoring a tab's notebook into the icon's put Baguio trip in the place of Laptop. `loose` are savings that were for it
+ * before it was a goal: they go into it in the same change.
  */
 export function saveGoal(goal: Omit<SavingGoal, "id" | "at"> & { id?: string }, loose: readonly string[] = []): string {
-  const { goals, deleted, entries } = currentData()
-  const taken = goals?.some((g) => g.id === FIRST_GOAL) || deleted?.[FIRST_GOAL] !== undefined
-  const id = goal.id ?? (taken ? crypto.randomUUID() : FIRST_GOAL)
+  const { goals, entries } = currentData()
+  const id = goal.id ?? crypto.randomUUID()
   change((d) => withGoal(intoGoal(d, loose, id, Date.now()), { ...goal, id, at: Date.now() }))
   const moved = entries.filter((e) => loose.includes(e.id))
   const was = goals?.find((g) => g.id === id)

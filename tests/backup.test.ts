@@ -4,10 +4,12 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { bringBack, restoreBackup, toBackup, toCsv } from "../src/lib/backup.ts"
+import { bringBack, inWords, restoreBackup, toBackup, toCsv } from "../src/lib/backup.ts"
 import { bookOf } from "../src/lib/book.ts"
-import { editEntry, removeEntries } from "../src/lib/ledger.ts"
-import { readData } from "../src/lib/merge.ts"
+import { editEntry, removeEntries, withoutCheck, withoutGoal, withoutPlanned } from "../src/lib/ledger.ts"
+import { savingsOf } from "../src/lib/goals.ts"
+import { merge, readData } from "../src/lib/merge.ts"
+import { withoutCategory } from "../src/lib/own-categories.ts"
 import type { Data, Entry } from "../src/lib/model.ts"
 import { sampleNotebook } from "../scripts/sample-notebook.ts"
 
@@ -117,6 +119,27 @@ test("a file from the first version never replaces the budget, the goal or an an
   assert.equal(restoreBackup(here, { ...old(900000, "Phone", "b"), stamps: { goal: 5 } }).data.goal?.name, "Phone")
 })
 
+test("restoring another notebook leaves each goal the savings it had, also the ones that name none", () => {
+  const saved = (id: string, pesos: number, goal?: string) => entry(id, pesos, { category: "savings", note: "", ...(goal ? { goal } : {}) })
+  const held = (d: Data) => Object.fromEntries(savingsOf(d, "2026-12-10").goals.map((g) => [g.goal.name, g.saved / 100]))
+  const here: Data = { entries: [saved("a", 5000)], budget: 0, goals: [{ id: "x", name: "Laptop", amount: 4500000, rest: true, at: 5 }] }
+  const trip = { id: "y", name: "Baguio trip", amount: 1200000, rest: true, at: 9 }
+  const tab = file({ entries: [saved("b", 700), saved("c", 300, "gone")], budget: 0, goals: [trip, { ...trip, id: "z", name: "Bag", rest: undefined }] })
+  const once = restoreBackup(here, tab)
+  assert.deepEqual(held(once.data), { Laptop: 5000, "Baguio trip": 1000, Bag: 0 })
+  assert.deepEqual([restoreBackup(once.data, tab).updated, restoreBackup(once.data, tab).also], [0, []], "twice changes nothing")
+  assert.deepEqual(held(restoreBackup({ ...EMPTY, entries: here.entries }, tab).data), { "Baguio trip": 6000, Bag: 0 }, "with no goal here, the file's goes on taking them")
+  // In one notebook it's a choice, and the newest is the one that counts, whichever side it's on.
+  const moved: Data = {
+    ...here,
+    goals: [
+      { ...here.goals![0], rest: undefined, at: 20 },
+      { ...trip, at: 20 },
+    ],
+  }
+  for (const [older, newer] of [[here, moved], [moved, here]]) assert.deepEqual(held(restoreBackup(older, file(newer)).data), { Laptop: 0, "Baguio trip": 5000 }) // prettier-ignore
+})
+
 test("restoring never removes anything, also when the file says it was deleted", () => {
   const here: Data = { entries: [entry("a", 100), entry("b", 200)], budget: 0 }
   const r = restoreBackup(here, { ...file({ entries: [entry("c", 300)], budget: 0 }), deleted: { a: 99, d: 99 } })
@@ -156,10 +179,36 @@ test("the newest version of an entry wins, unreadable lines are counted, and del
   const edited = editEntry(start, entry("a", 150), 50)
   const now = removeEntries(edited, ["b"], 60).data
   const r = restoreBackup(now, saved)
-  assert.deepEqual([r.data.entries.map((e) => [e.id, e.amount]), r.added, r.skipped, r.deletedHere.map((e) => e.id)], [[["a", 15000]], 0, 1, ["b"]])
-  const all = bringBack(r.data, r.deletedHere, 70)
+  assert.deepEqual([r.data.entries.map((e) => [e.id, e.amount]), r.added, r.skipped, r.gone.entries.map((e) => e.id)], [[["a", 15000]], 0, 1, ["b"]])
+  const all = bringBack(r.data, r.file, 70)
   assert.deepEqual(all.entries.map((e) => e.id).sort(), ["a", "b"])
   assert.equal(restoreBackup(now, JSON.parse(JSON.stringify(all))).data.entries.length, 2, "and they stay back")
+})
+
+test("a goal, a bill, a balance and a category that were removed here come back whole, and stay when the copies meet", () => {
+  const pets = { id: "own:pets", name: "Pets", like: "groceries" as const, at: 1 }
+  const whole: Data = {
+    entries: [entry("a", 500, { category: "groceries", own: "own:pets" }), entry("s", 900, { category: "savings", goal: "trip" })],
+    budget: 0,
+    goals: [{ id: "trip", name: "Baguio trip", amount: 1200000, at: 1, start: 300000 }],
+    planned: [{ id: "p", name: "gym", amount: 150000, category: "health", every: "month", from: "2026-12-05", at: 1 }],
+    checks: [{ id: "c", of: "cash", date: "2026-12-01", at: 1, amount: 500000 }],
+    categories: [pets],
+  }
+  const saved = file(whole)
+  let now = withoutGoal(whole, "trip", 50)
+  now = withoutPlanned(now, "p", 50)
+  now = withoutCheck(now, "c", 50)
+  now = withoutCategory(now, "own:pets", 50)
+  const r = restoreBackup(now, saved)
+  assert.deepEqual(inWords(r.gone), ["the goal Baguio trip", "the bill Gym", "a balance of ₱5,000", "the category Pets"])
+  assert.deepEqual([r.added, r.also], [0, []], "and nothing of it comes by itself")
+  const back = bringBack(r.data, r.file, 70)
+  for (const d of [back, merge(back, now), merge(now, back)]) {
+    assert.deepEqual([d.goals?.[0].name, d.goals?.[0].start, d.planned?.[0].name, d.checks?.map((c) => c.id), d.categories?.[0].name], ["Baguio trip", 300000, "gym", ["c"], "Pets"])
+    assert.equal(d.entries.find((e) => e.id === "a")?.own, "own:pets")
+  }
+  assert.deepEqual(inWords(restoreBackup(back, saved).gone), [], "and then nothing is missing")
 })
 
 test("a file never changes or clears what's here unless it's newer", () => {
@@ -202,6 +251,36 @@ test("a restore names every setting it changes", () => {
     checks: [{ id: "c", of: "cash", date: "2026-12-01", at: 9, amount: 5 }],
   })
   assert.deepEqual(restoreBackup(here, other).also, ["carry-over switched on", "a change to 1 bill", "1 balance", "a few settings"])
+})
+
+test("a restore says by name what it puts in the place of something here", () => {
+  const bill = { id: "p", name: "rent", amount: 100, category: "bills" as const, every: "month" as const, from: "2026-12-05", at: 1 }
+  const here: Data = {
+    entries: [entry("a", 100)],
+    budget: 3400000,
+    budgets: { "2026-11": { amount: 3400000, at: 5 } },
+    goals: [{ id: "goal", name: "Laptop", amount: 4500000, at: 5 }, { id: "g", name: "Bag", amount: 100, at: 5 }],
+    planned: [bill],
+    categories: [{ id: "leisure", name: "Lakwatsa", at: 5 }, { id: "food", name: "Kain", at: 5 }],
+  } // prettier-ignore
+  const also = (d: Partial<Data>, today = "2026-12-10") => restoreBackup(here, file({ ...here, ...d }), today).also
+  assert.deepEqual(also({ goals: [{ id: "goal", name: "Baguio trip", amount: 1200000, at: 9 }, { ...here.goals![1], amount: 200, at: 9 }] }), ["Baguio trip in place of Laptop", "a change to 1 goal"]) // prettier-ignore
+  assert.deepEqual(also({ planned: [{ ...bill, name: "mrt pass", at: 9 }] }), ["MRT pass in place of Rent"])
+  assert.deepEqual(also({ categories: [{ id: "leisure", name: "", at: 9 }, { id: "food", name: "Kain", need: true, at: 9 }] }), ["Leisure in place of Lakwatsa", "a change to 1 category"]) // prettier-ignore
+  // A budget is held against the one in force this month, whichever month that began in.
+  const december = { budget: 1500000, budgets: { "2026-12": { amount: 1500000, at: 9 } } }
+  assert.deepEqual(also(december), ["a budget of ₱15,000 in place of ₱34,000"])
+  assert.deepEqual(also(december, "2026-11-30"), ["a change to the budget"], "this month keeps its own")
+  assert.deepEqual(also({ budget: 0, budgets: { "2026-12": { amount: 0, at: 9 } } }), ["no budget in place of ₱34,000"])
+})
+
+test("a file that shares nothing with a notebook of some size may be somebody else's", () => {
+  const some = (id: string, n: number): Data => ({ entries: Array.from({ length: n }, (_, i) => entry(`${id}${i}`, 100)), budget: 0 })
+  const stranger = (here: Data, there: Data) => restoreBackup(here, file(there)).stranger
+  assert.equal(stranger(some("a", 20), some("b", 3)), true)
+  assert.equal(stranger(some("a", 19), some("b", 300)), false, "a few lines typed before restoring")
+  assert.equal(stranger(some("a", 20), { ...some("b", 3), entries: [...some("b", 3).entries, entry("a7", 100)] }), false)
+  assert.equal(stranger(removeEntries(some("a", 25), ["a7"], 9).data, { ...some("b", 0), entries: [entry("a7", 100)] }), false, "one that was deleted here")
 })
 
 test("an older file doesn't take over from a budget set after it, in any month", () => {

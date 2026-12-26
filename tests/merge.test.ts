@@ -23,6 +23,7 @@ import {
   withoutCheck,
   withoutPlanned,
   withoutQuiet,
+  withoutVote,
 } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import { EXPENSES, type CategorySetting, type Check, type Data, type Entry, type PlannedBill, type SavingGoal, type TipVote } from "../src/lib/model.ts"
@@ -416,6 +417,15 @@ test("a slow clock still wins for a budget, a planned bill and a vote", () => {
     merge(seen, withVote(seen, { ...vote, vote: -1, at: 100 })).votes?.[0].vote,
   ]
   assert.deepEqual(got, [2000, 2000, -1])
+})
+
+test("a vote that was taken back stays back, and can be given again", () => {
+  const vote: TipVote = { id: "habit:coffee:2026-12", kind: "habit", vote: -1, at: 9000, features: {} }
+  const seen = withVote(EMPTY, vote)
+  const without = withoutVote(seen, vote.id, 100) // on a phone whose clock is behind
+  const again = withVote(without, { ...vote, vote: 1, at: 100 })
+  assert.deepEqual([merge(seen, without).votes, merge(without, seen).votes], [undefined, undefined])
+  for (const both of [merge(seen, again), merge(again, without)]) assert.equal(both.votes?.[0].vote, 1)
 })
 
 test("putting back a planned bill or a balance after removing it survives a merge", () => {

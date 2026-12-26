@@ -354,6 +354,7 @@ test("the goal from before there were several keeps everything that was saved", 
   // An older version still finds its one goal, and loses it when it's reached.
   assert.deepEqual(withGoal(old, TRIP).goal, { name: "Laptop", amount: 4500000 })
   assert.equal(withGoal(old, { ...old.goals![0], done: TODAY, at: 9 }).goal, undefined)
+  assert.equal(withGoal(book([], []), TRIP).goal, undefined, "a goal with an id of its own isn't that one")
 })
 
 test("only one goal takes the rest", () => {

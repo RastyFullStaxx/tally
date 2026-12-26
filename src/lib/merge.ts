@@ -151,7 +151,7 @@ export function merge(a: Data, b: Data): Data {
       b.votes,
       (v) => v.id,
       (v) => v.at,
-      {}
+      deleted
     )
       .sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1))
       .slice(-200),

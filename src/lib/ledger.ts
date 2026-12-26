@@ -81,7 +81,7 @@ export const withoutPlanned = (data: Data, id: string, now: number): Data => ({
   deleted: { ...data.deleted, [id]: stamp(now, known(data, data.planned, id)) },
 })
 
-/** The one goal older versions know, kept equal to the first one while it's open. */
+/** The one goal older versions know: the one from before there were several, while it's open. */
 export function firstGoal(goals: readonly SavingGoal[] | undefined): Goal | undefined {
   const first = goals?.find((g) => g.id === FIRST_GOAL && !g.done)
   return first && first.amount > 0 ? { name: first.name, amount: first.amount } : undefined
@@ -91,7 +91,7 @@ export function firstGoal(goals: readonly SavingGoal[] | undefined): Goal | unde
 export function withGoal(data: Data, goal: SavingGoal): Data {
   const others = goal.rest ? (data.goals ?? []).map(({ rest, ...g }) => (rest && g.id !== goal.id ? { ...g, at: stamp(goal.at, g.at) } : { ...g, ...(rest ? { rest } : {}) })) : data.goals
   const goals = placed(data, others, goal)
-  // The first goal is written a second time for older versions, and its time is when that changed.
+  // That goal is written a second time for older versions, and its time is when that changed.
   const first = firstGoal(goals)
   const changed = first?.name !== data.goal?.name || first?.amount !== data.goal?.amount
   return { ...data, goals, goal: first, ...(changed ? { stamps: touch(data, "goal", goal.at) } : {}) }
@@ -173,3 +173,9 @@ export const withoutQuiet = (data: Data, date: string, now: number): Data => ({ 
 
 /** Keeps one vote per tip (the latest) and the last 200 in all. */
 export const withVote = (data: Data, vote: TipVote): Data => ({ ...data, votes: placed(data, data.votes, vote).slice(-200) })
+/** Takes a vote back. It's marked like any other removal, or the second copy would put it back a moment later. */
+export const withoutVote = (data: Data, id: string, now: number): Data => ({
+  ...data,
+  votes: (data.votes ?? []).filter((v) => v.id !== id),
+  deleted: { ...data.deleted, [id]: stamp(now, known(data, data.votes, id)) },
+})

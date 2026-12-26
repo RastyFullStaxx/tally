@@ -19,7 +19,7 @@ import { budgetPlan } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } from "@/lib/dates"
 import { formatPesoWhole as pesos } from "@/lib/format"
-import { withVote } from "@/lib/ledger"
+import { withoutVote, withVote } from "@/lib/ledger"
 import type { Data } from "@/lib/model"
 import { halfTyped } from "@/store/device"
 import { change, useCategories } from "@/store/notebook"
@@ -94,12 +94,13 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
   const said = verdict(facts)
   const { top, more } = useMemo(() => shortlist(advise(facts, data.votes, Date.now()), today), [facts, data.votes, today]) // eslint-disable-line react-hooks/purity
   const vote = (card: Advice, value: 1 | -1) => {
+    const before = data.votes?.find((v) => v.id === card.id)
     change((d) => withVote(d, { id: card.id, kind: card.kind, vote: value, at: Date.now(), features: {} }))
     if (value < 0)
       say("Got it. You'll see less of this.", {
         label: "Undo",
         run: () => {
-          change((d) => ({ ...d, votes: d.votes?.filter((v) => v.id !== card.id) }))
+          change((d) => (before ? withVote(d, { ...before, at: Date.now() }) : withoutVote(d, card.id, Date.now())))
           hush()
         },
       })

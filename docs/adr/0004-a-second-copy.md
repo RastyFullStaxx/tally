@@ -21,6 +21,8 @@ How that can happen on an iPhone:
 - **IndexedDB holds a second copy**, and the first version of each of the last 14 days. The two fail in different ways.
 - **Both copies are put together at every launch.** What only one of them holds comes back, and the app says so when entries did. The second copy
   is never written before it has been read. If it doesn't answer, the first write reads it in the same step.
+- **A notebook that's cleared while Tally is open is written back when the app comes back into view**, from memory, and the app says so. Clearing the
+  browser's data takes both copies and leaves what's on screen, which was gone at the next launch. Whoever means to clear it closes Tally first.
 - **A first copy that can't be written is said at once**, because the second one is then all there is.
 - **Nothing that can't be read is thrown away.** A notebook that can't be opened is moved aside, once, when there's room, and Settings
   hands it over as a file before it can be removed. In one that opens, fields this version doesn't know are carried along untouched, and entries,
@@ -33,7 +35,9 @@ How that can happen on an iPhone:
 - **An empty notebook makes no backup file.** A real one starts with how many entries it holds and their dates, and a file that
   doesn't match its own count is refused.
 - **Restoring only adds.** It says what the file brings besides entries, removes nothing, and leaves a setting alone unless the file's
-  one is known to be newer.
+  one is known to be newer. What it puts in the place of something is said by name: "Baguio trip in place of Laptop", "a budget of ₱15,000
+  in place of ₱34,000". With 20 entries or more here and none of them in the file, it may be somebody else's notebook, and it says that
+  their money is added to yours.
 - **Deleted entries wait two weeks in Settings**, on this phone only. The daily versions don't have one that was typed and deleted on
   the same day.
 - **The app asks for a backup** from 20 entries on when there's none, after 60 new entries, or after two weeks with new ones, and warns inside a Safari tab.

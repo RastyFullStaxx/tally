@@ -90,9 +90,26 @@ const second = (page) =>
       })
   )
 const notes = (data) => data.entries.map((e) => e.note)
+/** Leaves the app ("hidden"), or comes back to it ("visible"). */
+const turn = (page, state) =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { value, configurable: true })
+    document.dispatchEvent(new Event("visibilitychange"))
+  }, state)
 const settings = (page) => page.getByRole("button", { name: /^Settings/ }).click()
 const give = (page, file) => page.locator('input[type="file"]').setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) })
 const hand = (page) => page.getByRole("button", { name: /In hand/ })
+/** Takes both copies of the notebook away, as clearing the browser's data does. */
+const clear = (page) =>
+  page.evaluate(async () => {
+    localStorage.removeItem("tally:v1")
+    await new Promise((done) => (indexedDB.deleteDatabase("tally").onsuccess = done))
+  })
+/** The app as it opens on another phone. */
+const anew = async (page) => {
+  await clear(page)
+  await page.reload()
+}
 const coffees = { budget: 0, entries: [120, 130, 110, 120, 150].map((p, i) => entry(`c${i}`, day(i + 2), p, "coffee")) }
 
 await flow("two prices on one line are saved as two entries, and Undo takes both back", null, async (page) => {
@@ -154,6 +171,22 @@ await flow("a wiped first copy comes back from the second one", coffees, async (
   await page.reload()
   await page.getByText(/brought back 6 entries/).waitFor()
   assert.equal((await stored(page)).entries.length, 6)
+})
+
+await flow("a notebook that was cleared while the app was away is written back when it returns", coffees, async (page) => {
+  await type(page, "taho 50")
+  await stored(page)
+  await turn(page, "hidden")
+  await clear(page)
+  await turn(page, "visible")
+  await page.getByText("Tally brought back 6 entries this phone had lost.").waitFor()
+  assert.equal((await stored(page)).entries.length, 6)
+  assert.equal((await second(page)).current.entries.length, 6)
+  await page.reload()
+  await page.getByRole("listitem").getByText("taho").waitFor()
+  // With nothing cleared, coming back has nothing to say.
+  for (const state of ["hidden", "visible"]) await turn(page, state)
+  assert.equal(await page.getByText(/brought back/).count(), 0)
 })
 
 await flow("an unreadable first copy is set aside, never overwritten, and the second one takes over", coffees, async (page) => {
@@ -951,6 +984,34 @@ await flow("Tally answers a question, and stops bringing up what it's told to", 
   assert.deepEqual((await stored(page)).muted, ["bills"])
 })
 
+await flow("a tip marked as not useful comes back with Undo, with the answer it had before", steady, async (page) => {
+  await tab(page, "Insights")
+  const tip = page.getByRole("heading", { name: "Decide on your 13th month pay now" })
+  const why = () => page.getByRole("button", { name: "Why?" }).first().click()
+  const answer = (name) => page.getByRole("button", { name, exact: true }).click()
+  const votes = async () => [(await stored(page)).votes ?? [], (await second(page)).current.votes ?? []].map((all) => all.map((v) => v.vote))
+  const back = async () => {
+    await answer("Not useful")
+    await tip.waitFor({ state: "detached" })
+    await stored(page)
+    await answer("Undo")
+    await tip.waitFor()
+    // The second copy has had the vote by now, and mustn't put it back.
+    await page.waitForTimeout(400)
+    await page.reload()
+    await tab(page, "Insights")
+    await tip.waitFor()
+    await why()
+  }
+  await why()
+  await back()
+  assert.deepEqual(await votes(), [[], []])
+  await answer("Useful")
+  await back()
+  await page.getByText("Thanks, noted").waitFor()
+  assert.deepEqual(await votes(), [[1], [1]])
+})
+
 await flow("money news shows when it's switched on, goes when it's switched off, and is never fetched before", coffees, async (page) => {
   let asked = 0
   const items = [1, 2].map((n) => ({
@@ -1200,7 +1261,34 @@ await flow("a restore says what else the file brings, and brings it", coffees, a
   assert.deepEqual([d.budget, d.goal.name, d.planned.length], [2000000, "Laptop", 1])
   await settings(page)
   await give(page, { app: "tally", version: 2, ...coffees })
-  await sheet(page).getByText("It's all here already").waitFor()
+  await sheet(page).getByText("Nothing new in it").waitFor()
+})
+
+await flow("a goal made in a tab and one made in the installed app are both there after a restore", null, async (page) => {
+  const begin = async (goal, pesos) => {
+    await type(page, "lunch 200")
+    await tab(page, "Budget")
+    await page.getByRole("button", { name: "Set a goal" }).click()
+    await sheet(page).getByLabel("What it's for").fill(goal)
+    await sheet(page).getByLabel("How much it takes, in pesos").fill("30000")
+    await sheet(page).getByRole("button", { name: "Save" }).click()
+    await page.keyboard.press("Escape")
+    await sheet(page).waitFor({ state: "detached" })
+    await tab(page, "Today")
+    await type(page, `save ${pesos}`)
+    return stored(page)
+  }
+  const inTab = await begin("Baguio trip", 700)
+  await anew(page)
+  await begin("Laptop", 5000)
+  await settings(page)
+  await give(page, inTab)
+  await sheet(page).getByText("It also has 1 goal.").waitFor()
+  await sheet(page).getByRole("button", { name: "Restore", exact: true }).click()
+  // Each took the savings that name no goal, and still has its own.
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: /Baguio trip.*₱700/ }).waitFor()
+  await page.getByRole("button", { name: /Laptop.*₱5,000/ }).waitFor()
 })
 
 await flow("an old file adds its entries and leaves the budget and the goal here alone", { ...coffees, budget: 3000000, goal: { name: "Laptop", amount: 3000000 } }, async (page) => {

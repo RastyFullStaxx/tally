@@ -70,7 +70,7 @@ name finds what it paid for, and `from savings` finds all of it.
 
 Two copies on the phone, and a daily snapshot for two weeks. If one copy loses something, the other brings it back by itself. An entry you deleted waits
 in Settings for two weeks. Neither copy survives a lost phone or a deleted icon, so **make a backup**: tap the cat, then Back up. Restoring adds what's
-missing, says what else the file brings, and never removes anything.
+missing, says first what else it changes, and never removes anything.
 
 On an iPhone, use Tally from its Home Screen icon. A Safari tab keeps its own separate notebook, which Safari may clear. It needs iOS 16.4 or later.
 
