@@ -66,6 +66,7 @@ this month`, `jacket around 2000`. Around is 15% either way. `ana owes`, `utang 
 person's page.
 
 A row of months over the results shows what the search came to in each: a category, a shop, a person, a goal. Tap one to see only that month.
+For a trip, put the same word in every line, like `dinner baguio 890`, and Search adds them up.
 
 **Select** marks several entries: it says what they come to, and moves them to another category or day, or deletes them. Each has an Undo.
 
