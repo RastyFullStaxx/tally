@@ -58,6 +58,8 @@ nothing from the notebook is sent.
 
 The round button beside the tabs. Words, amounts and dates together: `grab last month`, `over 500`, `medicine oct`, `245`. Typos are fine.
 
+A row of months over the results shows what the search came to in each: a category, a shop, a person, a goal. Tap one to see only that month.
+
 Days can be open-ended or a weekday (`since dec 10`, `before november`, `weekend jollibee`), and `biggest december` or `cheapest lunch` sorts by amount. A goal's
 name finds what it paid for, and `from savings` finds all of it.
 

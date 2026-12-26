@@ -234,9 +234,10 @@ function readAmount(phrase: string): AmountToken | null {
  * One thing the text asks for. With only a `word`, the notes must have it. With only a `token`, it's a filter. With both,
  * `either` says that both kinds of match count, and without it the word wins if the notebook uses it (see `isWord`).
  */
-type Clause = { at: number; word?: string; token?: Token; flags?: number; either?: boolean; unfinished?: boolean; order?: Order }
+type Clause = { at: number; end: number; word?: string; token?: Token; flags?: number; either?: boolean; unfinished?: boolean; order?: Order }
+type Found = Omit<Clause, "at" | "end">
 
-function readPhrase(phrase: string, today: string, names: Names): Omit<Clause, "at"> | null {
+function readPhrase(phrase: string, today: string, names: Names): Found | null {
   const word = phrase.includes(" ") ? undefined : phrase.replace(/^[^\p{L}\p{N}]+/u, "")
   const dates = readDates(phrase, today)
   if (dates) return { token: { kind: "date", ...dates }, word }
@@ -289,7 +290,7 @@ function read(text: string, today: string, names: Names): { typed: string[]; cla
   const clauses: Clause[] = []
   for (let i = 0; i < plain.length;) {
     let next = Math.min(plain.length, i + LONGEST)
-    let found: Omit<Clause, "at"> | null = null
+    let found: Found | null = null
     for (; next > i; next--) {
       const phrase = plain.slice(i, next).join(" ")
       found = readPhrase(phrase, today, names)
@@ -297,9 +298,10 @@ function read(text: string, today: string, names: Names): { typed: string[]; cla
       if (!found && next === plain.length && phrase.length >= 4 && OPENINGS.some((o) => o.startsWith(phrase))) found = { word: phrase, unfinished: true }
       if (found) break
     }
-    if (found) clauses.push({ at: i, ...found })
-    else for (const word of terms(typed[i])) clauses.push({ at: i, word })
-    i = Math.max(next, i + 1)
+    const end = Math.max(next, i + 1)
+    if (found) clauses.push({ at: i, end, ...found })
+    else for (const word of terms(typed[i])) clauses.push({ at: i, end, word })
+    i = end
   }
   const asked = clauses.filter((c) => c.token || c.flags || c.order || !FILLER.has(c.word!))
   return { typed, clauses: asked.length ? asked : clauses }
@@ -316,6 +318,17 @@ export function readQuery(text: string, today: string, categories: Categories = 
   const { clauses } = read(text, today, namesOf(categories))
   return { tokens: clauses.flatMap((c) => (c.token && !isMay(c) ? [c.token] : [])), words: clauses.flatMap((c) => (c.word && !c.order && (!c.token || isMay(c)) ? [c.word] : [])) }
 }
+
+type DateToken = Extract<Token, { kind: "date" }>
+/** What a text says about when, and the text without it: "food december 2026" is food, in December. */
+export function datesIn(text: string, today: string, categories: Categories = BUILT_IN): { dates: DateToken[]; rest: string } {
+  const { typed, clauses } = read(text, today, namesOf(categories))
+  const dated = clauses.filter((c): c is Clause & { token: DateToken } => c.token?.kind === "date" && !isMay(c))
+  return { dates: dated.map((c) => c.token), rest: typed.filter((_, i) => !dated.some((c) => i >= c.at && i < c.end)).join(" ") }
+}
+/** The month a filter is for, when it's a whole one. */
+export const monthIn = ({ from, to }: DateToken): string | null => (from.endsWith("-01") && to === dayInMonth(monthOf(from), 31) ? monthOf(from) : null)
+export const monthToken = (month: string): DateToken => ({ kind: "date", ...wholeMonth(month) })
 
 // ---- The index
 
@@ -711,6 +724,25 @@ function foundReceipt({ rows }: Index, asked: Ask, row: number, parts: number[])
   }
   const rank = rankOf(asked, row)
   return rank ? { hit: rows[row], rank } : null
+}
+
+/**
+ * What the hits come to month by month, from the first one with any to the last. It's what was spent on them. Only when
+ * there's no spending among them is it what came in, or what was put aside.
+ */
+export function byMonth(hits: readonly Hit[]): { of: "spent" | "income" | "saved"; months: { month: string; amount: number }[] } {
+  const sums = { spent: new Map<string, number>(), income: new Map<string, number>(), saved: new Map<string, number>() }
+  for (const { entry, amount } of hits) {
+    if (isLoan(entry)) continue
+    const sum = sums[isSaving(entry) ? "saved" : entry.category === "income" ? "income" : "spent"]
+    const month = monthOf(entry.date)
+    sum.set(month, (sum.get(month) ?? 0) + amount)
+  }
+  const of = sums.spent.size ? "spent" : sums.income.size ? "income" : "saved"
+  const known = [...sums[of].keys()].sort()
+  const months: { month: string; amount: number }[] = []
+  for (let month = known[0]; month && month <= known.at(-1)!; month = shiftMonth(month, 1)) months.push({ month, amount: sums[of].get(month) ?? 0 })
+  return { of, months }
 }
 
 /** Hits by amount, the newest first among equals. */

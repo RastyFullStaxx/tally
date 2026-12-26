@@ -7,7 +7,7 @@ import { bookOf, spentOn } from "../src/lib/book.ts"
 import { categoriesOf } from "../src/lib/categories.ts"
 import { dayInMonth, shiftDay } from "../src/lib/dates.ts"
 import { CATEGORIES, EXPENSES, type CategoryId, type Entry } from "../src/lib/model.ts"
-import { readQuery, search, suggest, type Token } from "../src/lib/search.ts"
+import { byMonth, datesIn, monthIn, monthToken, readQuery, search, suggest, type Token } from "../src/lib/search.ts"
 
 const today = "2026-12-25" // a Friday
 let made = 0
@@ -405,6 +405,30 @@ test("the biggest and the cheapest come first when that's asked", () => {
   assert.ok(!notes("biggest").includes("salary"), "pay and savings are only in it when they're asked for")
   assert.deepEqual(amounts("highest income").slice(0, 2), [18500, 9250])
   assert.deepEqual(find("biggest", [], [entry("2026-12-01", 90, "biggest burger"), entry("2026-12-02", 900, "shoes")]).hits.length, 1, "until something is called that")
+})
+
+test("a search comes to something in each month, whatever month it's narrowed to", () => {
+  const sums = (text: string, tokens: Token[] = []) => {
+    const { of, months } = byMonth(find(text, tokens).hits)
+    return [of, ...months.map((m) => `${m.month} ${m.amount / 100}`)]
+  }
+  assert.deepEqual(sums("grab"), ["spent", "2026-10 270", "2026-11 320", "2026-12 200"])
+  assert.deepEqual(sums("", [category("groceries")]), ["spent", "2026-11 1900", "2026-12 1200"], "only the groceries part of the receipt")
+  assert.deepEqual(sums("laptop"), ["saved", "2026-12 2500"])
+  assert.deepEqual(sums("salary"), ["income", "2026-12 18500"])
+  assert.deepEqual(sums("lazada"), ["spent", "2026-12 700"], "less what came back")
+  assert.equal(byMonth(find("carlo").hits).months.length, 0, "money that only passed through is nobody's month")
+  // A month with nothing in it is still a month.
+  assert.deepEqual(byMonth(search([entry("2026-09-01", 90, "taho"), entry("2026-12-01", 80, "taho")], "taho", [], today).hits).months.map((m) => m.amount), [9000, 0, 0, 8000]) // prettier-ignore
+  const apart = (text: string) => {
+    const { dates, rest } = datesIn(text, today)
+    return [rest, ...dates.map((d) => monthIn(d) ?? `${d.from} ${d.to}`)]
+  }
+  assert.deepEqual(apart("food december 2026"), ["food", "2026-12"])
+  assert.deepEqual(apart("grab last month over 200"), ["grab over 200", "2026-11"])
+  assert.deepEqual(apart("last week food"), ["food", "2026-12-13 2026-12-19"])
+  assert.deepEqual(apart("may load"), ["may load"], "a word before it's a month")
+  assert.equal(monthIn(monthToken("2024-02")), "2024-02")
 })
 
 test("what savings paid for is found by saying so, and by the goal's name", () => {

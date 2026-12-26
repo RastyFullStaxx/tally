@@ -1,16 +1,18 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 
 import { Cat } from "@/components/Cat"
+import { artColor } from "@/components/category"
 import { EntryRow } from "@/components/EntryRow"
 import { CloseIcon, SearchIcon } from "@/components/icons"
 import { HistoryIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { bookOf } from "@/lib/book"
-import { dayLabel, monthName, monthOf, shortDate } from "@/lib/dates"
-import { count, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import type { Categories } from "@/lib/categories"
-import { fromSavings, paidOfMine, type Data } from "@/lib/model"
-import { inOrder, search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
+import { dayLabel, monthName, monthOf, monthShort, shiftMonth, shortDate } from "@/lib/dates"
+import { cx } from "@/lib/cx"
+import { count, formatPeso, formatPesoWhole as pesos, formatShort } from "@/lib/format"
+import { keyOf, type Categories } from "@/lib/categories"
+import { fromSavings, isLoan, paidOfMine, type Data } from "@/lib/model"
+import { byMonth, datesIn, inOrder, monthIn, monthToken, search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
 import { Frame } from "@/sheets/Frame"
 import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
 import { useCategories } from "@/store/notebook"
@@ -63,6 +65,17 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
     rememberSearch(text)
     openSheet({ kind: "entry", entry: hit.entry })
   }
+
+  // The same search in every month, also when it's narrowed to one: the row of months is how to get to the others.
+  const over = useMemo(() => {
+    const { dates, rest } = datesIn(typed, today, categories)
+    const others = tokens.filter((t) => t.kind !== "date")
+    const asked = [...dates, ...tokens.filter((t) => t.kind === "date")]
+    const picked = asked.length === 1 ? monthIn(asked[0]) : null
+    if (!found || (asked.length && !picked)) return null
+    const { hits } = asked.length ? search(data.entries, rest, others, today, categories, data.goals) : found
+    return { ...byMonth(hits), hits, picked, rest, others }
+  }, [found, typed, tokens, data.entries, data.goals, today, categories])
 
   // Bought all the same, and not out of any month's budget.
   const paid = useMemo(() => {
@@ -217,6 +230,7 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
               </div>
             )}
           </div>
+          {over && over.months.length > 1 && <MonthRow {...over} today={today} pick={(month) => update(over.rest, month === over.picked ? over.others : [...over.others, monthToken(month)])} />}
           {months.map(({ month, hits }) => (
             <section key={month} aria-label={month ? `${monthName(month)} ${month.slice(0, 4)}` : "By amount"}>
               {month && (
@@ -252,6 +266,44 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
         </>
       )}
     </Frame>
+  )
+}
+
+/** What the search comes to in each of six months. A tap narrows it to that month, and a second one opens it up again. */
+function MonthRow({ of, months, hits, picked, pick, today }: ReturnType<typeof byMonth> & { hits: Hit[]; picked: string | null; pick: (month: string) => void; today: string }) {
+  const categories = useCategories()
+  const last = months.at(-1)!.month
+  const end = picked && picked < shiftMonth(last, -5) ? shiftMonth(picked, 5) : last
+  const shown = months.filter((m) => m.month <= end).slice(-6)
+  const top = Math.max(...shown.map((m) => m.amount), 1)
+  // In the colour of its category when all of it is in one.
+  const keys = new Set(hits.filter((h) => !isLoan(h.entry)).map((h) => h.part ?? keyOf(h.entry)))
+  const color = of === "income" ? "var(--mint)" : of === "saved" ? "var(--lime)" : keys.size === 1 ? artColor(categories.get([...keys][0]).art) : "var(--spent)"
+  return (
+    <div role="group" aria-label="By month" className="mb-1 grid auto-cols-fr grid-flow-col gap-1">
+      {shown.map(({ month, amount }) => (
+        <button
+          key={month}
+          type="button"
+          aria-pressed={month === picked}
+          onClick={() => pick(month)}
+          className={cx("flex pressable flex-col items-center rounded-control pt-1.5 pb-1 active:bg-press", month === picked && "bg-press")}
+        >
+          <span aria-hidden className="text-tiny text-muted money">
+            {amount ? formatShort(amount) : ""}
+          </span>
+          {/* An unfinished month is drawn lighter: it isn't the size it will be. */}
+          <span aria-hidden className={cx("mt-0.5 flex h-10 items-end", month === monthOf(today) && "opacity-70")}>
+            <span className="w-3 rounded-t-chip" style={{ height: `${Math.max(amount > 0 ? 5 : 0, (amount / top) * 100)}%`, background: color }} />
+          </span>
+          <span className={cx("mt-1 text-small", month === picked ? "font-semibold text-ink" : "text-faint")}>{monthShort(month)}</span>
+          <span className="sr-only">
+            {month.slice(0, 4)}, {pesos(amount)}
+            {month === monthOf(today) && " so far"}
+          </span>
+        </button>
+      ))}
+    </div>
   )
 }
 
