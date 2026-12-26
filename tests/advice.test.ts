@@ -132,6 +132,11 @@ test("cash that won't last gives the day it runs out, only once you've said what
   const open = kind(told, "2026-12-10", "cash-short")!
   assert.deepEqual([open.headline, open.reason], ["₱2,000 lasts until about 17 Dec", "Needs come to about ₱6,300 over the next 21 days. Hold everything else."], "nobody knows when pay comes")
   assert.equal(kind({ ...told, checks: [{ ...told.checks[0], amount: 10000 }] }, "2026-12-10", "cash-short")!.headline, "₱100 won't cover a day of needs")
+  // Nobody holds less than nothing: the count is wrong, and nothing is worked out from it.
+  const off = { ...told, checks: [{ ...told.checks[0], amount: -510000 }] }
+  const wrong = kind(off, "2026-12-10", "cash-short")!
+  assert.deepEqual([wrong.headline, wrong.action!.do], ["Your count is ₱5,100 below zero", { type: "write", text: "balance " }])
+  assert.equal(canAfford(10000, factsOf(off, "2026-12-10")).verdict, "unknown")
   // Pay that lands after the money is gone is what the warning is about, not a reason to stay quiet.
   const waits = { ...told, entries: [...told.entries, ...paid], checks: [{ ...told.checks[0], amount: 50000 }] }
   const card = kind(waits, "2026-12-10", "cash-short")!
@@ -1169,7 +1174,7 @@ test("every card, on every day of every life, is short, whole and true to its li
       assert.ok((c.headline.match(/₱/g) ?? []).length <= 2 && (c.reason.match(/₱/g) ?? []).length <= 2, `too many figures: ${where}`)
       assert.doesNotMatch(c.headline + c.reason, /!|\bfailed\b|\bbad\b|\bwasted?\b|too much|invest/i, where)
       // A button that writes a line writes one Tally can read.
-      if (c.action?.do.type === "write") assert.equal(readLine(c.action.do.text, { today }).kind, "entry", c.action.do.text)
+      if (c.action?.do.type === "write" && c.action.do.text !== "balance ") assert.equal(readLine(c.action.do.text, { today }).kind, "entry", c.action.do.text)
     }
   }
   assert.ok(seen > 1000 && kinds.size >= 16, `${seen} cards of ${kinds.size} kinds: ${[...kinds]}`)

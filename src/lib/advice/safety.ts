@@ -9,6 +9,9 @@ import type { Card, Line, Rule } from "./card.ts"
 import { billRows, CREDIT_CARD, days, down, isChoice, label, LENDING_APP, list, nameOf, payLine, row, seeDue, short, stop, up } from "./card.ts"
 import { againstUsual, fullMonths, risen, type Facts } from "./facts.ts"
 
+/** Whether the cash counted from the last balance typed can't be right. */
+export const isOff = ({ cash }: Facts) => cash.known && cash.amount <= -5000
+
 /** The first day the cash doesn't cover, at `each` a day and the bills, until pay comes. Null when it lasts. */
 export function runsOut(f: Facts, each = f.basics): string | null {
   if (!f.cash.known || each === null) return null
@@ -27,6 +30,20 @@ export function runsOut(f: Facts, each = f.basics): string | null {
  */
 export const cashShort: Rule = (f) => {
   const { ahead, cash } = f
+  // Nobody holds less than nothing: something is missing from the log, and every figure that starts from the count is off by it.
+  if (isOff(f))
+    return {
+      id: `count-off:${cash.since}`,
+      group: "now",
+      figure: -cash.amount,
+      headline: `Your count is ${pesos(-cash.amount)} below zero`,
+      reason: "Money that came in isn't logged, or something was paid by card. Type what you have and it's right again.",
+      action: { label: "Type what I have", do: { type: "write", text: "balance " } },
+      why: [
+        ["Counted from", longDate(cash.since!)],
+        ["In hand by the log", pesos(cash.amount)],
+      ],
+    }
   const day = runsOut(f)
   if (!day || f.basics === null) return null
   const gap = ahead.need - cash.amount

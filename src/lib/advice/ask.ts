@@ -9,7 +9,7 @@ import type { Cadence } from "../model.ts"
 import { billRows, days, dueOn, dueRow, keptApart, list, nameOf, row, rows, short, thenDue, up, type Line } from "./card.ts"
 import { fullMonths, type Facts } from "./facts.ts"
 import { surprisesOf, trim } from "./habits.ts"
-import { perDay, runsOut } from "./safety.ts"
+import { isOff, perDay, runsOut } from "./safety.ts"
 import { inGoal, nextGoal, reachText, spare } from "./saving.ts"
 
 /** `ask` is how the question is put today, when that depends on the answer. */
@@ -25,6 +25,7 @@ const PER_MONTH: Record<Cadence, number> = { week: 52 / 12, fortnight: 26 / 12, 
 function lasts(f: Facts): Reply | null {
   const { cash, ahead, basics } = f
   if (!cash.known || basics === null) return null
+  if (isOff(f)) return { headline: "The count is below zero, so it can't tell", detail: "Type balance and what you have in hand, then ask again.", sums: [["Counted from", longDate(cash.since!)], ["In hand by the log", pesos(cash.amount)]] } // prettier-ignore
   const out = runsOut(f)
   // Days nobody logged only make needs look smaller: a no still holds, and a yes doesn't.
   if (!out && f.complete.share < ENOUGH_DAYS) return null

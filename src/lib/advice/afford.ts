@@ -7,7 +7,7 @@ import { formatPesoWhole as pesos } from "../format.ts"
 import { addEntries, newEntry } from "../ledger.ts"
 import { days, dueRow, keptApart, row, rows, short, thenDue, type Line } from "./card.ts"
 import { factsOf, type Facts } from "./facts.ts"
-import { budgetHeading, budgetOver, cashPace, cashShort } from "./safety.ts"
+import { budgetHeading, budgetOver, cashPace, cashShort, isOff } from "./safety.ts"
 import { nextGoal } from "./saving.ts"
 
 export type Answer = {
@@ -52,6 +52,7 @@ const warnsAfter = (price: number, f: Facts): boolean =>
 export function canAfford(price: number, f: Facts): Answer {
   const { plan, cash, ahead, forecast } = f
   if (!plan && !cash.known) return { verdict: "unknown", headline: "Tally can't tell yet", detail: "Set a budget, or type balance and what you have in hand.", sums: [] }
+  if (isOff(f)) return { verdict: "unknown", headline: "The count is below zero, so it can't tell", detail: "Type balance and what you have in hand, then ask again.", sums: [["In hand by the log", pesos(cash.amount)]] } // prettier-ignore
   // A usual day is what you mostly spend; a bare one is needs only.
   const rate = forecast.rate || f.basics || 0
   const needs = f.basics ?? 0
