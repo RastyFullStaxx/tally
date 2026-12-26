@@ -65,10 +65,10 @@ export type Entry = {
   covered?: number // how much of an expense with a `goal` was paid from it, when that isn't all of it
 }
 
-/** The one goal there used to be. Still written, for versions that know no other (see `goals`). */
+/** The one goal there used to be. Still written for as long as it's there, for versions that know no other (see `goals`). */
 export type Goal = { name: string; amount: number }
 
-/** The id of the goal that `Data.goal` mirrors: the first one anybody makes. */
+/** The id that goal was given once there could be several, and what `Data.goal` mirrors. A new goal gets an id of its own. */
 export const FIRST_GOAL = "goal"
 
 /**
@@ -99,7 +99,7 @@ export type SavingGoal = {
   at: number
 }
 
-/** A Helpful / Not helpful answer on a tip, with the numbers the tip was based on (training data for a future model). */
+/** An answer on a tip, helpful or not. `features` is always empty: older versions don't read a vote without it. */
 export type TipVote = { id: string; kind: string; vote: 1 | -1; at: number; features: Record<string, number> }
 
 /** Your answer on a bill Tally detected, by its item ("meralco"): it is one, or it isn't. Nothing is added either way. */
@@ -107,6 +107,7 @@ export type BillDecision = "bill" | "not"
 
 export const CADENCES = { week: "week", fortnight: "2 weeks", halfmonth: "half month", month: "month", quarter: "3 months", year: "year" } as const
 export type Cadence = keyof typeof CADENCES
+export const PER_YEAR: Record<Cadence, number> = { week: 52, fortnight: 26, halfmonth: 24, month: 12, quarter: 4, year: 1 }
 
 /**
  * A bill you added yourself: what, how much, how often, and one date it falls on. An installment also has how many payments

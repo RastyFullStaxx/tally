@@ -1,21 +1,31 @@
-// What the buttons do. Ids and clock readings are made here, away from rendering, and every change that can be undone
-// says so with an Undo.
+// What saving a line does. Ids and clock readings are made here, away from rendering, and every change that can be undone
+// says so with an Undo. What the sheets change is in `edits.ts`, which comes with them.
+import { tryAgain } from "@/app/updates"
 import { alreadyDue, keptFor, mayHavePaid } from "@/lib/bills"
 import { bookOf } from "@/lib/book"
-import { unlogged } from "@/lib/cash"
 import { localDate, fullDate, longDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
 import { goalNews, overdrew, refundOf } from "@/lib/goals"
-import { addEntries, editEntry, intoGoal, logMissing, newEntry, removeEntries, restoreEntries, withCheck, withGoal, withoutCheck, withoutGoal, withoutPlanned, withPlanned } from "@/lib/ledger"
-import { FIRST_GOAL, isLoan, isSaving, othersShare, type Data, type Entry, type SavingGoal } from "@/lib/model"
+import { addEntries, editEntry, logMissing, newEntry, removeEntries, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
+import { isLoan, othersShare, type Check, type Data, type Entry } from "@/lib/model"
+import { categoriesOf } from "@/lib/categories"
+import { amountOf, labelOf, payerOf } from "@/lib/describe"
 import { describeOdd, oddAmount } from "@/lib/odd"
-import type { Draft, Reading } from "@/lib/parse"
+import type { Draft, Reading } from "@/lib/line/reading"
 import { peopleOf } from "@/lib/people"
-import { rememberDeleted } from "@/store/device"
+import { unwritten, type Unwritten } from "@/lib/unwritten"
 import { change, currentData } from "@/store/notebook"
-import { hush, openSheet, say, showDay } from "@/store/ui"
+import { hush, openSheet, say, showDay, tell, undo } from "@/store/ui"
 
-const make = (draft: Draft, date: string) => newEntry(draft, date, crypto.randomUUID(), Date.now())
+export const make = (draft: Draft, date: string) => newEntry(draft, date, crypto.randomUUID(), Date.now())
+
+/** How things stand with someone, by their name. */
+export function standing(name: string): string | null {
+  const person = peopleOf(currentData().entries).find((p) => p.name.toLowerCase() === name.toLowerCase())
+  if (!person) return null
+  const { balance } = person
+  return balance === 0 ? `All settled with ${person.name}.` : balance > 0 ? `${person.name} owes you ${formatPeso(balance)}.` : `You owe ${person.name} ${formatPeso(-balance)}.`
+}
 
 /** What to say after saving, when there's something worth saying. Most lines just appear. */
 function afterSaving(entry: Entry, shown: string) {
@@ -24,15 +34,8 @@ function afterSaving(entry: Entry, shown: string) {
   if (!entry.income && owing.length > 1) return say(`${formatPeso(othersShare(entry))} to get back from ${owing.map((p) => p.name).join(" and ")}.`)
   if (entry.people?.length) {
     const [share] = entry.people
-    const person = peopleOf(data.entries).find((p) => p.name.toLowerCase() === share.name.toLowerCase())
-    if (person && share.name)
-      return say(
-        person.balance === 0
-          ? `All settled with ${person.name}.`
-          : person.balance > 0
-            ? `${person.name} owes you ${formatPeso(person.balance)}.`
-            : `You owe ${person.name} ${formatPeso(-person.balance)}.`
-      )
+    const now = share.name && standing(share.name)
+    if (now) return say(now)
     if (!isLoan(entry)) return say(`${formatPeso(share.amount)} to get back from the others.`)
   }
   if (overdrew(data, entry)) return say("That's more than you've logged as saved.", { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
@@ -46,7 +49,10 @@ function afterSaving(entry: Entry, shown: string) {
       label: "Put it back",
       run: () => {
         change((d) => editEntry(d, back, Date.now()))
-        say(`${formatPeso(amount)} is back in ${goal?.name ?? "savings"}.`, { label: "Undo", run: () => (change((d) => editEntry(d, entry, Date.now())), hush()) })
+        say(
+          `${formatPeso(amount)} is back in ${goal?.name ?? "savings"}.`,
+          undo(() => change((d) => editEntry(d, entry, Date.now())))
+        )
       },
     })
   }
@@ -78,7 +84,10 @@ function goalMet(data: Data, entry: Entry): boolean {
     label: "Yes",
     run: () => {
       change((d) => withGoal(d, { ...goal, done: localDate(), at: Date.now() }))
-      say(`${goal.name} is finished.`, { label: "Undo", run: () => (change((d) => withGoal(d, { ...goal, at: Date.now() })), hush()) })
+      say(
+        `${goal.name} is finished.`,
+        undo(() => change((d) => withGoal(d, { ...goal, at: Date.now() })))
+      )
     },
   })
   return true
@@ -91,7 +100,35 @@ function keep({ draft, date }: Extract<Reading, { kind: "later" }>) {
   if (bill) return say(`${capitalize(bill.name)} is in your bills already, for ${longDate(bill.due)}.`, { label: "See bills", run: () => openSheet({ kind: "bills" }) })
   const kept = keptFor(data, draft, date, crypto.randomUUID(), Date.now())
   change((d) => withPlanned(d, kept))
-  say(`${formatPeso(draft.amount)} kept for ${longDate(date)}. Log it when you pay.`, { label: "Undo", run: () => (change((d) => withoutPlanned(d, kept.id, Date.now())), hush()) })
+  say(
+    `${formatPeso(draft.amount)} kept for ${longDate(date)}. Log it when you pay.`,
+    undo(() => change((d) => withoutPlanned(d, kept.id, Date.now())))
+  )
+}
+
+/** Offers to write down what a balance says was missed, pay that was due first. Tells whether there was anything. */
+function askMissing({ pays, out, day }: Unwritten, check: Check): boolean {
+  const some = Math.abs(out) >= 100
+  if (!pays.length && !some) return false
+  const paid = pays.reduce((n, p) => n + p.amount, 0)
+  const log = () => {
+    const entries = pays.map(({ date, amount, note }) => make({ amount, income: true, note, category: "income" }, date))
+    // Even more in hand than the pay explains says nothing about where that came from.
+    if (some && (out > 0 || !paid)) entries.push(make({ amount: Math.abs(out), income: out < 0, note: "not logged", category: out < 0 ? "income" : "other" }, day))
+    change((d) => entries.reduce((next, e) => logMissing(next, e, check.id), d))
+    const when = day === check.date ? "" : `, on ${longDate(day)}`
+    const said = !paid
+      ? `${formatPeso(Math.abs(out))} ${out > 0 ? "in Other" : "as money that came in"}${when}`
+      : `${formatPeso(paid)} in${entries.length > pays.length ? ` and ${formatPeso(out)} out` : ""}`
+    say(
+      `Logged ${said}.`,
+      undo(() => removeMany(entries))
+    )
+  }
+  const went = `${formatPeso(Math.abs(out))} ${out > 0 ? "went out without being logged" : "more than Tally counted came in"}`
+  const text = !paid ? `${went}.` : `Did your pay of ${formatPeso(paid)} come${pays.length > 1 ? " in the meantime" : ` on ${longDate(pays[0].date)}`}?${out >= 100 ? ` Then ${went}.` : ""}`
+  say(text, { label: paid && out >= 100 ? "Log both" : "Log it", run: log }, 10_000)
+  return true
 }
 
 /** Saves a line read on Today. `day` is the page it was typed on; the line itself may name another. */
@@ -99,25 +136,22 @@ export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: st
   // A message about the line before would read as one about this line.
   hush()
   if (reading.kind === "later") return keep(reading)
+  if (reading.kind === "budget") return openSheet(reading)
   if (reading.kind === "balance") {
     const check = { id: crypto.randomUUID(), of: reading.of, date: localDate(), at: Date.now(), amount: reading.amount }
-    const missing = unlogged(currentData(), check, check.date)
+    const missed = reading.of === "cash" ? unwritten(currentData(), check) : null
     change((d) => withCheck(d, check))
+    if (missed && askMissing(missed, check)) return
     const what = reading.of === "cash" ? "In hand" : "In savings"
-    if (reading.of === "cash" && missing && missing >= 100)
-      say(`${formatPeso(missing)} went out without being logged.`, {
-        label: "Log it",
-        run: () => {
-          const entry = make({ amount: missing, income: false, note: "not logged", category: "other" }, check.date)
-          change((d) => logMissing(d, entry, check.id))
-          say(`Logged ${formatPeso(missing)} in Other.`, { label: "Undo", run: () => removeMany([entry]) })
-        },
-      })
-    else say(`${what}: ${formatPeso(reading.amount)}. Tally counts from here.`, { label: "Undo", run: () => (change((d) => withoutCheck(d, check.id, Date.now())), hush()) })
-    return
+    return say(
+      `${what}: ${formatPeso(reading.amount)}. Tally counts from here.`,
+      undo(() => change((d) => withoutCheck(d, check.id, Date.now())))
+    )
   }
   const entry = make(reading.draft, reading.date ?? day)
   change((d) => addEntries(d, [entry]))
+  const label = labelOf(entry, categoriesOf(currentData().categories))
+  tell(`Saved. ${entry.note ? `${entry.note}, ` : ""}${amountOf(entry).text}, ${label}`)
   afterSaving(entry, day)
 }
 
@@ -125,56 +159,16 @@ export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: st
 export function saveMany(readings: Extract<Reading, { kind: "entry" }>[], day: string, skipped: number) {
   const entries = readings.map((r, i) => ({ ...make(r.draft, r.date ?? day), createdAt: Date.now() + i }))
   change((d) => addEntries(d, entries))
-  say(`Added ${entries.length} entries${skipped ? `, left out ${skipped}` : ""}.`, { label: "Undo", run: () => removeMany(entries) })
-}
-
-export function saveEdit(entry: Entry) {
-  change((d) => editEntry(d, entry, Date.now()))
-}
-
-export function removeEntry(entry: Entry) {
-  rememberDeleted(entry)
-  change((d) => removeEntries(d, [entry.id], Date.now()).data)
-  say(`Deleted ${entry.note || "entry"}, ${formatPeso(entry.amount)}.`, { label: "Undo", run: () => (change((d) => restoreEntries(d, [entry], Date.now())), hush()) })
+  const payer = payerOf(entries)
+  const owed = payer && formatPeso(entries.at(-1)!.amount)
+  say(
+    payer ? `Added. ${payer} paid, so you owe ${owed}.` : `Added ${entries.length} entries${skipped ? `, left out ${skipped}` : ""}.`,
+    undo(() => removeMany(entries))
+  )
 }
 
 export function removeMany(entries: Entry[]) {
   change((d) => removeEntries(d, entries.map((e) => e.id), Date.now()).data) // prettier-ignore
-  hush()
-}
-
-/**
- * Saves a goal and gives back its id. The first one ever has the id older versions look for. `loose` are savings that were
- * for it before it was a goal: they go into it in the same change.
- */
-export function saveGoal(goal: Omit<SavingGoal, "id" | "at"> & { id?: string }, loose: readonly string[] = []): string {
-  const { goals, deleted, entries } = currentData()
-  const taken = goals?.some((g) => g.id === FIRST_GOAL) || deleted?.[FIRST_GOAL] !== undefined
-  const id = goal.id ?? (taken ? crypto.randomUUID() : FIRST_GOAL)
-  change((d) => withGoal(intoGoal(d, loose, id, Date.now()), { ...goal, id, at: Date.now() }))
-  const moved = entries.filter((e) => loose.includes(e.id))
-  const was = goals?.find((g) => g.id === id)
-  if (moved.length)
-    say(`What you had put aside for ${goal.name} is in it now.`, {
-      label: "Undo",
-      run: () => {
-        change((d) => {
-          const back = moved.reduce((next, e) => editEntry(next, e, Date.now()), d)
-          return was ? withGoal(back, { ...was, at: Date.now() }) : withoutGoal(back, id, Date.now())
-        })
-        hush()
-      },
-    })
-  return id
-}
-
-/** The same thing again, today. A saving goes to the same goal. What savings paid for once isn't paid by them again. */
-export function repeatEntry(same: Entry) {
-  const { amount, income, note, category, own, parts, people, goal } = same
-  const kept = isSaving(same) && goal && currentData().goals?.some((g) => g.id === goal && !g.done)
-  const entry = make({ amount, income, note, category, ...(own ? { own } : {}), ...(parts ? { parts } : {}), ...(people ? { people } : {}), ...(kept ? { goal } : {}) }, localDate())
-  change((d) => addEntries(d, [entry]))
-  say(`Logged ${note || "it"} again today, ${formatPeso(amount)}.`, { label: "Undo", run: () => removeMany([entry]) })
 }
 
 /** Whether there's enough in the notebook that losing it would hurt. */
@@ -182,7 +176,9 @@ export const worthBackingUp = () => bookOf(currentData().entries).size >= 20
 
 /** Hands over a backup file and says what's in it. */
 export async function exportAll() {
-  const { exportBackup } = await import("@/store/files")
+  const files = await import("@/store/files").catch(() => null)
+  if (!files) return say("This part didn't open. Your entries are safe.", { label: "Try again", run: () => void tryAgain() }, 10_000)
+  const { exportBackup } = files
   const said = await exportBackup(currentData())
   if (said) say(said)
 }

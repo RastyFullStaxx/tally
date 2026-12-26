@@ -15,7 +15,7 @@ export function Cat({ pose, size = 96, className }: { pose: Pose; size?: number;
       height={size}
       decoding="async"
       draggable={false}
-      className={cx("shrink-0 object-contain select-none", className)}
+      className={cx("cat shrink-0 object-contain select-none", className)}
       style={{ width: size, height: size }}
     />
   )
@@ -56,7 +56,7 @@ export function LiveCat({ still, moves, size = 84 }: { still: boolean; moves: bo
       type="button"
       aria-label="Say hello to Tally"
       onClick={() => moves && setClip("wave")}
-      className="relative block shrink-0 overflow-hidden outline-offset-0"
+      className="cat relative block shrink-0 overflow-hidden outline-offset-0"
       style={{ width: size, height: size }}
     >
       <img src="/art/cat-sit.webp" alt="" draggable={false} className={cx("absolute inset-0 size-full object-contain", playing && ready === playing && "invisible")} />

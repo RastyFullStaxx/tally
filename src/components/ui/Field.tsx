@@ -3,7 +3,7 @@ import { useId, type ChangeEvent, type ComponentProps, type CSSProperties, type 
 import { DownIcon } from "@/components/icons"
 import { cx } from "@/lib/cx"
 
-const BOX = "h-11 w-full min-w-0 rounded-control bg-press px-3 text-ink outline-none focus-visible:outline-2 focus-visible:outline-gold"
+const BOX = "h-11 w-full min-w-0 rounded-control bg-press px-3 text-ink focus-visible:outline-2 focus-visible:outline-gold"
 
 /** A labelled text field. The label stays visible, so what a filled field means never has to be remembered. */
 export function Field({ label, hint, error, className, ...props }: ComponentProps<"input"> & { label: string; hint?: ReactNode; error?: string | null }) {
@@ -83,21 +83,26 @@ export function BigPeso({ value, onText, label, invalid, ...props }: BigProps) {
   const shown = grouped(value)
   return (
     <div>
-      <label className="flex min-h-16 items-center justify-center gap-1 text-hero font-semibold">
-        <span aria-hidden className="text-faint">
+      <label className="flex min-h-16 items-center justify-center hero" style={{ "--long": Math.max(shown.length, 6) + 1 } as CSSProperties}>
+        <span aria-hidden className="font-medium opacity-70">
           ₱
         </span>
-        <input
-          aria-label={label}
-          aria-invalid={invalid}
-          {...props}
-          {...AMOUNT}
-          value={shown}
-          onChange={(e) => onText(withoutCommas(e, value))}
-          placeholder="0"
-          style={{ width: `${Math.max(shown.length, 1) + 0.4}ch`, "--long": Math.max(shown.length, 6) + 1 } as CSSProperties}
-          className={cx("max-w-[74vw] border-b-2 bg-transparent hero caret-gold outline-none", shown ? "border-transparent" : "border-gold", invalid && "text-coral")}
-        />
+        {/* As wide as what's in it, which only text can say: a hidden copy of it sets the width. */}
+        <span className={cx("relative max-w-[74vw] border-b-2", shown ? "border-transparent" : "border-gold")}>
+          <span aria-hidden className="invisible whitespace-pre">
+            {shown || "0"}
+          </span>
+          <input
+            aria-label={label}
+            aria-invalid={invalid}
+            {...props}
+            {...AMOUNT}
+            value={shown}
+            onChange={(e) => onText(withoutCommas(e, value))}
+            placeholder="0"
+            className={cx("absolute inset-y-0 left-0 w-[calc(100%+4px)] bg-transparent text-[length:inherit] tracking-[inherit] caret-gold outline-none", invalid && "text-coral")}
+          />
+        </span>
       </label>
       {!shown && (
         <p aria-hidden className="text-center text-small text-muted">

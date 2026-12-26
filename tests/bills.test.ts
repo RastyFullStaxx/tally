@@ -3,14 +3,17 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { alreadyDue, billsOf, comingBills, dueIn, dueThisMonth, dueTotal, keptFor, likelyBills, mayHavePaid, maybeBills, type Bill } from "../src/lib/bills.ts"
+import { alreadyDue, billsOf, comingBills, dueThisMonth, dueTotal, keptFor, likelyBills, mayHavePaid, maybeBills, type Bill } from "../src/lib/bills.ts"
+import { dueIn } from "../src/lib/bills-ahead.ts"
 import { shiftDay } from "../src/lib/dates.ts"
 import { forecastMonth } from "../src/lib/forecast.ts"
-import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "../src/lib/model.ts"
+import { merge } from "../src/lib/merge.ts"
+import type { Cadence, CategoryId, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "../src/lib/model.ts"
 import { unusual } from "../src/lib/needs.ts"
+import { withoutBill } from "../src/lib/without-bill.ts"
 
 let seq = 0
-const entry = (date: string, pesos: number, note: string, category: ExpenseId = "bills", extra: Partial<Entry> = {}): Entry => ({
+const entry = (date: string, pesos: number, note: string, category: CategoryId = "bills", extra: Partial<Entry> = {}): Entry => ({
   id: `e${++seq}`,
   date,
   amount: Math.round(pesos * 100),
@@ -21,7 +24,7 @@ const entry = (date: string, pesos: number, note: string, category: ExpenseId = 
   ...extra,
 })
 const book = (entries: Entry[], extra: Partial<Data> = {}): Data => ({ entries, budget: 0, ...extra })
-const on = (dates: string[], pesos: number, note: string, category?: ExpenseId) => dates.map((d) => entry(d, pesos, note, category))
+const on = (dates: string[], pesos: number, note: string, category?: CategoryId) => dates.map((d) => entry(d, pesos, note, category))
 const every = (from: string, days: number, count: number) => Array.from({ length: count }, (_, i) => shiftDay(from, i * days))
 const plan = (name: string, pesos: number, from: string, cadence: Cadence = "month", category: ExpenseId = "bills"): PlannedBill => ({
   id: `p${++seq}`,
@@ -39,6 +42,49 @@ const one = (data: Data, today: string): Bill => {
 }
 
 const TODAY = "2026-12-10"
+
+test("one payment made early or late doesn't make a bill forgotten", () => {
+  const rent = (...last: string[]) => book(on(["2026-08-05", "2026-09-05", "2026-10-05", "2026-11-05", "2026-12-05", ...last], 6500, "rent"))
+  assert.equal(one(rent("2026-12-29"), "2026-12-30").due, "2027-02-05", "paid before the holidays, for January")
+  assert.equal(one(rent("2027-01-10"), "2027-01-10").due, "2027-02-05", "logged when Tally asked")
+  assert.equal(one(rent("2027-01-20"), "2027-01-20").due, "2027-02-05")
+  // On another day for good, the last three say which.
+  const moved = book([...on(["2026-07-05", "2026-08-05", "2026-09-05"], 6500, "rent"), ...on(["2026-10-20", "2026-11-20", "2026-12-20"], 6500, "rent")])
+  assert.equal(one(moved, "2026-12-26").due, "2027-01-20")
+  // Dates that keep no pattern at all are asked about, and the money stays counted.
+  const wild = book(on(["2026-07-02", "2026-08-19", "2026-09-05", "2026-10-25", "2026-11-08", "2026-12-14"], 6500, "rent"))
+  assert.deepEqual([billsOf(wild, "2026-12-26").length, maybeBills(wild, "2026-12-26").map((b) => b.key)], [0, ["rent"]])
+})
+
+test("two parts of a bill a few days apart are one payment", () => {
+  const months = ["2026-08-05", "2026-09-05", "2026-10-05", "2026-11-05"]
+  const found = book([...on(months, 6500, "rent"), entry("2026-12-03", 3000, "rent"), entry("2026-12-07", 3500, "rent")])
+  assert.deepEqual([one(found, TODAY).amount, one(found, TODAY).due, one(found, TODAY).last], [650000, "2027-01-05", "2026-12-07"])
+  const added = book([entry("2026-12-03", 3000, "rent"), entry("2026-12-07", 3500, "rent")], { planned: [plan("Rent", 6500, "2026-12-05")] })
+  assert.equal(one(added, TODAY).due, "2027-01-05")
+})
+
+test("a late payment settles the bill you added, and an extra one in between isn't the next", () => {
+  const phone = (...paid: string[]) => book(on(paid, 1200, "phone plan"), { planned: [plan("Phone plan", 1200, "2026-10-27")] })
+  assert.equal(one(phone("2026-10-27"), TODAY).due, "2026-11-27", "13 days late")
+  assert.equal(one(phone("2026-10-27", "2026-12-10"), TODAY).due, "2026-12-27", "and now it's paid")
+  const globe = book(on(["2026-12-09", "2026-12-22"], 300, "globe load"), { planned: [plan("Globe", 300, "2026-12-09")] })
+  assert.equal(one(globe, "2026-12-26").due, "2027-01-09", "a second load in one month")
+})
+
+test("a bill you stop is gone, also the one Tally finds in its payments, and back whole", () => {
+  const paid = on(["2026-09-12", "2026-10-12", "2026-11-12"], 199, "spotify")
+  const cases: [string, Data][] = [
+    ["added and logged", book(paid, { planned: [plan("Spotify", 199, "2026-09-12")] })],
+    ["found, then given another price", book(paid, { planned: [{ ...plan("Spotify", 229, "2026-12-12"), item: "spotify" }] })],
+    ["found", book(paid)],
+  ]
+  for (const [name, data] of cases) {
+    const { data: gone, back } = withoutBill(data, one(data, TODAY), TODAY, 100)
+    assert.deepEqual([billsOf(gone, TODAY).length, maybeBills(gone, TODAY).length, billsOf(merge(gone, data), TODAY).length], [0, 0, 0], name)
+    assert.equal(one(merge(back(gone, 200), gone), TODAY).amount, one(data, TODAY).amount, name)
+  }
+})
 
 test("three payments a month apart make a bill, with its next date", () => {
   const rent = one(book(on(["2026-10-05", "2026-11-05", "2026-12-05"], 8000, "rent")), TODAY)

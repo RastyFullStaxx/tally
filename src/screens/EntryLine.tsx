@@ -1,26 +1,43 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent } from "react"
 
 import { saveMany, saveReading } from "@/app/actions"
-import { CategoryChip } from "@/components/category"
+import { artOf, CategoryChip, MarginArt } from "@/components/category"
 import { DownIcon, ReturnIcon } from "@/components/icons"
 import { keyOf } from "@/lib/categories"
 import { predictCategory, trainCategoryModel } from "@/lib/classifier"
 import { cx } from "@/lib/cx"
-import { dayLabel, fullDate, longDate, monthShort } from "@/lib/dates"
-import { amountOf, labelOf, previewOf } from "@/lib/describe"
+import { dayLabel, fullDate, isLate, longDate, monthName, monthShort, shiftDay } from "@/lib/dates"
+import { amountOf, labelOf, payerOf, previewOf } from "@/lib/describe"
 import { formatPeso } from "@/lib/format"
 import { isExpense, isLoan, isSaving, type Entry } from "@/lib/model"
-import type { Pots } from "@/lib/goal-line"
+import type { Pots } from "@/lib/line/goal-line"
 import { savingsOf } from "@/lib/goals"
-import { BIG_AMOUNT, maybeIncome, parseAmount, readLine, readLines, readMany, type Reading } from "@/lib/parse"
+import { BIG_AMOUNT, parseAmount } from "@/lib/line/amounts"
+import { maybeIncome, readLine, readLines, readMany, readPaidBy } from "@/lib/parse"
+import type { Reading } from "@/lib/line/reading"
 import { peopleOf } from "@/lib/people"
 import { usualLines } from "@/lib/usuals"
 import { halfTyped, keepHalfTyped } from "@/store/device"
 import { useCategories, useNotebook } from "@/store/notebook"
-import { openSheet, useUi } from "@/store/ui"
+import { openSheet, showDay, startLine, useUi } from "@/store/ui"
 
-/** What the line will become, said before it's saved. `cameIn` saves it as income, for a line whose words don't say which it was. */
-function Preview({ reading, date, today, savings, cameIn }: { reading: Exclude<Reading, { kind: "hint" }>; date: string; today: string; savings: Pots; cameIn: (() => void) | null }) {
+/** What it could be about somebody else paying. Asked of every line while it's typed, so it's quick. */
+const WHO_PAID = /\b(?:paid|nagbayad|bumayad|muna|owe)\b/i
+
+/** What the line will become, said before it's saved. `other` saves it as something else, for a line whose words don't say which it was. */
+function Preview({
+  reading,
+  date,
+  today,
+  savings,
+  other,
+}: {
+  reading: Exclude<Reading, { kind: "hint" }>
+  date: string
+  today: string
+  savings: Pots
+  other: { label: string; run: () => void } | null
+}) {
   const categories = useCategories()
   const { checks } = useNotebook().data
   if (reading.kind === "balance")
@@ -29,6 +46,14 @@ function Preview({ reading, date, today, savings, cameIn }: { reading: Exclude<R
         Sets your {reading.of === "cash" ? "cash in hand" : "savings"} to {formatPeso(reading.amount)}
       </p>
     )
+  if (reading.kind === "budget") {
+    const [limit] = Object.entries(reading.limits ?? {})
+    return (
+      <p className="truncate text-small text-muted">
+        Opens {monthName(`${reading.month}-01`)}'s budget{limit ? `, ${categories.get(limit[0]).name} at ${formatPeso(limit[1]!)}` : ` at ${formatPeso(reading.amount!)}`}
+      </p>
+    )
+  }
   const { draft } = reading
   const on = reading.date ?? date
   const amount = amountOf(draft)
@@ -63,9 +88,9 @@ function Preview({ reading, date, today, savings, cameIn }: { reading: Exclude<R
       ) : (
         chip
       )}
-      {cameIn && (
-        <button type="button" onClick={cameIn} className="relative shrink-0 text-small font-medium text-gold after:absolute after:-inset-x-1 after:-inset-y-3.5">
-          It came in
+      {other && (
+        <button type="button" onClick={other.run} className="relative shrink-0 text-small font-medium text-gold after:absolute after:-inset-x-1 after:-inset-y-3.5">
+          {other.label}
         </button>
       )}
       <p className="line-clamp-2 min-w-0 text-small text-muted money">
@@ -101,8 +126,15 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   // A line with its amount that still can't be saved says why while it's typed. One without is only not finished.
   const why = reading?.kind === "hint" && text.split(/\s+/).some((w) => parseAmount(w) !== null) ? reading.text : null
   const asks = !many && reading?.kind === "entry" && maybeIncome(reading, predictCategory(model, reading.draft.note, reading.draft.amount).source === "default")
+  // Somebody else paid: your part of it and what you owe are two entries, and one thing to read. Unsure, it's offered.
+  const payer = many && payerOf(many.map((r) => r.draft))
+  const theirs = !many && reading?.kind === "entry" && WHO_PAID.test(text) ? readPaidBy(text, context) : null
   const complete = !!good
+  const art = !many && (good?.kind === "entry" || good?.kind === "later") ? artOf(good.draft, categories, data.goals ?? []) : null
   const usuals = useMemo(() => (complete ? [] : usualLines(entries, today, text)), [entries, today, text, complete])
+
+  // After midnight an empty page is a new day, and what's written down then was for the evening before.
+  const late = date === today && !text && isLate() && !entries.some((e) => e.date === today)
 
   // Text sent here from elsewhere ("Log it" on a bill), waiting to be checked and saved.
   const sent = useUi((ui) => ui.line)
@@ -128,7 +160,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
     event.preventDefault()
     if (!reading) return input.current?.focus()
     if (reading.kind === "hint") return setHint(reading.text)
-    const amount = many ? Math.max(...many.map((r) => r.draft.amount)) : reading.kind === "balance" ? reading.amount : reading.draft.amount
+    const amount = many ? Math.max(...many.map((r) => r.draft.amount)) : reading.kind === "balance" ? reading.amount : reading.kind === "budget" ? 0 : reading.draft.amount
     // A very large amount is usually a typo: the first return asks, the second saves.
     if (amount > BIG_AMOUNT && confirmed !== text) {
       setConfirmed(text)
@@ -146,6 +178,11 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
     saveReading({ ...reading, draft: { amount, note, income: true, category: "income" } }, date)
   }
 
+  const theyPaid = () => {
+    clear()
+    saveMany(theirs!, date, 0)
+  }
+
   // Several lines pasted at once, from a chat or a note, are several entries.
   const paste = (event: ClipboardEvent) => {
     const pasted = event.clipboardData.getData("text")
@@ -158,7 +195,8 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
 
   return (
     <form onSubmit={submit}>
-      <div className="flex h-14 items-center gap-2 border-b border-margin pr-3 pl-9">
+      <div className="relative flex h-14 items-center gap-2 border-b border-margin pr-3 pl-[52px]">
+        {art && <MarginArt key={art} art={art} />}
         <input
           ref={input}
           id="entry-line"
@@ -176,7 +214,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}
-          enterKeyHint="done"
+          enterKeyHint="enter"
           className="h-full min-w-0 flex-1 bg-transparent text-body caret-gold outline-none"
         />
         <button
@@ -185,34 +223,69 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
           disabled={!text.trim()}
           className={cx(
             "flex size-11 shrink-0 pressable items-center justify-center rounded-full transition-[scale,opacity] duration-150",
-            good ? "bg-gold text-on-gold" : "text-faint disabled:opacity-0"
+            good ? "bg-gold-fill text-on-gold" : "text-faint disabled:opacity-0"
           )}
         >
           <ReturnIcon className="size-5" />
         </button>
       </div>
 
-      <div id="line-help" className="flex h-11 items-center gap-2 border-b border-rule pr-3 pl-9">
+      <div id="line-help" className="flex h-11 items-center gap-2 border-b border-rule pr-3 pl-[52px]">
         {hint ? (
           <p role="alert" className="line-clamp-2 text-small text-coral">
             {hint}
           </p>
         ) : many ? (
           <p className="line-clamp-2 min-w-0 text-small text-muted money">
-            <span className="font-medium text-ink">{many.length} entries</span>, {many.map((r) => amountOf(r.draft).text).join(" and ")}
+            {payer ? (
+              <>
+                Your part{" "}
+                <span className="font-medium text-ink">
+                  {many
+                    .slice(0, -1)
+                    .map((r) => amountOf(r.draft).text)
+                    .join(" and ")}
+                </span>
+                . {payer} paid, so you owe {many.length > 2 ? formatPeso(many.at(-1)!.draft.amount) : "it"}
+              </>
+            ) : (
+              <>
+                <span className="font-medium text-ink">{many.length} entries</span>, {many.map((r) => amountOf(r.draft).text).join(" and ")}
+              </>
+            )}
             {many.some((r) => r.date !== many[0].date) ? " on different days" : many[0].date && many[0].date !== date && ` on ${fullDate(many[0].date, today)}`}
           </p>
         ) : good ? (
-          <Preview reading={good} date={date} today={today} savings={savings} cameIn={asks ? cameIn : null} />
+          <Preview
+            reading={good}
+            date={date}
+            today={today}
+            savings={savings}
+            other={theirs ? { label: `${theirs.at(-1)!.draft.people![0].name} paid for me`, run: theyPaid } : asks ? { label: "It came in", run: cameIn } : null}
+          />
         ) : why ? (
           <p className="line-clamp-2 text-small text-muted">{why}</p>
-        ) : usuals.length ? (
-          <div className="-mr-3 -ml-1 no-bar flex min-w-0 flex-1 gap-1.5 overflow-x-auto pr-6 pl-1" role="group" aria-label="Things you log often">
+        ) : usuals.length || late ? (
+          <div
+            className="-mr-3 -ml-1 no-bar flex min-w-0 flex-1 items-center gap-1.5 self-stretch overflow-x-auto overflow-y-hidden pr-6 pl-1"
+            role="group"
+            aria-label={usuals.length ? "Things you log often" : "Another day"}
+          >
+            {late && (
+              <button
+                type="button"
+                onClick={() => (startLine(), showDay(shiftDay(today, -1)))}
+                className="relative h-8 shrink-0 pressable rounded-full bg-press px-3 text-small text-gold after:absolute after:inset-x-0 after:-inset-y-1.5"
+              >
+                Write on {longDate(shiftDay(today, -1))}
+              </button>
+            )}
             {usuals.map((u) => (
               <button
                 key={u.note}
                 type="button"
                 onClick={() => {
+                  startLine() // in the tap itself: a frame later iPhone keeps the keyboard down
                   setText(`${u.note} ${u.amount / 100}`)
                   requestAnimationFrame(() => selectAmount(input.current))
                 }}

@@ -17,10 +17,14 @@ had told the app.
 - **A fixed order of importance** (`advice/rules.ts`): facts that are wrong, running out of cash, bills, the budget, money that just arrived,
   then habits. Your answers can quiet everything except the safety ones.
 - **Three cards at most**, each with one figure, one reason and one button. The sums wait behind "Why?".
-- **Nothing is said about days nobody logged.** Below half the days logged there's no forecast; below four in five there's no range.
+- **Nothing is said about days nobody logged.** Below half the days logged there's no forecast; below four in five there's no range
+  and no "room to spare". With no bill known in the first two months there's no "heading for" either, because a rent would come on top.
 - **A forecast has a range.** Its width comes from how much your weeks differ and how far past forecasts were off. Drawing past days
   at random gave an "80%" range that held the truth less than half the time, so it isn't used.
-- **Bills are found by their dates.** One due date is fitted per rhythm, and every payment has to sit close to it.
+- **Bills are found by their dates.** One due date is fitted per rhythm, and every payment has to sit close to it. Of a bill by its name
+  (filed under Bills, or a known biller) one payment may be days early or late, two parts a few days apart are one, and a price that never
+  changes may move to another day for good. One that still keeps no date is asked about, and its money stays counted as likely. Before, a
+  rent paid before the holidays, or logged late with Tally's own button, was forgotten for months.
 - **General guidance only.** No investments, banks or products by name. The one legal figure, the 13th month pay deadline, and the
   deposit insurance limit are from official rules.
 

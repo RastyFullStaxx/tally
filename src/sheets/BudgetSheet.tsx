@@ -6,20 +6,23 @@ import { PlusIcon } from "@/components/icons-more"
 import { Button, IconButton } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { BigPeso, PesoField } from "@/components/ui/Field"
-import { costOf, fullMonths } from "@/lib/advice/facts"
+import { up } from "@/lib/advice/card"
+import { costOf, fullMonths, paceOf } from "@/lib/advice/facts"
+import { billsOf } from "@/lib/bills"
 import { bookOf, spentOn } from "@/lib/book"
-import { budgetFor, carryInto, setBudget } from "@/lib/budget"
-import { monthName, monthOf, shiftMonth } from "@/lib/dates"
+import { budgetFor, carryInto } from "@/lib/budget"
+import { firstShare, setBudget } from "@/lib/set-budget"
+import { dayOf, daysIn, monthName, monthOf, shiftMonth } from "@/lib/dates"
 import { keptFor } from "@/lib/goals"
-import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { withCarry } from "@/lib/ledger"
+import { count, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
+import { withCarry } from "@/lib/changes"
 import type { BudgetRow, Data } from "@/lib/model"
 import { median } from "@/lib/needs"
-import { parseAmount } from "@/lib/parse"
+import { parseAmount } from "@/lib/line/amounts"
 import { CategorySelect } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { change, useCategories } from "@/store/notebook"
-import { closeSheet, hush, say } from "@/store/ui"
+import { closeSheet, say, undo } from "@/store/ui"
 
 type Row = { category: string; text: string }
 /** What a limit helps with most, first: spending that's a choice, before spending that isn't. */
@@ -63,7 +66,15 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
     return full.length >= 1 ? { spent: median(full.map((m) => cost(m.spends))), by: (c: string) => median(full.map((m) => spentOn(m, c))) } : null
   }, [data.entries, today])
 
+  // Before there's a whole month, a week of days says what one comes to, bills apart.
+  const pace = useMemo(() => (usual ? null : paceOf(data, today, billsOf(data, today))), [usual, data, today])
+  const start = usual ? round(usual.spent) : pace && up(pace * daysIn(month), 500)
+
   const total = parseAmount(text)
+  // A first budget set late in the month the notebook began: is the amount for a month, or for the days that are left?
+  const share = total ? firstShare(data, month, total, today) : null
+  const [justRest, setJustRest] = useState(false)
+  const left = daysIn(month) - dayOf(today) + 1
   const limited = rows.reduce((n, r) => n + (parseAmount(r.text) ?? 0), 0)
   const rest = (total ?? 0) - limited
   const empty = rows.some((r) => !parseAmount(r.text))
@@ -81,14 +92,23 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
     event.preventDefault()
     if (!total || problem || empty) return
     const set = Object.fromEntries(rows.map((r) => [r.category, parseAmount(r.text)!]))
+    const part = Object.fromEntries(Object.entries(set).map(([c, n]) => [c, Math.round((n * (share ?? 0)) / total)]))
     change((d) => {
+      const at = Date.now()
       const later = budgetFor(d, after)
-      const changed = setBudget(d, month, total, set, Date.now())
+      const changed = share && !justRest ? setBudget(d, month, share, part, at) : setBudget(d, month, total, set, at)
       // For one month only, the next one is written down. For this one and after, one that only repeated this one moves along.
-      const both = asks && only ? setBudget(changed, after, later?.amount ?? 0, later?.limits, Date.now()) : asks && d.budgets?.[after] ? setBudget(changed, after, total, set, Date.now()) : changed
-      return auto === !!d.carry?.auto ? both : withCarry(both, { ...d.carry, auto }, Date.now())
+      const both = share
+        ? setBudget(changed, after, justRest ? 0 : total, justRest ? undefined : set, at)
+        : asks && only
+          ? setBudget(changed, after, later?.amount ?? 0, later?.limits, at)
+          : asks && d.budgets?.[after]
+            ? setBudget(changed, after, total, set, at)
+            : changed
+      return auto === !!d.carry?.auto ? both : withCarry(both, { ...d.carry, auto }, at)
     })
     closeSheet()
+    if (share) return say(justRest ? `${pesos(total)} for the rest of ${name}.` : `${pesos(share)} for the rest of ${name}, then ${pesos(total)} a month.`)
     // Says what changed, and for how long, so a one-off never turns into a habit unnoticed.
     const changes = [
       ...(total === now?.amount ? [] : [`budget ${pesos(total)}`]),
@@ -103,11 +123,12 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
       <form id={form} onSubmit={save}>
         {!now && <p className="text-center text-small text-muted">What you plan to spend in a month. Savings don't count against it.</p>}
         <BigPeso label="Budget for the month in pesos" value={text} onText={setText} />
-        {(usual || !text) && (
+        {(start || !text) && (
           <p className="mt-2.5 flex flex-wrap justify-center gap-2 money">
-            {usual ? (
-              <Button kind="soft" size="small" onClick={() => setText(textOf(round(usual.spent)))}>
-                Your usual month: {pesos(round(usual.spent))}
+            {start ? (
+              <Button kind="soft" size="small" onClick={() => setText(textOf(start))}>
+                {usual ? "Your usual month" : "Your days so far"}: {pesos(start)}
+                {!usual && ", bills apart"}
               </Button>
             ) : (
               STARTS.map((n) => (
@@ -117,6 +138,24 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
               ))
             )}
           </p>
+        )}
+        {share && (
+          <div className="mt-4">
+            <Segments
+              label="What the amount is for"
+              value={justRest ? "rest" : "month"}
+              options={[
+                { value: "month", label: "A whole month" },
+                { value: "rest", label: `The rest of ${name}` },
+              ]}
+              onChange={(v) => setJustRest(v === "rest")}
+            />
+            <p aria-live="polite" className="mt-2 text-small text-muted money">
+              {justRest
+                ? `All of it for the ${count(left, "day")} left. ${monthName(after)} asks again.`
+                : `${name} has ${count(left, "day")} left, so it gets ${pesos(share)} of it. ${monthName(after)} starts with ${pesos(total!)}.`}
+            </p>
+          </div>
         )}
         {asks && (
           <div className="mt-4">
@@ -196,10 +235,10 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
                 return asks && only ? setBudget(without, after, later?.amount ?? 0, later?.limits, Date.now()) : without
               })
               closeSheet()
-              say(`${(asks && only) || held ? `Only ${name}` : `${name} and after`}: no budget.`, {
-                label: "Undo",
-                run: () => (change((d) => setBudget(d, month, now.amount, now.limits, Date.now())), hush()),
-              })
+              say(
+                `${(asks && only) || held ? `Only ${name}` : `${name} and after`}: no budget.`,
+                undo(() => change((d) => setBudget(d, month, now.amount, now.limits, Date.now())))
+              )
             }}
           >
             Remove the budget

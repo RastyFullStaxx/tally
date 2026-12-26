@@ -29,16 +29,13 @@ export function peopleOf(entries: readonly Entry[]): Person[] {
   return [...people.values()].sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance) || a.name.localeCompare(b.name))
 }
 
+/** What's open with one person: above zero they owe you. */
+export const balanceWith = (name: string, entries: readonly Entry[]) => peopleOf(entries).find((p) => p.key === personKey(name))?.balance ?? 0
+
 /** Splits a bill evenly between you and `others`, to the centavo. You take what doesn't divide. */
 export function shareEvenly(amount: number, others: string[]): Share[] {
   const each = Math.floor(amount / (others.length + 1))
   return each > 0 ? others.map((name) => ({ name, amount: each })) : []
-}
-
-/** Marks what came back from a person as theirs, up to what they owe. Anything above it stays your income. */
-export function payback(entry: Entry, person: Pick<Person, "name" | "balance">): Entry {
-  const amount = Math.min(entry.amount, Math.max(0, person.balance))
-  return amount ? { ...entry, income: true, category: "income", people: [{ name: person.name, amount }] } : entry
 }
 
 /** "₱400 of ₱1,200" only when some of the money was someone else's. */

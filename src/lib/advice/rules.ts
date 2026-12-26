@@ -9,8 +9,8 @@ import { formatPesoWhole as pesos } from "../format.ts"
 import type { TipVote } from "../model.ts"
 import { days, up, type Card, type Rule } from "./card.ts"
 import type { Facts } from "./facts.ts"
-import { aboveUsual, bigDay, calmer, gaps, habit, lentBefore, limitsKept, overIncome, owedToYou, priceRise, renews, surprises, youOwe } from "./habits.ts"
-import { billsDue, budgetHeading, budgetOver, budgetTooLow, cashPace, cashShort, limitReached, noBudget } from "./safety.ts"
+import { aboveUsual, bigDay, calmer, firstWeek, gaps, habit, lentBefore, limitsKept, loanApps, overIncome, owedToYou, priceRise, renews, surprises, youOwe } from "./habits.ts"
+import { billsDue, budgetHeading, budgetOver, budgetTooLow, cashPace, cashShort, firstBills, limitReached, noBudget } from "./safety.ts"
 import { bigBill, cushion, goals, goalsShort, keptTight, paidOff, payday, thirteenth } from "./saving.ts"
 
 export { LIMITS, TOPICS, type Action, type Card, type Topic } from "./card.ts"
@@ -28,10 +28,13 @@ const RULES: [kind: string, topic: Card["topic"], rule: Rule][] = [
   ["payday", "saving", payday],
   ["thirteenth", "saving", thirteenth],
   ["big-bill", "saving", bigBill],
+  ["first-week", "habits", firstWeek],
+  ["first-bills", "bills", firstBills],
   ["no-budget", "budget", noBudget],
   ["budget-too-low", "budget", budgetTooLow],
   ["kept-tight", "saving", keptTight],
   ["goals-short", "saving", goalsShort],
+  ["loan-apps", "bills", loanApps],
   ["price-rise", "bills", priceRise],
   ["renews", "bills", renews],
   ["over-income", "budget", overIncome],
@@ -56,7 +59,7 @@ export const isSafety = (kind: string) => SAFETY.has(kind)
  * What stays true for weeks. These take turns, three days each, and rest in between: a card that has been read ten times is
  * wallpaper, and it hides the next one.
  */
-const SLOW = new Set(["no-budget", "over-income", "owed", "you-owe", "surprises", "cushion", "habit", "goal"])
+const SLOW = new Set(["first-bills", "loan-apps", "no-budget", "over-income", "owed", "you-owe", "surprises", "cushion", "habit", "goal"])
 const TURN = 3
 const LEAST_TURNS = 3
 const DAY = 86_400_000
@@ -100,11 +103,17 @@ export function shortlist(cards: readonly Card[], today = "1970-01-01"): { top: 
   return { top, more: cards.filter((c) => !top.includes(c)) }
 }
 
-/** The month in one sentence, for the top of Insights. */
-export function verdict(f: Facts): { headline: string; detail: string; tone: "over" | "good" | "plain" } {
+/** The month in one sentence, for the top of Insights. `ahead` is whether it says where the month will end. */
+export function verdict(f: Facts): { headline: string; detail: string; tone: "over" | "good" | "plain"; ahead?: boolean } {
   const name = monthName(f.month)
   if (!f.now.spends.length) return { headline: `Nothing spent in ${name} yet`, detail: "Entries you type on Today show up here.", tone: "plain" }
-  if (!f.plan) return { headline: `${pesos(f.now.spent)} spent in ${name}`, detail: `About ${pesos(f.now.spent / daysKept(f.book, f.month, f.today))} a day so far.`, tone: "plain" }
+  if (!f.plan)
+    return {
+      headline: `${pesos(f.now.spent)} spent in ${name}`,
+      detail: `About ${pesos((f.now.spent - f.now.bills) / daysKept(f.book, f.month, f.today))} a day, bills apart.`,
+      tone: "plain",
+      ahead: f.bills.length > 0,
+    }
   if (f.plan.left < 0)
     return { headline: `${pesos(-f.plan.left)} over budget`, detail: `${pesos(f.plan.spent)} spent of ${pesos(f.plan.available)}, with ${days(f.plan.daysLeft)} to go.`, tone: "over" }
   if (f.forecast.trust === "none") return { headline: `${pesos(f.plan.left)} left for ${days(f.plan.daysLeft)}`, detail: "A forecast shows up once there's enough to go on.", tone: "plain" }
@@ -117,9 +126,18 @@ export function verdict(f: Facts): { headline: string; detail: string; tone: "ov
       detail: `From ${f.complete.logged} of the last ${days(f.complete.days)}. With more of them, Tally can say where ${name} is heading.`,
       tone: "plain",
     }
+  // So can a bill nobody has told Tally about: with none known in the first two months, "under" would promise too much.
+  if (under >= 0 && trust === "point" && !f.bills.length && !likely)
+    return {
+      headline: `${pesos(f.now.spent)} of ${pesos(f.plan.available)} so far`,
+      detail: `About ${pesos(f.forecast.rate)} a day, bills apart. Rent or power Tally hasn't seen would come on top.`,
+      tone: "plain",
+    }
   const counted = likely ? ` ${pesos(likely)} of likely bills is counted.` : ""
   return {
-    headline: under ? `Heading for ${pesos(Math.abs(under))} ${under > 0 ? "under" : "over"}` : "Heading for right on budget",
+    ahead: true,
+    // Two in a hundred is closer than any of this can tell.
+    headline: Math.abs(under) > f.plan.available / 50 ? `Heading for ${pesos(Math.abs(under))} ${under > 0 ? "under" : "over"}` : "Heading for right on budget",
     detail: `${trust === "range" && up(low, 500) < up(high, 500) ? `Anywhere from ${pesos(up(low, 500))} to ${pesos(up(high, 500))}` : `About ${pesos(total)} in all`}. The budget is ${pesos(f.plan.available)}.${counted}`,
     // Coral is for what's really over: here, when even the low end is.
     tone: (trust === "range" ? low : total) > f.plan.available ? "over" : under >= 0 ? "good" : "plain",

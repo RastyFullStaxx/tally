@@ -7,11 +7,14 @@ import { factsOf } from "../src/lib/advice/facts.ts"
 import { advise } from "../src/lib/advice/rules.ts"
 import { restoreBackup, toBackup, toCsv } from "../src/lib/backup.ts"
 import { bookOf, monthBook, spentOn } from "../src/lib/book.ts"
-import { budgetPlan, setBudget } from "../src/lib/budget.ts"
+import { budgetPlan } from "../src/lib/budget.ts"
+import { setBudget } from "../src/lib/set-budget.ts"
 import { BUILT_IN, categoriesOf, filedUnder, keyOf } from "../src/lib/categories.ts"
 import { predictCategory, trainCategoryModel } from "../src/lib/classifier.ts"
 import { labelOf } from "../src/lib/describe.ts"
-import { fileUnder, moveCategory, restoreCategory, settle, withCategory, withoutCategory } from "../src/lib/ledger.ts"
+import { settle } from "../src/lib/ledger.ts"
+import { moveCategory, restoreCategory, withCategory, withoutCategory } from "../src/lib/own-categories.ts"
+import { asTheyWere, canFile, fileUnder, moveToDay } from "../src/lib/several.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import type { CategorySetting, Data, Entry } from "../src/lib/model.ts"
 import { readLine } from "../src/lib/parse.ts"
@@ -100,6 +103,13 @@ test("its name in a line picks it, and so does what you filed there before", () 
   ])
   assert.equal(read("puregold 2000: pets 500, food 300")?.category, "groceries")
 })
+
+test("a built-in one is found by the name you gave it", () => {
+  const named = categoriesOf([{ id: "leisure", name: "Gimik", at: 1 }])
+  const model = trainCategoryModel([], named)
+  assert.equal(predictCategory(model, "gimik", 20000).category, "leisure")
+  assert.equal(predictCategory(trainCategoryModel([]), "gimik", 20000).category, "other")
+})
 const filedOf = (d: Pick<Entry, "category" | "own"> | null) => d && { category: d.category, ...(d.own ? { own: d.own } : {}) }
 
 test("removing one puts its entries back, on this phone and on the next one that merges", () => {
@@ -143,6 +153,31 @@ test("making one a category for bills makes what's in it bills", () => {
   assert.deepEqual(moved.entries.map((e) => [e.category, e.parts?.[0].category, e.updatedAt]), [["bills", undefined, 100], ["food", "bills", 100], ["other", undefined, undefined]]) // prettier-ignore
 })
 
+test("several entries move to a category or a day together, and back to where each one was", () => {
+  const [kibble, vet, taho] = [entry("2026-12-01", 500, "kibble", pets), entry("2026-12-02", 900, "vet", { category: "health" }), entry("2026-12-03", 20, "taho", { category: "food" })]
+  const before = book([kibble, vet, taho])
+  const chosen = [kibble, vet]
+  const ids = chosen.map((e) => e.id)
+  const filed = fileUnder(before, ids, { category: "food", own: COFFEE.id }, 100)
+  assert.deepEqual(filed.entries.map((e) => [e.category, e.own]), [["food", COFFEE.id], ["food", COFFEE.id], ["food", undefined]]) // prettier-ignore
+  const moved = moveToDay(filed, ids, "2026-12-09", 100)
+  assert.deepEqual(moved.entries.map((e) => [e.date, e.updatedAt]), [["2026-12-09", 101], ["2026-12-09", 101], ["2026-12-03", undefined]]) // prettier-ignore
+  // What was written on one of them in between stays.
+  const renamed = { ...moved, entries: moved.entries.map((e) => (e.id === vet.id ? { ...e, note: "vet and vaccine", updatedAt: 150 } : e)) }
+  const back = asTheyWere(renamed, chosen, 120)
+  assert.deepEqual(back.entries.map((e) => [e.date, e.category, e.own, e.note]), [["2026-12-01", "groceries", PETS.id, "kibble"], ["2026-12-02", "health", undefined, "vet and vaccine"], ["2026-12-03", "food", undefined, "taho"]]) // prettier-ignore
+  assert.equal(merge(moved, back).entries[0].category, "groceries", "newer than the move")
+  const loan = entry("2026-12-04", 500, "ana borrowed", { people: [{ name: "Ana", amount: 50000 }] })
+  const kinds = [
+    kibble,
+    loan,
+    entry("2026-12-05", 100, "salary", { income: true, category: "income" }),
+    entry("2026-12-05", 100, "", { category: "savings" }),
+    entry("2026-12-06", 90, "refund", { income: true, category: "shopping" }),
+  ]
+  assert.deepEqual(kinds.map(canFile), [true, false, false, false, true])
+})
+
 test("a new one finds the past entries that name it", () => {
   const entries = [
     entry("2026-12-01", 120, "iced coffee", { category: "food" }),
@@ -154,6 +189,14 @@ test("a new one finds the past entries that name it", () => {
   assert.deepEqual(alikeIn(entries, "Coffee"), [entries[0], entries[2]])
   assert.deepEqual(alikeIn(entries, "Pets"), [entries[1]])
   assert.deepEqual(alikeIn(entries, "My stuff"), [])
+  const home = [
+    entry(TODAY, 3000, "padala mama", { category: "other" }),
+    entry(TODAY, 500, "ambag kuryente", { category: "other" }),
+    entry(TODAY, 90, "papa johns", { category: "food" }),
+    entry(TODAY, 80, "scissors", { category: "other" }),
+  ]
+  assert.deepEqual(alikeIn(home, "Family"), home.slice(0, 2), "what's sent home, and no pizza")
+  assert.deepEqual(alikeIn(home, "Pamilya"), home.slice(0, 2))
   assert.deepEqual(alikeIn([entry(TODAY, 90, "milk tea"), entry(TODAY, 900, "nestogen baby milk")], "Baby milk").map((e) => e.note), ["nestogen baby milk"], "all of the name") // prettier-ignore
 })
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useRef } from "react"
 import { Drawer } from "@base-ui/react/drawer"
 
 import { NoticeBar } from "@/components/NoticeBar"
@@ -14,12 +14,12 @@ import { SearchSheet } from "@/sheets/SearchSheet"
 import { RestoreSheet, SettingsSheet } from "@/sheets/SettingsSheet"
 import { WatchSheet } from "@/sheets/WatchSheet"
 import type { Data } from "@/lib/model"
-import { closeSheet, forgetSheet, sheetOpener, useUi, type Sheet } from "@/store/ui"
+import { forgetSheet, leaveSheet, offersToSave, say, screenTitle, sheetOpener, useUi, type Sheet } from "@/store/ui"
 
 function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string }) {
   switch (sheet.kind) {
     case "entry":
-      return <EntrySheet entry={sheet.entry} data={data} today={today} />
+      return <EntrySheet entry={sheet.entry} data={data} today={today} back={sheet.back} />
     case "category":
       return <CategorySheet draft={sheet.draft} date={sheet.date} today={today} />
     case "calendar":
@@ -27,13 +27,13 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "budget":
       return <BudgetSheet data={data} today={today} month={sheet.month} amount={sheet.amount} limits={sheet.limits} />
     case "bills":
-      return <BillsSheet data={data} today={today} add={sheet.add} />
+      return <BillsSheet data={data} today={today} add={sheet.add} bill={sheet.bill} />
     case "goals":
       return <GoalsSheet data={data} today={today} id={sheet.id} add={sheet.add} draft={sheet.goal} />
     case "person":
       return <PersonSheet data={data} personKey={sheet.who} />
     case "search":
-      return <SearchSheet data={data} today={today} start={sheet.text} category={sheet.category} />
+      return <SearchSheet data={data} today={today} start={sheet.text} category={sheet.category} again={sheet.again} limitIn={sheet.limitIn} />
     case "settings":
       return <SettingsSheet data={data} />
     case "watch":
@@ -55,7 +55,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
  */
 function focusAfter() {
   const now = document.activeElement
-  return !now || now === document.body || now.closest("[role=dialog]") ? sheetOpener() : false
+  return !now || now === document.body || now.closest("[role=dialog]") ? (sheetOpener() ?? screenTitle()) : false
 }
 
 /** Every sheet opens here, one at a time, in one drawer that follows the finger. */
@@ -63,12 +63,16 @@ export function SheetHost({ data, today }: { data: Data; today: string }) {
   const sheet = useUi((ui) => ui.sheet)
   const open = useUi((ui) => ui.open)
   const popup = useRef<HTMLDivElement>(null)
-  // One sheet opened from another takes the place of the button that had the focus.
-  useEffect(() => {
-    if (open && document.activeElement === document.body) popup.current?.focus({ preventScroll: true })
-  }, [open, sheet?.key])
+  // The field somebody last typed in, for as long as its form is there. A swipe or a tap beside the sheet doesn't throw that away.
+  const typed = useRef<Element>(null)
+  const close = (next: boolean, { cancel }: Drawer.Root.ChangeEventDetails) => {
+    if (next) return
+    if (offersToSave() || !typed.current?.isConnected) return leaveSheet()
+    cancel()
+    say("Not saved yet. Save, or close with the X.")
+  }
   return (
-    <Drawer.Root open={open} onOpenChange={(next) => !next && closeSheet()} onOpenChangeComplete={(next) => !next && forgetSheet()}>
+    <Drawer.Root open={open} onOpenChange={close} onOpenChangeComplete={(next) => !next && forgetSheet()}>
       <Drawer.VirtualKeyboardProvider>
         <Drawer.Portal>
           <Drawer.Backdrop className="sheet-backdrop" />
@@ -76,8 +80,10 @@ export function SheetHost({ data, today }: { data: Data; today: string }) {
             {/* The sheet itself takes the focus, not its first field: the keyboard would cover what it has to say. Search asks for it. */}
             <Drawer.Popup
               ref={popup}
+              onInput={(e) => (typed.current = (e.target as Element).closest("form:not([role=search])") && (e.target as Element))}
               initialFocus={popup}
               finalFocus={focusAfter}
+              data-still={sheet?.kind === "search" || undefined}
               className="sheet relative flex max-h-[calc(100dvh-env(safe-area-inset-top)-0.5rem)] w-full max-w-md flex-col rounded-t-sheet bg-card outline-none"
             >
               {sheet && <Body key={sheet.key} sheet={sheet} data={data} today={today} />}

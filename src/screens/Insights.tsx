@@ -14,15 +14,17 @@ import { Button } from "@/components/ui/Button"
 import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { againstUsual, factsOf, type Facts } from "@/lib/advice/facts"
 import { advise, shortlist, verdict, type Card as Advice } from "@/lib/advice/rules"
+import type { Categories } from "@/lib/categories"
 import { bookOf, daysKept, monthBook, spentOn, type Book, type MonthBook } from "@/lib/book"
 import { budgetPlan } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } from "@/lib/dates"
-import { formatPesoWhole as pesos } from "@/lib/format"
-import { withVote } from "@/lib/ledger"
+import { capitalize, formatPesoWhole as pesos } from "@/lib/format"
+import { withoutVote, withVote } from "@/lib/changes"
 import type { Data } from "@/lib/model"
+import { halfTyped } from "@/store/device"
 import { change, useCategories } from "@/store/notebook"
-import { goTo, hush, openSheet, say } from "@/store/ui"
+import { openSheet, say, startLine, undo, writeLine } from "@/store/ui"
 
 /** The month in one sentence, the first thing to do about it, then what it rests on. */
 export function Insights({ data, today }: { data: Data; today: string }) {
@@ -38,7 +40,7 @@ export function Insights({ data, today }: { data: Data; today: string }) {
           <Cat pose="thinking" size={176} />
           <h2 className="mt-3 text-title font-semibold">Nothing to read yet</h2>
           <p className="mt-1 text-row text-muted">Log a few days on Today. Tally looks for patterns here and tells you what's worth knowing.</p>
-          <Button className="mt-4" onClick={() => goTo("today")}>
+          <Button className="mt-4" onClick={() => (writeLine(halfTyped()?.text ?? ""), startLine())}>
             Write the first line
           </Button>
         </div>
@@ -77,14 +79,21 @@ export function Insights({ data, today }: { data: Data; today: string }) {
 /** The sentence the screen is about, on the page itself, with the cat that says it. */
 function Lead({ pose, over, headline, detail }: { pose: Pose; over: boolean; headline: string; detail: string }) {
   return (
-    <section className="mb-1 flex items-center gap-2 pt-1.5">
-      <div className="min-w-0 flex-1">
-        <h2 className={cx("text-title font-semibold text-balance", over && "text-coral")}>{headline}</h2>
-        <p className="mt-1 text-small text-muted money">{detail}</p>
+    <section className="-mx-4 mb-1 flex items-end gap-2 border-b border-margin px-4 pt-1">
+      <div className="min-w-0 flex-1 pb-3">
+        <h2 className={cx("lead-title text-balance", over && "text-coral")}>{headline}</h2>
+        <p className="mt-1 text-small text-balance text-muted money">{detail}</p>
       </div>
-      <Cat pose={pose} size={96} className="-my-1 -mr-1.5" />
+      {/* Its picture has a little air under the feet. */}
+      <Cat pose={pose} size={96} className="-mr-1.5 -mb-1" />
     </section>
   )
+}
+
+/** The day of this month the notebook begins, or the 1st. */
+const begins = (data: Data, month: string) => {
+  const { first } = bookOf(data.entries)
+  return first && monthOf(first) === month ? dayOf(first) : 1
 }
 
 /** This month: where it's heading in one sentence, then what to do about it. */
@@ -93,15 +102,13 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
   const said = verdict(facts)
   const { top, more } = useMemo(() => shortlist(advise(facts, data.votes, Date.now()), today), [facts, data.votes, today]) // eslint-disable-line react-hooks/purity
   const vote = (card: Advice, value: 1 | -1) => {
+    const before = data.votes?.find((v) => v.id === card.id)
     change((d) => withVote(d, { id: card.id, kind: card.kind, vote: value, at: Date.now(), features: {} }))
     if (value < 0)
-      say("Got it. You'll see less of this.", {
-        label: "Undo",
-        run: () => {
-          change((d) => ({ ...d, votes: d.votes?.filter((v) => v.id !== card.id) }))
-          hush()
-        },
-      })
+      say(
+        "Got it. You'll see less of this.",
+        undo(() => change((d) => (before ? withVote(d, { ...before, at: Date.now() }) : withoutVote(d, card.id, Date.now()))))
+      )
   }
   return (
     <>
@@ -111,7 +118,7 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
       {/* Asked standing in a shop, so it's on the first screen. */}
       <AskTally facts={facts} />
       <Card>
-        <PaceChart month={month} daily={now.daily} day={dayOf(today)} budget={plan?.available ?? null} forecast={forecast} />
+        <PaceChart month={month} daily={now.daily} day={dayOf(today)} budget={plan?.available ?? null} forecast={said.ahead ? forecast : null} from={begins(data, month)} />
         <InOut month={now} going />
       </Card>
       {(top.length > 1 || more.length > 0) && <AdviceCards top={top.slice(1)} more={more} today={today} votes={data.votes} onVote={vote} />}
@@ -130,17 +137,23 @@ function Then({ data, month, today }: { data: Data; month: MonthBook; today: str
       </Card>
     )
   const over = !!plan && plan.left < 0
+  // Forgotten days can only have cost something, so a month with a gap isn't said to have ended under.
+  const blank = plan?.blank.days ?? 0
   return (
     <>
       <Lead
-        pose={over ? "reassurance" : plan ? "celebration" : "thinking"}
+        pose={over ? "reassurance" : plan && !blank ? "celebration" : "thinking"}
         over={over}
-        headline={plan ? `Finished ${pesos(Math.abs(plan.left))} ${over ? "over" : "under"}` : `${pesos(month.spent)} spent`}
-        detail={plan ? `${pesos(month.spent)} of ${pesos(plan.available)}.` : `About ${pesos(month.spent / daysKept(bookOf(data.entries), month.key, today))} a day.`}
+        headline={!plan ? `${pesos(month.spent)} spent` : blank ? `${pesos(month.spent)} written down` : `Finished ${pesos(Math.abs(plan.left))} ${over ? "over" : "under"}`}
+        detail={
+          !plan
+            ? `About ${pesos(month.spent / daysKept(bookOf(data.entries), month.key, today))} a day.`
+            : `${blank ? "Of" : `${pesos(month.spent)} of`} ${pesos(plan.available)}.${blank ? ` ${blank} days are blank, so ${monthName(month.key)} may have cost more.` : ""}`
+        }
       />
       <Card>
-        <PaceChart month={month.key} daily={month.daily} day={month.days} budget={plan?.available ?? null} forecast={null} />
-        <InOut month={month} />
+        <PaceChart month={month.key} daily={month.daily} day={month.days} budget={plan?.available ?? null} forecast={null} from={begins(data, month.key)} />
+        <InOut month={month} going={blank > 0} />
       </Card>
     </>
   )
@@ -235,6 +248,7 @@ function Days({ month }: { month: MonthBook }) {
 
 /** Six months side by side. They stay where they are: a tap says what one came to, and offers to open it. */
 function Months({ book, month, today, onShow }: { book: Book; month: string; today: string; onShow: (month: string) => void }) {
+  const categories = useCategories()
   const [tapped, setTapped] = useState<string | null>(null)
   const now = monthOf(today)
   const last = month < shiftMonth(now, -5) ? shiftMonth(month, 5) : now
@@ -265,7 +279,7 @@ function Months({ book, month, today, onShow }: { book: Book; month: string; tod
         Month by month
       </CardTitle>
       <p aria-live="polite" className="mb-3 text-small text-muted money">
-        {tapped ? `${nameOf(picked, now)}: ${pesos(shown.income)} in, ${pesos(shown.spent)} spent` : (compare(book, known, month, today) ?? "Tap a month for its figures")}
+        {tapped ? `${nameOf(picked, now)}: ${pesos(shown.income)} in, ${pesos(shown.spent)} spent` : (compare(book, known, month, today, categories) ?? "Tap a month for its figures")}
       </p>
       <div className="grid auto-cols-fr grid-flow-col gap-1">
         {months.map((m) => (
@@ -302,12 +316,21 @@ function Months({ book, month, today, onShow }: { book: Book; month: string; tod
 const nameOf = (month: string, now: string) => (month === now ? `${monthName(month)} so far` : monthName(month))
 
 /** The month showing against the one before it: days against the same days, because ten days say nothing next to a whole month. */
-function compare(book: Book, known: MonthBook[], month: string, today: string): string | null {
+function compare(book: Book, known: MonthBook[], month: string, today: string, categories: Categories): string | null {
   const before = known.findLast((m) => m.key < month)
   const current = month === monthOf(today)
   if (!before || (current && book.first && book.first > `${before.key}-07`)) return null
   const upTo = (m: MonthBook) => (current ? m.daily.slice(0, dayOf(today)).reduce((n, x) => n + x, 0) : m.spent)
   const gap = upTo(monthBook(book, month)) - upTo(before)
-  if (Math.abs(gap) < 10000) return `${monthName(month)} is about the same as ${monthName(before.key)}${current ? " by this day of the month" : ""}`
-  return `${monthName(month)} is ${pesos(Math.abs(gap))} ${gap >= 0 ? "above" : "below"} ${monthName(before.key)}${current ? " by this day of the month" : ""}`
+  const same = Math.abs(gap) < 20000
+  const by = `${monthName(month)} is ${same ? "about the same as" : `${pesos(Math.abs(gap))} ${gap >= 0 ? "above" : "below"}`} ${monthName(before.key)}`
+  if (current) return `${by} by this day of the month`
+  // What moved most says more than the difference, which can hide a month that was nothing like the one before.
+  const shown = monthBook(book, month)
+  const moved = categories.all
+    .map(({ key, name, own }) => ({ name: own ? name : name.toLowerCase(), by: spentOn(shown, key) - spentOn(before, key) }))
+    .filter((c) => Math.abs(c.by) >= 20000)
+    .sort((a, b) => Math.abs(b.by) - Math.abs(a.by))
+    .slice(0, 2)
+  return moved.length ? `${by}. ${moved.map((c, i) => `${i ? c.name : `${capitalize(c.name)} is`} ${pesos(Math.abs(c.by))} ${c.by > 0 ? "more" : "less"}`).join(", ")}.` : by
 }

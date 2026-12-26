@@ -1,7 +1,7 @@
 // What a day of needs costs, and the big buys that aren't part of everyday life. Apart from the advisor and the forecast,
 // because Today goes by them too and loads before either.
 import { endedBills, installmentPaid, middle, paymentOf, type Bill } from "./bills.ts"
-import { between, bookOf, type Spend } from "./book.ts"
+import { between, bookOf, loggedOn, type Spend } from "./book.ts"
 import { categoriesOf, type Categories } from "./categories.ts"
 import { dayNumber, daysBetween, fromDayNumber, shiftDay } from "./dates.ts"
 import type { Data } from "./model.ts"
@@ -14,13 +14,6 @@ export const median = (xs: readonly number[]) => {
   const s = [...xs].sort((a, b) => a - b)
   const mid = s.length >> 1
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
-}
-
-/** Whether a day is written down. One marked quiet is: it's a zero, not a gap. */
-export function loggedOn(data: Data): (date: string) => boolean {
-  const { logged } = bookOf(data.entries)
-  const quiet = new Set(data.quiet)
-  return (date) => logged.has(date) || quiet.has(date)
 }
 
 /** Everyday spending, day by day up to today. Bills are left out: they come on their own dates. */
@@ -50,7 +43,8 @@ export function everydaysOf(data: Data, today: string, bills: readonly Bill[]): 
     const before = seen.get(s.item)
     const isNew = !before || (before.at === at ? before.isNew : at - before.at > MONTH)
     spent[at] += s.amount
-    if (isNew || s.amount < 0) fresh.push({ at, amount: s.amount, spend: s })
+    // In the first four weeks there are to look at everything is new, and the first big shop is most likely a weekly one.
+    if ((isNew && !(s.base === "groceries" && at < MONTH)) || s.amount < 0) fresh.push({ at, amount: s.amount, spend: s })
     seen.set(s.item, { at, isNew })
   }
   return { start, spent, logged, fresh }

@@ -35,7 +35,7 @@ Steps 1 to 4 are done in Supabase's dashboard and need no code.
 7. **Build the screens**: the email, the code, the recovery code, and Account with "Sync now", "Sign out" and "Delete the
    copy". The rules they must keep are in the ADR. Then remove the "switched off" test in `tests/sync.test.ts`.
 
-If the site ever gets a Content-Security-Policy, add the project's address to `connect-src`.
+The site has a Content-Security-Policy in `vercel.json`: add the project's address to its `connect-src`.
 
 ## Using it from the app
 

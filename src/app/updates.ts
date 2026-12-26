@@ -64,6 +64,12 @@ export async function checkForUpdate(): Promise<string> {
   }
 }
 
+/** After something failed to open: an update that's waiting may be the repair, and a reload alone never takes it. */
+export async function tryAgain() {
+  if (registration?.waiting || state.ready) return void (await apply?.(true))
+  location.reload()
+}
+
 /** How this device installs Tally: a real prompt on Android and desktop, steps to follow on iPhone, or neither. */
 export const installWay = ({ prompt, installed }: State): "prompt" | "steps" | null => (installed ? null : prompt ? "prompt" : isIPhone() ? "steps" : null)
 

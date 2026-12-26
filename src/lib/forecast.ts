@@ -1,10 +1,10 @@
 // What this month will come to: what's spent, the bills still to come, and everyday spending at its daily rate for the
 // days left, with a range that should hold 8 times in 10. Measured with `npm run eval:forecast`.
 import { comingBills, dueThisMonth, middle, type Bill } from "./bills.ts"
-import { bookOf, monthBook, total } from "./book.ts"
+import { bookOf, loggedOn, monthBook, total } from "./book.ts"
 import { dayNumber, dayOf, daysIn, fromDayNumber, monthOf, shiftMonth } from "./dates.ts"
 import type { Data } from "./model.ts"
-import { everydaysOf, loggedOn, MONTH, ONE_OFF, type Days } from "./needs.ts"
+import { everydaysOf, MONTH, ONE_OFF, type Days } from "./needs.ts"
 
 /** How much of the last 28 days is written down. A day marked quiet counts: it's a zero, not a gap. */
 export type Completeness = { days: number; logged: number; share: number }

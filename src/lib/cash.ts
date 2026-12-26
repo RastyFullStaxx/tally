@@ -26,9 +26,3 @@ export const cashNow = (data: Pick<Data, "entries" | "checks">, today: string) =
 export const cashSince = (data: Pick<Data, "entries">, from: string, today: string) => data.entries.reduce((n, e) => (e.date >= from && e.date <= today ? n + toCash(e) : n), 0)
 
 export const savingsNow = (data: Pick<Data, "entries" | "checks">, today: string) => balance(data, "savings", today, (e) => (isSaving(e) ? (e.income ? -e.amount : e.amount) : -fromSavings(e)))
-
-/** What a new balance says the log missed: above zero, that much went out without being written down. Null the first time. */
-export function unlogged(data: Pick<Data, "entries" | "checks">, check: Check, today: string): number | null {
-  const before = check.of === "cash" ? cashNow(data, today) : savingsNow(data, today)
-  return before.known ? before.amount - check.amount : null
-}

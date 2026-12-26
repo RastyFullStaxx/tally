@@ -2,8 +2,9 @@
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { formatPeso } from "./format.ts"
 import { fromSavings, isExpense, isIncome, isLoan, isRefund, isSaving, mine, spending, type Entry, type SavingGoal } from "./model.ts"
-import type { Pots } from "./goal-line.ts"
-import { pricesIn, type Draft } from "./parse.ts"
+import type { Pots } from "./line/goal-line.ts"
+import { pricesIn } from "./line/prices.ts"
+import type { Draft } from "./line/reading.ts"
 import { fold } from "./words.ts"
 
 type Line = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people" | "goal" | "covered">
@@ -56,6 +57,13 @@ export function amountOf(e: Line): { text: string; tone: "ink" | "mint" | "lime"
   return { text: formatPeso(mine(e)), tone: "ink" }
 }
 
+/** Who paid, when a line is your part of something and as much owed to them (see `paidBy`). */
+export function payerOf(drafts: readonly Draft[]): string | null {
+  const [owed, bought] = [drafts.at(-1), drafts.slice(0, -1)]
+  if (!owed || !bought.length || !isLoan(owed) || !owed.income || owed.people?.length !== 1 || !bought.every((d) => isExpense(d) && !isLoan(d))) return null
+  return bought.reduce((n, d) => n + mine(d), 0) === owed.amount && owed.note.endsWith(" paid") ? owed.people[0].name : null
+}
+
 /** What a line does when it's more than plain spending or income, or null. */
 function meaningOf(d: Draft, categories: Categories, savings: Pots): string | null {
   const pot = savings.goals.find((g) => g.goal.id === d.goal)
@@ -71,8 +79,8 @@ function meaningOf(d: Draft, categories: Categories, savings: Pots): string | nu
   if (people) return isExpense(d) ? `Your share of ${formatPeso(d.amount)}, with ${people}` : `The rest of ${formatPeso(d.amount)} was owed to you by ${people}`
   if (d.parts?.length) return partsOf(d, categories)
   if (isRefund(d)) return `Money back in ${categories.get(keyOf(d)).name}`
-  // Paying the card is the same money a second time when each thing bought with it was written down.
-  return d.category === "bills" && /\b(?:credit card|cc)\b/.test(fold(d.note)) ? "Skip it if you logged the purchases" : null
+  // Paying the card, or the app that let you pay later, is the same money a second time when each thing bought was written down.
+  return d.category === "bills" && /\b(?:credit card|cc|\w*paylater|ggives|atome|billease)\b/.test(fold(d.note)) ? "Skip it if you logged the purchases" : null
 }
 
 /** What to know about a line before it's saved. Null for a plain one: its chip says enough. */

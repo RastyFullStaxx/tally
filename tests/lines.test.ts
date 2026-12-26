@@ -5,9 +5,11 @@ process.env.TZ = "Asia/Manila"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { predictCategory, trainCategoryModel } from "../src/lib/classifier.ts"
-import { previewOf } from "../src/lib/describe.ts"
+import { payerOf, previewOf } from "../src/lib/describe.ts"
 import { CATEGORIES, mine, othersShare, type Entry } from "../src/lib/model.ts"
-import { MAX_AMOUNT, maybeIncome, parseAmount, readLine, readLines, readMany, type Context, type Draft, type Reading } from "../src/lib/parse.ts"
+import { MAX_AMOUNT, parseAmount } from "../src/lib/line/amounts.ts"
+import { maybeIncome, readLine, readLines, readMany, readPaidBy } from "../src/lib/parse.ts"
+import type { Context, Draft, Reading } from "../src/lib/line/reading.ts"
 import { KNOWN } from "../src/lib/words.ts"
 
 const model = trainCategoryModel([])
@@ -30,7 +32,9 @@ const says = (r: Reading): string =>
     ? `? ${r.text}`
     : r.kind === "balance"
       ? `${r.of} is ${r.amount / 100}`
-      : `${r.kind === "later" ? "later " : ""}${draft(r.draft)}${r.date ? ` ${r.date}` : ""}${r.kind === "entry" && r.maybeIn ? " or in" : ""}`
+      : r.kind === "budget"
+        ? `${r.month} budget ${r.amount ? r.amount / 100 : JSON.stringify(r.limits)}`
+        : `${r.kind === "later" ? "later " : ""}${draft(r.draft)}${r.date ? ` ${r.date}` : ""}${r.kind === "entry" && r.maybeIn ? " or in" : ""}`
 /** The line as the app reads it: as several entries when it is several. */
 const read = (text: string, people?: People, on?: string) => (readMany(text, context(people, on)) ?? [readLine(text, context(people, on))]).map(says).join(" + ")
 
@@ -264,7 +268,7 @@ table("words that could go either way ask", {
   "ana sent 500": "Other 500 (ana sent) or in",
   "kuya bayad 500": "Other 500 (kuya bayad) or in",
   "bayad ni mama sa meralco 2000": "Bills 2000 (bayad ni mama sa meralco) or in",
-  "dinner 500 paid by ana": "Food 500 (dinner paid by ana) or in",
+  "dinner 500 paid by ana": "Food 500 (dinner) + from Ana 500",
   "regalo ni ninong 1000": "Shopping 1000 (regalo ni ninong) or in",
   "remittance 10000": "Other 10000 (remittance) or in",
   "pamasko 500": "Other 500 (pamasko) or in",
@@ -342,16 +346,16 @@ table("who lent whom is in the small words", {
   "nag-abono ako sa pamasahe ni ben 50": "to Ben 50",
   "abono sa lunch ni ana 200": "to Ana 200",
   "abono muna ni ana 200": "from Ana 200",
-  "abono ni carlo sa lunch 180": "from Carlo 180",
+  "abono ni carlo sa lunch 180": "Food 180 (lunch) + from Carlo 180",
   "abono ulit ni ana 200": "from Ana 200",
   "abono kanina ni ana 200": "from Ana 200",
   "abono para sakin ni ana 200": "from Ana 200",
-  "abono for lunch by ana 200": "from Ana 200",
+  "abono for lunch by ana 200": "Food 200 (lunch) + from Ana 200",
   "inabono ako ni ana 300": "from Ana 300",
   "inabonohan kami ni ana 1200": "from Ana 1200",
   "inabonohan tayo ni ben 900": "from Ben 900",
-  "inabonohan ako sa lunch ni ana 150": "from Ana 150",
-  "inabonohan yung lunch ko ni ana 200": "from Ana 200",
+  "inabonohan ako sa lunch ni ana 150": "Food 150 (lunch) + from Ana 150",
+  "inabonohan yung lunch ko ni ana 200": "Food 200 (lunch) + from Ana 200",
   "pahiram ulit ni ana 500": "from Ana 500",
   "lent to me by ana 500": "from Ana 500",
   "loan from ana 500": "from Ana 500",
@@ -1050,6 +1054,166 @@ table(
   },
   MET
 )
+table("a line said to the keyboard's microphone, which writes it as a sentence", {
+  "Coffee, 120 pesos.": "Food 120 (Coffee)",
+  "Lunch 150 pesos, coffee 90 pesos.": "Food 150 (Lunch) + Food 90 (coffee)",
+  "Lunch 150 pesos and coffee 90 pesos.": "Food 150 (Lunch) + Food 90 (coffee)",
+  "Lunch 150 pesos tapos kape 90 pesos": "Food 150 (Lunch) + Food 90 (kape)",
+  "Grab 180 pesos, jeep 13 pesos, coffee 95 pesos.": "Transport 180 (Grab) + Transport 13 (jeep) + Food 95 (coffee)",
+  "Grab 120 pesos yesterday.": "Transport 120 (Grab) 2026-12-09",
+  "Sahod 18500 pesos, rent 6500 pesos": "in 18500 (Sahod) + Bills 6500 (rent)",
+  "Dinner 1200 pesos split with Ana.": "Food 1200 (Dinner), Ana 600",
+  "Save 500 pesos.": "to savings 500",
+  "piso wifi 10": "Bills 10 (piso wifi)",
+  "dr. reyes 500": "Health 500 (dr. reyes)",
+  "coffee 120.50": "Food 120.5 (coffee)",
+})
+table("a category's own name says which one it is", {
+  "transport 50": "Transport 50 (transport)",
+  "health 300": "Health 300 (health)",
+  "leisure 200": "Leisure 200 (leisure)",
+  "utilities 1500": "Bills 1500 (utilities)",
+  "transport 60 food 150": "Transport 60 (transport) + Food 150 (food)",
+})
+table("the turn of an installment isn't a date, whoever lent the money", {
+  "tala 4/6 500": "Other 500 (tala 4/6)",
+  "atome 4/6 500": "Bills 500 (atome 4/6)",
+  "lazpaylater 4/6 500": "Bills 500 (lazpaylater 4/6)",
+  "tiktok paylater 4/6 500": "Bills 500 (tiktok paylater 4/6)",
+  "loan from juanhand 3000": "from Juanhand 3000",
+})
+table("what work will pay back is owed by work, and it's never income when it comes", {
+  "grab 350 for reimbursement": "to Work 350",
+  "lunch meeting 800 reimbursable": "to Work 800",
+  "taxi 300 pa reimburse": "to Work 300",
+  "grab 350 work reimburse": "to Work 350",
+  "reimbursement 800": "refund 800 (reimbursement)",
+  "+800 reimbursement": "refund 800 (reimbursement)",
+  "received reimbursement 800 from work": "refund 800 (received reimbursement from work)",
+  "office reimbursed me 800": "refund 800 (office reimbursed me)",
+  "transpo reimbursement 800": "refund 800 (transpo reimbursement)",
+  "grab reimbursement 350": "refund 350 (grab reimbursement)",
+  "nareimburse na yung grab 350": "refund 350 (nareimburse na yung grab)",
+  "ana reimbursed me 500": "from Ana 500",
+  "reimbursement from ana 500": "from Ana 500",
+  "reimbursed ana 500": "Other 500 (reimbursed ana)",
+})
+table("and it settles what work owes", { "reimbursement 350": "from Work 350", "got reimbursed 350": "from Work 350", "received reimbursement 350 from work": "from Work 350" }, [
+  { name: "Work", balance: 35000 },
+])
+table("a message pasted from a bank or a wallet holds the price first and then what's left", {
+  "You have paid P245.00 to JOLLIBEE on 12-08-2026 08:14 AM. Your new balance is P7,755.10. Ref. No. 9012345678901.": "Food 245 (paid to JOLLIBEE) 2026-12-08",
+  "You have paid P245.00 of GCash to JOLLIBEE on 12-08-2026. Ref. No. 9012345678901. Your new balance is P7,755.10.": "Food 245 (paid of GCash to JOLLIBEE) 2026-12-08",
+  "Sent GCash to ANA S. with account ending in 1234 PHP 500.00 on 12-08-2026. Your new balance is P7,255.10.": "Other 500 (Sent GCash to ANA S. with account ending in) 2026-12-08",
+  "You received P1,000.00 from ANA S. Your balance is now P8,255.10.": "in 1000 (received from ANA S)",
+  "Payment of PHP 1,250.00 to MERALCO was successful. Available balance: PHP 12,340.55": "Bills 1250 (Payment to MERALCO was successful)",
+  "Your account 1234 was debited PHP 5,000.00 on 12/08/26. Outstanding balance: PHP 38,750.00": "Other 5000 (Your account was debited) 2026-12-08",
+  "Purchase of PHP 356.00 at GRAB using card ending 1234. Remaining credit limit PHP 38,394.00": "Transport 356 (Purchase at GRAB using card ending)",
+  "PHP 1,250.00 was withdrawn from your account ending 1234 at SM ATM on 8 Dec. Avail bal PHP 12,340.55": "? Same money, now in cash...",
+  "Your OTP is 483920. Do not share it. Purchase PHP 1,999.00 at SHOPEE": "Shopping 1999 (Your OTP is Do not share it. Purchase at SHOPEE)",
+  "shoes 4500 new balance": "Shopping 4500 (shoes new balance)",
+  "new balance 550 shoes 5495": "Shopping 5495 (new balance 550 shoes)",
+})
+table("a price over how many is a split, where that's what it can mean", {
+  "dinner 1200/4": "Food 1200 (dinner), others 900",
+  "dinner 1200, split 4": "Food 1200 (dinner), others 900",
+  "dinner 900, drinks 300, split 3": "Food 900 (dinner), others 600 + Leisure 300 (drinks), others 200",
+  "grab 320/2 with ana": "Transport 320 (grab), Ana 160",
+  "load 149/7": "? Add an amount...",
+  "planner 2027/1": "? Add an amount...",
+  "samgyup 2,400/4 ana paid": "Food 600 (samgyup) + from Ana 600",
+})
+table("what each place holds adds up to one balance", {
+  "balance cash 2000 gcash 3500 bpi 12000": "cash is 17500",
+  "balance cash 2000, gcash 3500, bpi 12000": "cash is 17500",
+  "balance gcash 3500": "? Tally keeps one balance...",
+})
+table("money a shop gave back", {
+  "got back 500 from lazada": "refund 500 (got back from lazada)",
+  "return shopee keyboard 2199": "? For money back, type refund: refund 500 shopee",
+  "return ticket cebu 5000": "Leisure 5000 (return ticket cebu)",
+})
+
+table("ana paid you, or her own part, or it's you who paid", {
+  "dinner 1200 split 3 i paid": "Food 1200 (dinner i paid), others 800",
+  "dinner 1200 split 3 paid by me": "Food 1200 (dinner paid by me), others 800",
+  "dinner 1200 split 3 ako muna nagbayad": "Food 1200 (dinner ako muna nagbayad), others 800",
+  "dinner 1200 split 3 already paid": "Food 1200 (dinner already paid), others 800",
+  "dinner 1200 split 3 not yet paid": "Food 1200 (dinner not yet paid), others 800",
+  "dinner 1200 split 3 ben not paid": "Food 1200 (dinner ben not paid), others 800",
+  "dinner 1200 split 3, ben already paid": "Food 1200 (dinner ben already paid), others 800",
+  "dinner 1200 split 3, ana paid 400": "Food 1200 (dinner ana paid 400), others 800",
+  "dinner 1200 split 3 ana paid her share": "Food 1200 (dinner ana paid her share), others 800",
+  "dinner 1200 split 3 ana paid me": "Food 1200 (dinner ana paid me), others 800",
+  "dinner 1200 split 3 ana paid back": "Food 1200 (dinner ana paid back), others 800",
+  "dinner 1200 split 3 nagbayad na si ana": "Food 1200 (dinner nagbayad na si ana), others 800",
+  "rent 6500 split 2 paid": "Bills 6500 (rent paid), others 3250",
+})
+const PAID_FOR = {
+  "dinner 1200, split 3, paid by ana": "Food 400 (dinner) + from Ana 400",
+  "ana paid dinner 1200, split with ben": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 nagbayad si ana": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 bayad ni ana": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 ana covered": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 ana paid via gcash": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 hati kami ni ana, ana paid": "Food 600 (dinner) + from Ana 600",
+  "dinner 1200 split 2 paid by my kuya": "Food 600 (dinner) + from Kuya 600",
+  "dinner 400 utang ko kay ana": "Food 400 (dinner) + from Ana 400",
+  "dinner 400, i owe ana 400": "Food 400 (dinner) + from Ana 400",
+  "grab 220 sagot muna ni ana": "Transport 220 (grab) + from Ana 220",
+  "dinner 1200 split 3 ana paid": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 paid by ana": "Food 400 (dinner) + from Ana 400",
+  "ana paid dinner 1200 split 3": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split with ana, ben, ana paid": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split with ana, ben paid": "Food 400 (dinner) + from Ben 400",
+  "dinner 1200 hati kami ni ana, si ana nagbayad": "Food 600 (dinner) + from Ana 600",
+  "lunch 150 ana paid for me": "Food 150 (lunch) + from Ana 150",
+  "ana paid for my lunch 150": "Food 150 (lunch) + from Ana 150",
+  "tita baby paid for my lunch 200": "Food 200 (lunch) + from Tita Baby 200",
+  "binayaran ni ana ang lunch ko 150": "Food 150 (lunch) + from Ana 150",
+  "si ana muna nagbayad ng dinner 400": "Food 400 (dinner) + from Ana 400",
+  "nagbayad si ana ng dinner 400": "Food 400 (dinner) + from Ana 400",
+  "utang ko kay ana lunch 150": "Food 150 (lunch) + from Ana 150",
+  "i owe ana 400 for dinner": "Food 400 (dinner) + from Ana 400",
+  "lunch 150, coffee 90 paid by ana": "Food 150 (lunch) + Food 90 (coffee) + from Ana 90",
+  "dinner 1200 split 3 ana paid, grab 200": "Food 400 (dinner) + from Ana 400 + Transport 200 (grab)",
+  "kahapon dinner 400 paid by ana": "Food 400 (dinner) 2026-12-09 + from Ana 400 2026-12-09",
+  "puregold 2000: food 1500, health 500 paid by ana": "Food 2000 (puregold) + from Ana 2000",
+}
+table("somebody else paid: your part is spent and owed to them, whether or not Tally knows them", PAID_FOR)
+table("the same with people it knows, also when they owe you", PAID_FOR, MET)
+table("paid says nothing about who, or it's money that came to you", {
+  "rent 5000 already paid": "Bills 5000 (rent already paid)",
+  "meralco 2300 fully paid": "Bills 2300 (meralco fully paid)",
+  "rent 8000 december paid": "Bills 8000 (rent december paid)",
+  "load 100 gcash paid": "Bills 100 (load gcash paid)",
+  "dinner 900 ana and ben paid": "Food 900 (dinner ana and ben paid)",
+  "ana paid me 500": "in 500 (ana paid me)",
+  "utang kay mama 500 pang lunch": "from Mama 500",
+  "i owe ana 500": "from Ana 500",
+  "nilibre ako ni ana dinner 400": "? It cost you nothing...",
+})
+table(
+  "with a friend who's settled it's clear, and one who owes you may have paid you back",
+  {
+    "lunch 150 ana paid": "Food 150 (lunch) + from Ana 150",
+    "lunch 150, coffee 90, ana paid": "Food 150 (lunch) + Food 90 (coffee) + from Ana 240",
+    "ana muna lunch 150": "Food 150 (lunch) + from Ana 150",
+  },
+  [{ name: "Ana", balance: 0 }]
+)
+
+test("when it isn't clear, somebody else having paid is offered and not assumed", () => {
+  const offer = (line: string, people?: People) => readPaidBy(line, context(people))?.map(says).join(" + ") ?? null
+  assert.equal(read("lunch 150 ana paid"), "Food 150 (lunch ana paid)")
+  assert.equal(offer("lunch 150 ana paid"), "Food 150 (lunch) + from Ana 150")
+  assert.equal(read("ana paid lunch 150", MET), "from Ana 150", "she owes you")
+  assert.equal(offer("ana paid lunch 150", MET), "Food 150 (lunch) + from Ana 150")
+  for (const line of ["rent 5000 already paid", "ana paid 500", "lunch 150", "grab 300 boss paid"]) assert.equal(offer(line), null, line)
+  const drafts = (line: string) => (readMany(line, context()) ?? []).map((r) => r.draft)
+  assert.deepEqual([payerOf(drafts("dinner 1200 split 3 ana paid")), payerOf(drafts("lunch 150, coffee 90")), payerOf(drafts("lunch 150, borrowed 500 from ana"))], ["Ana", null, null])
+})
+
 table("money that only moved is left out of a list, and one more thing is still logged", {
   "transfer to bpi 5000, lunch 150": "Food 150 (lunch)",
   "lunch 150, transfer to bpi 5000": "Food 150 (lunch)",
@@ -1099,7 +1263,7 @@ test("a receipt's parts need no commas", () => {
 test("no line at all breaks it, or gives an amount that wasn't typed", () => {
   const next = random(20261210)
   const pick = <T>(list: readonly T[]) => list[next(list.length)]
-  for (let i = 0; i < 20_000; i++) {
+  for (let i = 0; i < (process.env.FUZZ ? 20_000 : 4_000); i++) {
     const words = Array.from({ length: 1 + next(8) }, () => pick(pick([things, numbers, numbers, verbs, verbs, small, dates, names])))
     const line = words.join(" ")
     const people: People = next(2)
@@ -1124,6 +1288,98 @@ test("no line at all breaks it, or gives an amount that wasn't typed", () => {
       assert.doesNotMatch(previewOf(r.draft, today) ?? "", /NaN|undefined/, line)
     }
   }
+})
+
+table("money from a bank came in, and a loan by itself is one being paid", {
+  "borrowed 50000 from bdo": "from BDO 50000",
+  "nag loan ako sa bdo 50000": "from BDO 50000",
+  "nagloan ako sa sss 20000": "from SSS 20000",
+  "got a loan from bdo 50000": "from BDO 50000",
+  "took out a loan from sss 20000": "from SSS 20000",
+  "hiram 500 from savings": "from savings 500 (hiram)",
+  "loan bdo 5000": "Bills 5000 (loan bdo)",
+  "loan payment bdo 5000": "Bills 5000 (loan payment bdo)",
+  "paid loan bdo 5000": "Bills 5000 (paid loan bdo)",
+})
+
+table(
+  "who owes, who collected and who treated whom",
+  {
+    "owe ana 200": "from Ana 200",
+    "owe 200": "Other 200 (owe)",
+    "collected 300 from ana": "from Ana 300",
+    "nasingil ko si ana 300": "from Ana 300",
+    "nasingil ako ni ana 300": "Other 300 (nasingil ako ni ana)",
+    "collected 300 for party": "Leisure 300 (collected for party)",
+    "received 300 from ana for lunch": "from Ana 300",
+    "yaya paid back 500": "from Yaya 500",
+    "bdo paid back 500": "in 500 (bdo paid back)",
+    "i reimbursed yaya 500": "Bills 500 (i reimbursed yaya)",
+    "sagot ni ana lunch 200": "? It cost you nothing...",
+    "sagot ko lunch ni ana 200": "Food 200 (sagot ko lunch ni ana)",
+    "dinner 1200 /4": "Food 1200 (dinner), others 900",
+    "dinner 1200 divided by 4": "Food 1200 (dinner), others 900",
+    "cake 1/2 kilo 300": "Food 300 (cake 1/2 kilo)",
+    "jeep 13 / trike 20": "Transport 13 (jeep) + Transport 20 (trike)",
+    "checkup 800 lab 1200": "Health 800 (checkup) + Health 1200 (lab)",
+  },
+  [{ name: "Ana", balance: 50000 }]
+)
+
+table(
+  "a loan that's written down is paid back, whatever the payment is called",
+  { "bdo loan 5000": "to BDO 5000", "loan payment bdo 5000": "to BDO 5000", "paid bdo 5000": "to BDO 5000", "nag loan ako sa bdo 5000": "from BDO 5000", "sss 760": "Bills 760 (sss)" },
+  [{ name: "BDO", balance: -5000000 }]
+)
+
+const ADD = "? Add an amount, like coffee 120"
+table("a space a quick thumb left out is put back, and a size or a model is no price", {
+  lunch150: "Food 150 (lunch)",
+  "lunch:150": "Food 150 (lunch)",
+  "lunch=150": "Food 150 (lunch)",
+  "150lunch": "Food 150 (lunch)",
+  "lunch 150!!": "Food 150 (lunch)",
+  grab180: "Transport 180 (grab)",
+  "rice 5kg": ADD,
+  "3pcs siomai": ADD,
+  iphone16: ADD,
+  "covid19 test": ADD,
+  b1t1: ADD,
+  "covid-19 test": ADD,
+  "lunch-150 coffee-90": "Food 150 (lunch) + Food 90 (coffee)",
+  "lunch150, coffee90": "Food 150 (lunch) + Food 90 (coffee)",
+  "netflix 2026": "...",
+})
+
+const PESOS = "? Tally counts in pesos. Type what it came to in pesos"
+table("a price in another money is asked for in pesos", {
+  "hotel 300 usd": PESOS,
+  "ramen 1200 yen": PESOS,
+  "$5 coffee": PESOS,
+  "coffee $5": PESOS,
+  "usd 20 book": PESOS,
+  "shirt 40sgd": PESOS,
+  "hotel 300 usd 17000": "Leisure 17000 (hotel 300 usd)",
+  "euro cake 25": "...",
+  "yen burger 150": "...",
+})
+
+table("a line about the budget opens it, and one about food that's called budget is food", {
+  "budget 20000": "2026-12 budget 20000",
+  "my budget is 20k": "2026-12 budget 20000",
+  "monthly budget 20,000": "2026-12 budget 20000",
+  "badyet ko 15000": "2026-12 budget 15000",
+  "budget december 20000": "2026-12 budget 20000",
+  "budget next month 20000": "2027-01 budget 20000",
+  "budget for january 18000": "2027-01 budget 18000",
+  "food budget 5000": '2026-12 budget {"food":500000}',
+  "budget for groceries 6000": '2026-12 budget {"groceries":600000}',
+  "limit shopping 3000": '2026-12 budget {"shopping":300000}',
+  "grocery budget 3000": '2026-12 budget {"groceries":300000}',
+  "budget meal 150": "Food 150 (budget meal)",
+  "budget food 120": "Food 120 (budget food)",
+  "budget airline 2500": "...",
+  "speed limit fine 1000": "...",
 })
 
 test("things and prices alone are always spending, today", () => {

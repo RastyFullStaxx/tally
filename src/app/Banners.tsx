@@ -5,7 +5,7 @@ import { Button, IconButton } from "@/components/ui/Button"
 import { AlertIcon, CloseIcon, ShieldIcon } from "@/components/icons"
 import { cx } from "@/lib/cx"
 import { count } from "@/lib/format"
-import { isInstalled, isIPhone, lastBackup, snooze, snoozed } from "@/store/device"
+import { isInsideAnotherApp, isInstalled, isIPhone, lastBackup, snooze, snoozed } from "@/store/device"
 import { dismissRecovered, dismissSkipped, type Notebook } from "@/store/notebook"
 import { openSheet } from "@/store/ui"
 
@@ -33,7 +33,7 @@ export function Banners({ notebook }: { notebook: Notebook }) {
     return (
       <Banner
         tone="safe"
-        text={`Tally brought back ${count(recovered, "entry", "entries")} from its second copy. The first one had lost ${recovered === 1 ? "it" : "them"}.`}
+        text={`Tally brought back ${count(recovered, "entry", "entries")} this phone had lost.`}
         action={{ label: "Back up", run: () => void exportAll() }}
         close={dismissRecovered}
       />
@@ -49,12 +49,20 @@ export function Banners({ notebook }: { notebook: Notebook }) {
   if (skipped > 0)
     return <Banner tone="safe" text={`Tally couldn't read ${count(skipped, "line")} here, so your figures leave ${skipped === 1 ? "it" : "them"} out. Nothing was removed.`} close={dismissSkipped} />
   if (fill >= 0.8) return <Banner tone="alert" text={`This phone's storage for Tally is ${Math.round(fill * 100)}% full.`} action={{ label: "Back up", run: () => void exportAll() }} />
+  if (isInsideAnotherApp())
+    return (
+      <Banner
+        tone="alert"
+        text="Tally is open inside another app. What you type here stays in that app, so open it in your browser first."
+        action={data.entries.length ? { label: "Back up", run: () => void exportAll() } : undefined}
+      />
+    )
   // Safari clears a site's data after a week away, and the Home Screen app never sees what a tab holds.
   if (isIPhone() && !isInstalled() && data.entries.length > 0 && !snoozed("tab"))
     return (
       <Banner
         tone="alert"
-        text="You're in a Safari tab. Entries here stay in Safari, which may clear them after a week away."
+        text="You're in a browser tab. Entries here stay in it, and it may clear them after a week away."
         action={{ label: "Install", run: () => openSheet({ kind: "install" }) }}
         close={() => later("tab", 3)}
       />
@@ -67,7 +75,9 @@ export function Banners({ notebook }: { notebook: Notebook }) {
       <Banner
         tone="safe"
         text={
-          last ? `${count(since, "entry", "entries")} since your last backup.` : `${count(data.entries.length, "entry", "entries")} and no backup yet. A file kept elsewhere survives a lost phone.`
+          last
+            ? `${count(since, "entry", "entries")} since your last backup.`
+            : `${count(data.entries.length, "entry", "entries")}, only on this phone. If it's lost or the icon is deleted, they're gone.`
         }
         action={{ label: "Back up", run: () => void exportAll().then(() => setNow(Date.now())) }}
         close={() => later("backup", 7)}

@@ -47,11 +47,25 @@ const monthly =
     past(count).map((k): Buy => [near(dayInMonth(shiftMonth("2026-12", -k * step), day), days), pesos()])
 const weekly = (count: number, from: string, step: number, pesos: () => number) => () => past(count).map((k): Buy => [near(shiftDay(from, -k * step), 1), pesos()])
 
+/** The same with one payment 5 to 12 days early or late. */
+const strayed = (buys: Buy[]): Buy[] => {
+  const at = Math.floor(next() * buys.length)
+  const days = (5 + Math.floor(next() * 8)) * (next() < 0.5 ? -1 : 1)
+  return buys.map(([date, pesos], i): Buy => [i === at ? shiftDay(date, days) : date, pesos])
+}
+/** The same with one payment in two parts, up to a week apart. */
+const halved = (buys: Buy[]): Buy[] => {
+  const at = Math.floor(next() * buys.length)
+  const part = 0.4 + next() * 0.2
+  return buys.flatMap(([date, pesos], i): Buy[] => (i === at ? [[date, pesos * part], [shiftDay(date, 1 + Math.floor(next() * 7)), pesos * (1 - part)]] : [[date, pesos]])) // prettier-ignore
+}
+
 /** Not bills. The most that may be called one. */
 const NOT_BILLS: [Pattern, number][] = [
   [{ name: "about monthly, one price", note: "haircut", category: "other", buys: chance(30, 180, 300, 0.02) }, 0.005],
   [{ name: "about monthly, any price", note: "haircut", category: "other", buys: chance(30, 180, 300, 0.3) }, 0.005],
   [{ name: "every 2 weeks or so", note: "haircut", category: "other", buys: chance(14, 180, 300, 0.3) }, 0.005],
+  [{ name: "prepaid load, when it runs out", note: "load", category: "bills", buys: chance(20, 180, 100, 0.3) }, 0.03],
   [{ name: "every 5 days or so", note: "haircut", category: "other", buys: chance(5, 180, 300, 0.25) }, 0.005],
   [{ name: "about monthly, over a year", note: "haircut", category: "other", buys: chance(30, 365, 300, 0.02) }, 0.005],
   [{ name: "about yearly, over 4 years", note: "raincoat", category: "shopping", buys: chance(365, 1460, 600, 0.02) }, 0.005],
@@ -84,6 +98,19 @@ const BILLS: [Pattern, Cadence, string[], number][] = [
   [{ name: "15th and month end", note: "loan", category: "bills", buys: () => [15, 31].flatMap((day) => monthly(4, day, 1, () => 1000)()) }, "halfmonth", ["2026-12-15"], 0.99],
   [{ name: "every 3 months", note: "insurance", category: "bills", buys: monthly(5, 5, 3, () => 1200, 3) }, "quarter", ["2027-03-05"], 0.99],
   [{ name: "yearly, seen twice", note: "icloud", category: "bills", buys: () => ["2025-11-20", "2026-11-20"].map((d): Buy => [near(d, 4), 599]) }, "year", ["2027-11-20"], 0.99],
+  [{ name: "rent, one 5 to 12 days off", note: "rent", category: "bills", buys: () => strayed(monthly(6, 5, 1, () => 6500)()) }, "month", ["2027-01-05", "2026-12-05"], 0.95],
+  [{ name: "rent, one in two halves", note: "rent", category: "bills", buys: () => halved(monthly(6, 5, 1, () => 6500)()) }, "month", ["2027-01-05", "2026-12-05"], 0.98],
+  [
+    {
+      name: "rent, on another day since",
+      note: "rent",
+      category: "bills",
+      buys: () => [...monthly(3, 5, 1, () => 6500)(), ...past(3).map((k): Buy => [near(dayInMonth(shiftMonth("2026-09", -k), 20), 1), 6500])],
+    },
+    "month",
+    ["2027-01-05"],
+    0.95,
+  ],
   [{ name: "gym, one price, 2 days off", note: "gym", category: "health", buys: monthly(5, 7, 2, () => 1500) }, "month", ["2027-01-07"], 0.95],
 ]
 

@@ -20,6 +20,9 @@
   --text-hero: 2.125rem;
   --text-hero--line-height: 2.5rem;
   --text-hero--letter-spacing: -0.02em;
+  /* The sentence a screen is about. */
+  --text-lead: 1.75rem;
+  --text-lead--letter-spacing: -0.015em;
   --text-title: 1.375rem;
   --text-title--line-height: 1.75rem;
   --text-title--letter-spacing: -0.01em;
@@ -104,7 +107,10 @@
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-gold: var(--gold);
+  --color-gold-fill: var(--gold-fill);
   --color-on-gold: var(--on-gold);
+  --color-off: var(--off);
+  --color-knob: var(--knob);
   --color-spent: var(--spent);
   --color-mint: var(--mint);
   --color-coral: var(--coral);
@@ -128,10 +134,13 @@
   --ink: #f1f4fb;
   --muted: #a5b2cd;
   --faint: #96a5c2;
-  --gold: #dcb768;
+  --gold: #dcb768; /* words, lines and outlines */
+  --gold-fill: #dcb768; /* what's gold all over, with --on-gold on it */
   --on-gold: #1a1405;
+  --off: #243558;
+  --knob: #f1f4fb;
   --spent: #eadfc8;
-  --heat: #e8b96a;
+  --heat: #8db0f2;
   --mint: #6fd3a8;
   --coral: #f39482;
   --lime: #d4ec5c;
@@ -192,7 +201,10 @@
   --muted: #4d576b;
   --faint: #59637a;
   --gold: #7f5b0d;
-  --on-gold: #ffffff;
+  --gold-fill: #e2b554;
+  --on-gold: #1a1405;
+  --off: #858da0;
+  --knob: #ffffff;
   --spent: #35476f;
   --heat: #c98a2b;
   --mint: #0b6b49;
@@ -200,7 +212,7 @@
   --lime: #536d00;
   --rule: rgb(26 34 54 / 10%);
   --margin: rgb(127 91 13 / 34%);
-  --press: rgb(26 34 54 / 6%);
+  --press: rgb(96 70 24 / 8%);
   --dim: rgb(26 34 54 / 42%);
   --lift: 0 1px 2px rgb(84 66 32 / 7%), 0 8px 20px -10px rgb(84 66 32 / 16%);
 
@@ -321,6 +333,17 @@
   }
 }
 
+/* The sentence a screen is about. A long amount in it still fits when text is doubled. */
+@utility lead-title {
+  font-size: min(var(--text-lead), 10vw);
+  line-height: 1.22;
+  font-weight: 600;
+  letter-spacing: var(--text-lead--letter-spacing);
+  @media (width < 360px) {
+    font-size: min(var(--text-title), 10vw);
+  }
+}
+
 /* Every pressable thing answers the finger at once. */
 @utility pressable {
   transition-property: background-color, color, opacity, scale;
@@ -355,6 +378,11 @@
     background: repeating-linear-gradient(to bottom, transparent 0 calc(2.75rem - 1px), var(--rule) calc(2.75rem - 1px) 2.75rem);
   }
 
+  /* On paper a cream cat needs an edge. */
+  .light .cat {
+    filter: drop-shadow(0 0 0.6px rgb(110 80 30 / 55%)) drop-shadow(0 2px 3px rgb(84 66 32 / 20%));
+  }
+
   .strip {
     display: block;
     max-width: none;
@@ -370,6 +398,9 @@
   background: var(--dim);
   opacity: calc(1 - var(--drawer-swipe-progress, 0));
   transition: opacity 300ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
   @supports (-webkit-touch-callout: none) {
     position: absolute;
     min-height: 100dvh;
@@ -385,6 +416,14 @@
 .sheet {
   transform: translateY(var(--drawer-swipe-movement-y, 0px));
   transition: transform 380ms var(--ease-out);
+  @starting-style {
+    transform: translateY(100%);
+  }
+  &[data-still] {
+    @starting-style {
+      transform: none;
+    }
+  }
   &[data-starting-style],
   &[data-ending-style] {
     transform: translateY(100%);
@@ -411,6 +450,24 @@
   mix-blend-mode: normal;
 }
 
+/* For whoever asks the phone for more contrast: what's only hinted at is drawn, and quiet text is less quiet. */
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #d3dcec;
+    --faint: #c4cfe3;
+    --rule: rgb(148 170 214 / 50%);
+    --press: rgb(255 255 255 / 16%);
+    --track: #3b507f;
+  }
+  :root.light {
+    --muted: #2c3549;
+    --faint: #363f54;
+    --rule: rgb(26 34 54 / 50%);
+    --press: rgb(26 34 54 / 14%);
+    --track: #c9bfa8;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -420,10 +477,15 @@
     transition-property: opacity, color, background-color !important;
     transition-duration: 120ms !important;
   }
+  /* Following the finger isn't an animation, so that stays. Opening and closing fade. */
   .sheet {
-    transform: none !important;
+    @starting-style {
+      transform: none;
+      opacity: 0;
+    }
     &[data-starting-style],
     &[data-ending-style] {
+      transform: translateY(var(--drawer-swipe-movement-y, 0px));
       opacity: 0;
     }
   }

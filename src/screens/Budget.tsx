@@ -14,16 +14,19 @@ import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { Hero } from "@/components/ui/Hero"
 import { payLine } from "@/lib/advice/card"
 import { factsOf, type Facts } from "@/lib/advice/facts"
-import { billWord, comingBills, dueIn, maybeBills } from "@/lib/bills"
-import { total } from "@/lib/book"
-import { budgetFor, budgetPlan, carryable, fromTomorrow, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
+import { billId, billWord, comingBills, maybeBills } from "@/lib/bills"
+import { dueIn } from "@/lib/bills-ahead"
+import { blankDays, total } from "@/lib/book"
+import { budgetFor, budgetPlan, carryable, fromTomorrow, type BudgetPlan, type LimitRow } from "@/lib/budget"
+import { leftFrom } from "@/lib/set-budget"
 import { cx } from "@/lib/cx"
 import { dayOf, daysBetween, daysIn, localDate, monthName, shiftMonth, shortDate } from "@/lib/dates"
 import { capitalize, count, formatPeso, formatPesoWhole as pesos, roundDown } from "@/lib/format"
-import { addEntries, newEntry, removeEntries, withBill, withCarry } from "@/lib/ledger"
+import { addEntries, newEntry, removeEntries } from "@/lib/ledger"
+import { withBill, withCarry } from "@/lib/changes"
 import type { Data, Entry } from "@/lib/model"
 import { change, currentData, useCategories } from "@/store/notebook"
-import { hush, openSheet, say, writeLine } from "@/store/ui"
+import { openSheet, say, undo, writeLine } from "@/store/ui"
 
 /** What's free to spend, then what it's held to. One month ahead can be planned; the ones behind say how they ended. */
 export function Budget({ data, today }: { data: Data; today: string }) {
@@ -66,16 +69,22 @@ export function Budget({ data, today }: { data: Data; today: string }) {
   )
 }
 
-/** What the last month left behind, and how much of it can move, while that's still yours to decide. Null when there's nothing to ask. */
-function leftToDecide(data: Data, month: string): { left: number; moves: number } | null {
+type Closing = { left: number; moves: number; blank: number }
+
+/**
+ * What the last month left behind, and how much of it can move, while that's still yours to decide. Null when there's nothing
+ * to ask. Days nobody wrote down can only have cost something, so then it's asked also when carrying over is automatic.
+ */
+function leftToDecide(data: Data, month: string): Closing | null {
   const left = leftFrom(data, month)
   const budget = budgetFor(data, month)
-  if (left === null || !budget || Math.abs(left) < 10000 || data.carry?.auto || data.carry?.months?.[month]) return null
-  return { left, moves: Math.abs(carryable(left, budget.amount)) }
+  if (left === null || !budget || Math.abs(left) < 10000 || data.carry?.months?.[month]) return null
+  const blank = left > 0 ? blankDays(data, shiftMonth(month, -1)) : 0
+  return data.carry?.auto && !blank ? null : { left, moves: Math.abs(carryable(left, budget.amount)), blank }
 }
 
 /** What to do with it: a card in the first days, then a quiet line until answered. */
-function CloseMonth({ month, left, moves, early }: { month: string; left: number; moves: number; early: boolean }) {
+function CloseMonth({ month, left, moves, blank, early }: Closing & { month: string; early: boolean }) {
   const before = monthName(shiftMonth(month, -1))
   const name = monthName(month)
   /** Keeps the answer, with an entry when money moves, and says what it did. Undo asks the question again. */
@@ -85,14 +94,15 @@ function CloseMonth({ month, left, moves, early }: { month: string; left: number
       const next = withCarry(d, { ...d.carry, auto: !!d.carry?.auto, months: { ...d.carry?.months, [month]: what } }, Date.now())
       return entry ? addEntries(next, [entry]) : next
     })
-    const undo = () => {
-      change((d) => {
-        const back = withCarry(d, was ?? { auto: false }, Date.now())
-        return entry ? removeEntries(back, [entry.id], Date.now()).data : back
-      })
-      hush()
-    }
-    say(said, { label: "Undo", run: undo })
+    say(
+      said,
+      undo(() =>
+        change((d) => {
+          const back = withCarry(d, was ?? { auto: false }, Date.now())
+          return entry ? removeEntries(back, [entry.id], Date.now()).data : back
+        })
+      )
+    )
   }
   const carry = () => answer("carry", `${pesos(moves)} ${left > 0 ? "added to" : "taken from"} ${name}.`)
   // Dated today, when the money moves: a balance typed earlier this month doesn't have it yet.
@@ -102,25 +112,32 @@ function CloseMonth({ month, left, moves, early }: { month: string; left: number
     return (
       <RowButton onClick={carry} className="mx-0 w-full px-4 text-muted">
         <HistoryIcon className="size-5 text-gold" />
-        <span className="flex-1">{left > 0 ? `Carry over ${pesos(moves)} left from ${before}` : `Take back ${pesos(moves)} overspent in ${before}`}</span>
+        <span className="flex-1">
+          {left > 0 ? `Carry over ${pesos(moves)} left from ${before}${blank ? `, which has ${blank} blank days` : ""}` : `Take back ${pesos(moves)} overspent in ${before}`}
+        </span>
       </RowButton>
     )
   return (
     <Card className="animate-rise">
       <div className="flex items-center gap-3">
-        <Cat pose={left > 0 ? "celebration" : "reassurance"} size={84} className="-my-1 -ml-2" />
+        <Cat pose={blank ? "thinking" : left > 0 ? "celebration" : "reassurance"} size={84} className="-my-1 -ml-2" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-body font-semibold">
-            {before} closed {pesos(Math.abs(left))} {left > 0 ? "under" : "over"}
-          </h2>
-          <p className="text-small text-muted">{left > 0 ? "Where should it go?" : `You can take it from ${name}, or let it go.`}</p>
+          <h2 className="text-body font-semibold">{blank ? `${before} has ${blank} blank days` : `${before} closed ${pesos(Math.abs(left))} ${left > 0 ? "under" : "over"}`}</h2>
+          <p className="text-small text-muted">
+            {blank ? `${pesos(left)} is left by what's written, so it may really be less.` : left > 0 ? "Where should it go?" : `You can take it from ${name}, or let it go.`}
+          </p>
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="small" onClick={carry}>
-          {left > 0 ? (moves < left ? `Carry over ${pesos(moves)}` : "Carry it over") : moves < -left ? `Take ${pesos(moves)} from ${name}` : `Take it from ${name}`}
+        {blank > 0 && (
+          <Button size="small" onClick={() => openSheet({ kind: "calendar", month: shiftMonth(month, -1) })}>
+            Fill them in
+          </Button>
+        )}
+        <Button kind={blank ? "quiet" : "primary"} size="small" onClick={carry}>
+          {left > 0 ? (moves < left ? `Carry over ${pesos(moves)}` : blank ? "Carry over" : "Carry it over") : moves < -left ? `Take ${pesos(moves)} from ${name}` : `Take it from ${name}`}
         </Button>
-        {left > 0 && (
+        {left > 0 && !blank && (
           <Button kind="quiet" size="small" onClick={save}>
             Save it
           </Button>
@@ -135,7 +152,7 @@ function CloseMonth({ month, left, moves, early }: { month: string; left: number
 
 /** The month in one figure, on the page itself: the same one Today gives. The line under it says what of that is spoken for. */
 function Left({ plan, current, likely }: { plan: BudgetPlan; current: boolean; likely: number }) {
-  const { left, due, spent, available, carried, kept } = plan
+  const { left, due, spent, available, carried, kept, blank } = plan
   const over = left < 0
   const before = monthName(shiftMonth(plan.month, -1))
   const ahead = plan.pace - spent
@@ -151,33 +168,38 @@ function Left({ plan, current, likely }: { plan: BudgetPlan; current: boolean; l
           : `of ${pesos(available)}. ${pesos(due)} is for ${billWord(due, likely)}, so ${pesos(left - due)} is free to spend`
   return (
     <section className="mb-2 pt-1.5">
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0">
-          <Hero room="66vw" className={over ? "text-coral" : undefined}>
-            {pesos(Math.abs(left))}
-          </Hero>
-          <span className="block text-row">{over ? "over budget" : current ? `left in ${monthName(plan.month)}` : "left at the end"}</span>
-        </h2>
-        {current ? (
-          <Button kind="plain" size="small" onClick={() => openSheet({ kind: "budget", month: plan.month })} className="-mr-2">
-            Edit
-          </Button>
-        ) : (
-          <Cat pose={over ? "reassurance" : "celebration"} size={96} className="-mb-9" />
+      <div className={cx(!current && "min-h-22 pr-24")}>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="min-w-0">
+            <Hero room="66vw" className={over ? "text-coral" : undefined}>
+              {pesos(Math.abs(left))}
+            </Hero>
+            <span className="block text-row">{over ? "over budget" : current ? `left in ${monthName(plan.month)}` : blank.days ? "left by what's written" : "left at the end"}</span>
+          </h2>
+          {current && (
+            <Button kind="plain" size="small" onClick={() => openSheet({ kind: "budget", month: plan.month })} className="-mr-3">
+              Edit
+            </Button>
+          )}
+        </div>
+        <p className="text-small text-muted money">{state}</p>
+        {blank.days > 0 && (
+          <p className="text-small text-muted">{current ? `${blank.days} days are blank. What a day can take leaves room for them.` : `${blank.days} days are blank, so it may have cost more.`}</p>
+        )}
+        {carried !== 0 && (
+          <p className="text-small text-muted money">
+            {carried > 0 ? `${pesos(plan.amount)} + ${pesos(carried)} from ${before}` : `${pesos(plan.amount)} less ${pesos(-carried)} overspent in ${before}`}
+          </p>
+        )}
+        {kept > 0 && (
+          <p className="text-small text-muted money">
+            {pesos(kept)} {current ? "is" : "was"} kept for your goals first
+          </p>
         )}
       </div>
-      <p className="text-small text-muted money">{state}</p>
-      {carried !== 0 && (
-        <p className="text-small text-muted money">
-          {carried > 0 ? `${pesos(plan.amount)} + ${pesos(carried)} from ${before}` : `${pesos(plan.amount)} less ${pesos(-carried)} overspent in ${before}`}
-        </p>
-      )}
-      {kept > 0 && (
-        <p className="text-small text-muted money">
-          {pesos(kept)} {current ? "is" : "was"} kept for your goals first
-        </p>
-      )}
-      <div className="mt-3 mb-3">
+      <div className="relative mt-3 mb-3">
+        {/* It sits on the bar, however many lines there are beside it. */}
+        {!current && <Cat pose={over ? "reassurance" : blank.days ? "thinking" : "celebration"} size={96} className="absolute right-0 bottom-[calc(100%-3px)]" />}
         <Bar thick label="Spent of the budget" text={`${pesos(spent)} spent of ${pesos(available)}`} value={spent} max={available} ahead={due} mark={current ? plan.pace : undefined} />
       </div>
       {current && !over && (
@@ -245,15 +267,17 @@ function Next({ facts, month, plan }: { facts: Facts; month: string; plan: Budge
           <CardTitle>{pesos(bills)} in bills</CardTitle>
           <ul>
             {due.map(({ bill, date, amount }) => (
-              <li key={bill.source + bill.key + date} className="flex min-h-12 items-center gap-3 text-row">
-                <DateTile date={date} />
-                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3">
-                  <span className="min-w-0 flex-[1_1_4rem] truncate">
-                    {capitalize(bill.name)}
-                    {!bill.sure && <span className="text-small text-faint">, likely</span>}
+              <li key={billId(bill) + date}>
+                <RowButton onClick={() => openSheet({ kind: "bills", ...(bill.sure ? { bill: billId(bill) } : {}) })} className="min-h-12 py-1">
+                  <DateTile date={date} />
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3">
+                    <span className="min-w-0 flex-[1_1_4rem] truncate">
+                      {capitalize(bill.name)}
+                      {!bill.sure && <span className="text-small text-faint">, likely</span>}
+                    </span>
+                    <span className="font-medium money">{pesos(amount)}</span>
                   </span>
-                  <span className="font-medium money">{pesos(amount)}</span>
-                </span>
+                </RowButton>
               </li>
             ))}
           </ul>
@@ -334,7 +358,7 @@ function Limits({ plan, current }: { plan: BudgetPlan; current: boolean }) {
           key={row.category ?? "rest"}
           row={row}
           pace={current && steady(row) ? plan.day / plan.days : undefined}
-          onOpen={() => openSheet({ kind: "search", text: when, category: row.category ?? undefined })}
+          onOpen={() => openSheet({ kind: "search", text: when, category: row.category ?? undefined, limitIn: current && row.category ? plan.month : undefined })}
         />
       ))}
     </Card>

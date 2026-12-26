@@ -9,7 +9,7 @@ import { monthName, monthOf, shiftMonth } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import { filedUnder, keyOf } from "@/lib/categories"
 import { isExpenseId, type Data } from "@/lib/model"
-import type { Draft } from "@/lib/parse"
+import type { Draft } from "@/lib/line/reading"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { useCategories } from "@/store/notebook"
@@ -40,14 +40,23 @@ export function CategorySheet({ draft, date, today }: { draft: Draft; date: stri
 /** A month at a glance, opened from the date on Today or from a month on Insights: what each day cost, and a tap to go there. */
 export function CalendarSheet({ data, today, start }: { data: Data; today: string; start?: string }) {
   const day = useUi((ui) => ui.day) ?? today
-  const [month, setMonth] = useState(start ?? monthOf(day))
-  const m = monthBook(bookOf(data.entries), month)
   const pick = (date: string) => {
     showDay(date >= today ? null : date)
     closeSheet()
   }
   return (
     <Frame title="Pick a day" action={{ label: "Today", run: () => pick(today) }}>
+      <DayPicker data={data} today={today} start={start ?? monthOf(day)} selected={day} onPick={pick} />
+    </Frame>
+  )
+}
+
+/** The days of a month to pick one from, with the months around it a tap away. */
+export function DayPicker({ data, today, start, selected, onPick }: { data: Data; today: string; start: string; selected?: string; onPick: (date: string) => void }) {
+  const [month, setMonth] = useState(start)
+  const m = monthBook(bookOf(data.entries), month)
+  return (
+    <>
       <div className="mb-1 flex items-center justify-between">
         <IconButton label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>
           <LeftIcon />
@@ -62,8 +71,8 @@ export function CalendarSheet({ data, today, start }: { data: Data; today: strin
           <RightIcon />
         </IconButton>
       </div>
-      <Heatmap month={m} today={today} selected={day} quiet={data.quiet} onPick={pick} />
+      <Heatmap month={m} today={today} selected={selected} quiet={data.quiet} onPick={onPick} />
       <p className="mt-2 text-center text-small text-faint">A stronger shade means more spent, bills apart.</p>
-    </Frame>
+    </>
   )
 }

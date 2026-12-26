@@ -6,6 +6,9 @@ import type { ExpenseId } from "./model.ts"
 /** Lowercase without accents, so "Piña" and "pina" are the same word. */
 export const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
 
+/** A list of words to look one up in. */
+export const wordSet = (text: string): ReadonlySet<string> => new Set(text.split(" "))
+
 export const wordsOf = (note: string) =>
   fold(note)
     .split(/\s+/)
@@ -26,7 +29,7 @@ export const PLACES: List = {
   groceries: `puregold, savemore, landers, s&r, alfamart, waltermart, shopwise, rustans, dali, osave, super8, gaisano`,
   transport: `grab, angkas, joyride, move it, indrive, uber, petron, shell, caltex, seaoil, cleanfuel, mrt, lrt, pnr, autosweep, easytrip, nlex, slex, sctex, cavitex, skyway, victory liner, partas,
     dltb, jac liner, ceres, ube express, 2go, oceanjet`,
-  bills: `meralco, maynilad, manila water, primewater, pldt, converge, globe, smart, dito, gomo, tnt, cignal, home credit, billease, spaylater, sloan, gloan, gcredit, ggives, sss, philhealth, pag-ibig, sun life,
+  bills: `meralco, maynilad, manila water, primewater, pldt, converge, globe, smart, dito, gomo, tnt, cignal, home credit, billease, spaylater, lazpaylater, tiktok paylater, atome, sloan, gloan, gcredit, ggives, sss, philhealth, pag-ibig, sun life,
     pru life, manulife, axa, st peter, netflix, spotify, youtube, apple music, icloud, disney plus, hbo max, prime video, crunchyroll, google one, microsoft 365, adobe, canva, figma, chatgpt, capcut, grammarly`,
   shopping: `shopee, lazada, tiktok, uniqlo, zalora, shein, temu, amazon, h&m, zara, penshoppe, nike, adidas, skechers, converse, crocs, miniso, muji, daiso, ikea, ace hardware, wilcon,
     forever 21, national bookstore, fully booked, datablitz, abenson, power mac, decathlon`,
@@ -39,7 +42,7 @@ export const PLACES: List = {
 /** Food nobody counts by the dozen, and what's done for your body, which nobody counts at all: 25 before one of these is a price. */
 const MEALS = "food, meal, lunch, dinner, breakfast, brunch, almusal, tanghalian, hapunan, merienda, snack, baon, ulam, coffee, kape"
 const CARE = `doctor, doktor, dr, dra, clinic, klinika, hospital, ospital, check up, consultation, medical, pedia, derma, dermatologist, therapy, therapist, psychiatrist, counseling, dentist, dental, tooth extraction, bunot,
-    pasta sa ngipin, teeth cleaning, root canal, x-ray, ultrasound, laboratory, lab test, blood test, swab test, vaccine, bakuna, flu shot, anti rabies, vet, veterinary, eye exam, gym, workout, fitness, yoga, pilates,
+    pasta sa ngipin, teeth cleaning, root canal, x-ray, ultrasound, laboratory, lab, lab test, blood test, swab test, vaccine, bakuna, flu shot, anti rabies, vet, veterinary, eye exam, gym, workout, fitness, yoga, pilates,
     zumba, haircut, gupit, pagupit, barber, barbershop, salon, parlor, rebond, hair color, hair treatment, manicure, pedicure, mani pedi, spa, massage, masahe, hilot, facial, eyelash`
 
 /**
@@ -67,11 +70,11 @@ export const THINGS: List = {
     face wash, skincare, sunscreen, moisturizer, lotion, napkin, sanitary pad, diaper, pampers, wipes, tissue, toilet paper, paper towel, cotton, razor, shaver, hand sanitizer, rubbing alcohol,
     isopropyl alcohol, detergent, fabcon, downy, bleach, zonrox, dishwashing, sponge, garbage bag, trash bag, insecticide, baygon, katol, air freshener, lysol, cleaning supplies, uling, charcoal,
     kandila, candle, pet food, cat food, dog food, wet food, litter, cat treat`,
-  transport: `jeep, jeepney, tricycle, trike, pedicab, habal habal, bus, minibus, carousel, van, uv express, uv, taxi, cab, grab car, grab bike, train, tren, ferry, bangka, roro, pamasahe, fare,
+  transport: `transport, transportation, transpo, jeep, jeepney, tricycle, trike, pedicab, habal habal, bus, minibus, carousel, van, uv express, uv, taxi, cab, grab car, grab bike, train, tren, ferry, bangka, roro, pamasahe, fare,
     commute, sakay, byahe, ride, carpool, shuttle, school service, terminal fee, p2p, beep, gas, gasolina, gasoline, fuel, diesel, unleaded, full tank, pagas, parking, toll, rfid,
     car wash, change oil, oil change, engine oil, brake pad, motor oil, airport, tire, gulong, goma, vulcanize, talyer, mechanic, mekaniko, car repair, motor repair, car maintenance, tune up, car battery, lto, car registration,
     motor registration, drivers license`,
-  bills: `bill, electric, electricity, kuryente, water, tubig, water bill, internet, wifi, fiber, broadband, cable tv, load, data, phone bill, postpaid, prepaid, phone plan, lpg, gasul, rent, renta, upa,
+  bills: `bill, utilities, electric, electricity, kuryente, water, tubig, water bill, internet, wifi, fiber, broadband, cable tv, load, data, phone bill, postpaid, prepaid, phone plan, lpg, gasul, rent, renta, upa,
     apartment, condo, dorm, dormitory, boarding house, bedspace, dues, hoa, amortization, mortgage, loan, hulugan, hulog, installment, credit card, insurance, tax, tuition,
     school fee, enrollment, subscription, annual fee, membership fee, pension plan, streaming, cloud storage, hosting, domain, laundry, laundromat, labada, labandera, yaya, kasambahay, katulong, maid`,
   shopping: `clothes, clothing, damit, shirt, t-shirt, blouse, polo, pants, jeans, shorts, skirt, dress, jacket, hoodie, sweater, uniform, sock, medyas, underwear, panty, bra, brief, boxers, pajama,
@@ -83,10 +86,10 @@ export const THINGS: List = {
     hardware, plant, halaman, school supplies, office supplies, notebook, ballpen, pen, lapis, pencil, yellow pad, bond paper, folder, envelope, highlighter, marker, glue, art materials, book,
     planner, calculator, print, printing, photocopy, xerox, laminate, sticker, gift, regalo, birthday gift, gift card, wrapper, pasalubong, flower, bulaklak, toy, laruan, souvenir, makeup, cosmetics,
     lipstick, nail polish, perfume, pabango, cologne, mall, sm, robinsons, department store, ukay ukay, ukay, thrift, divisoria, bazaar, budol, online shopping, online order, parcel, shipping`,
-  health: `${CARE}, medicine, medication, meds, gamot, pharmacy, botika, drugstore, braces, retainer, vitamin, multivitamin, supplement, ascorbic, whey, protein powder, biogesic, paracetamol, neozep, bioflu, tempra,
+  health: `${CARE}, health, medicine, medication, meds, gamot, pharmacy, botika, drugstore, braces, retainer, vitamin, multivitamin, supplement, ascorbic, whey, protein powder, biogesic, paracetamol, neozep, bioflu, tempra,
     alaxan, medicol, ibuprofen, advil, mefenamic, amoxicillin, loperamide, cetirizine, solmux, lagundi, antibiotic, losartan, metformin, insulin, gaviscon, inhaler, cough syrup, eye drops, ointment, betadine, salonpas,
     vicks, bandage, band-aid, first aid, mask, thermometer, pills, condom, pregnancy test, optical, eyeglasses, contact lens`,
-  leisure: `movie, cinema, sine, theater, concert, gig, festival, party, birthday, date night, gala, lakwatsa, hangout, tambay, picnic, bar, pub, beer, san mig, wine, vodka, whiskey, gin, rum, soju,
+  leisure: `leisure, entertainment, movie, cinema, sine, theater, concert, gig, festival, party, birthday, date night, gala, lakwatsa, hangout, tambay, picnic, bar, pub, beer, san mig, wine, vodka, whiskey, gin, rum, soju,
     alak, inom, inuman, pulutan, cocktail, drinks, karaoke, videoke, ktv, photobooth, ticket, game, gaming, computer shop, comshop, pisonet, diamonds, battle pass, robux, ps4, ps5, console, lego, kpop, manga, comics, anime,
     arcade, bowling, billiards, swimming, pool, resort, cottage, beach, outing, staycation, vacation, bakasyon, trip, travel, tour, hotel, flight, airfare, piso fare, travel tax, entrance, museum, zoo, theme park, amusement park, hiking, camping, surfing, diving, island hopping, hobby, guitar, painting, badminton, basketball, volleyball, pickleball, court rental,
     fun run, climbing, dance class, escape room, perya, lotto, bingo, casino, sabong, sugal, yosi, sigarilyo, cigarette, vape`,
@@ -226,6 +229,21 @@ export function canonical(phrase: string): string {
   // "pagkain" is what's eaten. "Pa-" and "pang-" need their hyphen: "paring jun" isn't a ring.
   return one ?? (/^[nmp]ag./.test(key) ? (SPELLINGS.get(key.replace(/^[nmp]agpa/, "")) ?? SPELLINGS.get(key.slice(3))) : SPELLINGS.get(squash(phrase.replace(/^pa(?:ng)?-/, "")))) ?? phrase
 }
+
+/** The longest phrase Tally knows among these words, in the list's spelling. */
+export function thingIn(words: string[]): string {
+  for (const n of [3, 2, 1]) {
+    for (let i = 0; i + n <= words.length; i++) {
+      const name = canonical(words.slice(i, i + n).join(" "))
+      if (KNOWN.has(name)) return name
+    }
+  }
+  return ""
+}
+/** The category of the thing these words name. */
+export const listed = (words: string[]): ExpenseId | undefined => KNOWN.get(thingIn(words))
+/** The built-in guess: what the word list says, else Other. */
+export const keywordCategory = (note: string): ExpenseId => listed(wordsOf(note)) ?? "other"
 
 /** Each name with all the others for the same thing: the rows of SAME, and the other spellings of every name. */
 const ALIKE: ReadonlyMap<string, readonly string[]> = (() => {

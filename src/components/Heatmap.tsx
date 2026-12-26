@@ -19,7 +19,7 @@ type Props = {
 /** A month of days. Each one's shade says how much went out without bills, its number how much in all. */
 export function Heatmap({ month, today, selected, quiet = [], onPick }: Props) {
   const everyday = [...month.daily]
-  for (const s of month.spends) if (s.category === "bills") everyday[Number(s.date.slice(8, 10)) - 1] -= s.amount
+  for (const s of month.spends) if (s.base === "bills") everyday[Number(s.date.slice(8, 10)) - 1] -= s.amount
   // Quarters of this month's own spending days, so the shades mean something for any budget.
   const sorted = everyday.filter((n) => n > 0).sort((a, b) => a - b)
   const cut = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] ?? 0
@@ -53,9 +53,9 @@ export function Heatmap({ month, today, selected, quiet = [], onPick }: Props) {
               )}
               style={{ background: `color-mix(in oklab, var(--heat) ${STEPS[shade(everyday[i])]}%, transparent)` }}
             >
-              <span className={cx("text-small", isToday ? "rounded-full bg-gold px-1.5 font-semibold text-on-gold" : amount ? "font-medium" : "text-muted")}>{i + 1}</span>
+              <span className={cx("text-small", isToday ? "rounded-full bg-gold-fill px-1 font-semibold text-on-gold" : amount ? "font-medium" : "text-muted")}>{i + 1}</span>
               <span className="sr-only"> {monthName(month.key)}, </span>
-              <span className="h-3.5 text-tiny money">
+              <span className="h-3.5 text-[length:min(var(--text-tiny),3vw)] leading-[1.27] money">
                 {amount ? formatShort(amount) : quiet.includes(date) ? "0" : ""}
                 <span className="sr-only">{amount || quiet.includes(date) ? " pesos spent" : "nothing logged"}</span>
               </span>

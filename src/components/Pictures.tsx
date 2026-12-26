@@ -7,6 +7,7 @@ const PICTURES = Object.keys(KEEPSAKES) as Keepsake[]
 /** The picture a name asks for by itself: "Coffee" is the cup, "New laptop" the laptop. */
 export const pictureFor = (name: string): Keepsake | undefined => {
   const words = name.toLowerCase().split(/\s+/)
+  if (words.some((w) => /^(?:family|pamilya|parents|magulang)$/.test(w))) return "giving"
   return PICTURES.find((p) => words.some((w) => w === p || KEEPSAKES[p].toLowerCase().split(" ")[0] === w))
 }
 

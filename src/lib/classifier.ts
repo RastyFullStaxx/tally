@@ -3,7 +3,7 @@
 // entries whenever they change and never stored, so a correction counts from the next line on.
 // Pure: no DOM, no storage, no network.
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
-import { isExpense, isLoan, isRefund, isSaving, type Entry } from "./model.ts"
+import { CATEGORIES, isExpense, isLoan, isRefund, isSaving, type Entry } from "./model.ts"
 import { KNOWN, MARKETS, MERCHANTS, SPELLINGS, canonical, squash, wordsOf } from "./words.ts"
 
 const DAY = 86_400_000
@@ -81,7 +81,12 @@ function takeApart(note: string, refund: boolean): Read {
 export function trainCategoryModel(entries: readonly Entry[], categories: Categories = BUILT_IN): CategoryModel {
   const keys = categories.all.map((c) => c.key)
   const place = new Map(keys.map((key, i) => [key, i]))
-  const model: CategoryModel = { keys, named: new Map(categories.all.filter((c) => c.own).flatMap((c) => wordsOf(c.name).map((w) => [canonical(w), c.key]))), exact: new Map(), words: new Map() }
+  const model: CategoryModel = {
+    keys,
+    named: new Map(categories.all.filter((c) => c.own || c.name !== CATEGORIES[c.base]).flatMap((c) => wordsOf(c.name).map((w) => [canonical(w), c.key]))),
+    exact: new Map(),
+    words: new Map(),
+  }
   const touched = (e: Entry) => e.updatedAt ?? e.createdAt
   const newest = entries.reduce((n, e) => Math.max(n, touched(e)), 0)
   const learn = (key: string, category: number, weight: number, share: number) => {

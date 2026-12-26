@@ -3,8 +3,8 @@
 // In the Book every spend is already your own share, in its own category (see `spending` in model.ts). What was paid from
 // savings isn't one: that money left the month it was put aside in. It still pays a bill, so bills are matched with `payments`.
 import { keyOf } from "./categories.ts"
-import { fromSavings, isIncome, isSaving, mine, othersShare, spending, type Entry, type ExpenseId } from "./model.ts"
-import { daysBetween, daysIn, monthOf } from "./dates.ts"
+import { fromSavings, isIncome, isSaving, mine, othersShare, spending, type Data, type Entry, type ExpenseId } from "./model.ts"
+import { dayInMonth, daysBetween, daysIn, monthOf, shiftDay } from "./dates.ts"
 import { itemKeys } from "./items.ts"
 
 /**
@@ -154,3 +154,38 @@ export function between<T extends { date: string }>(list: readonly T[], from: st
 }
 
 export const total = (list: readonly { amount: number }[]) => list.reduce((n, x) => n + x.amount, 0)
+
+type Written = Pick<Data, "entries" | "quiet">
+/** Whether a day is written down. One marked quiet is: it's a zero, not a gap. */
+export function loggedOn(data: Written): (date: string) => boolean {
+  const { logged } = bookOf(data.entries)
+  const quiet = new Set(data.quiet)
+  return (date) => logged.has(date) || quiet.has(date)
+}
+
+/** The runs of days nobody wrote down, from one day to another, in order. */
+export function gapsIn(data: Written, from: string, to: string): string[][] {
+  const isLogged = loggedOn(data)
+  const gaps: string[][] = []
+  let run: string[] = []
+  for (let day = from; day <= to; day = shiftDay(day, 1)) {
+    if (isLogged(day)) run = []
+    else if (run.push(day) === 1) gaps.push(run)
+  }
+  return gaps
+}
+
+/**
+ * The blank days of a month that's over, when they're too many to know what was left: a week in a row, or more than half of
+ * it. A day here and there had nothing to write down. 0 for a month that was kept up.
+ */
+export function blankDays(data: Written, month: string): number {
+  const days = daysIn(month)
+  const gaps = gapsIn(data, `${month}-01`, dayInMonth(month, days))
+  const blank = gaps.reduce((n, run) => n + run.length, 0)
+  return blank * 2 > days || gaps.some((run) => run.length >= 7) ? blank : 0
+}
+
+/** The last day before this one that was written down. */
+export const lastWritten = (data: Written, today: string) =>
+  [...bookOf(data.entries).logged, ...(data.quiet ?? [])].reduce<string | null>((last, day) => (day < today && (!last || day > last) ? day : last), null)

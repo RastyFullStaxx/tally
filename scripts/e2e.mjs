@@ -25,10 +25,10 @@ const NOW = "2026-12-10T10:30:00+08:00"
 const failures = []
 
 /** Each flow gets a fresh phone: its own storage, with the first-launch help already seen unless asked for. */
-async function flow(name, seed, run, { first = false, worker = false } = {}) {
+async function flow(name, seed, run, { first = false, worker = false, agent, errors: expected } = {}) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return
   const { defaultBrowserType: _, ...iphone } = playwright.devices["iPhone 13"]
-  const context = await browser.newContext({ ...iphone, timezoneId: "Asia/Manila", serviceWorkers: worker ? "allow" : "block", acceptDownloads: true })
+  const context = await browser.newContext({ ...iphone, ...(agent ? { userAgent: agent } : {}), timezoneId: "Asia/Manila", serviceWorkers: worker ? "allow" : "block", acceptDownloads: true })
   await context.clock.setFixedTime(new Date(NOW))
   await context.addInitScript(
     ([data, skip]) => {
@@ -43,7 +43,7 @@ async function flow(name, seed, run, { first = false, worker = false } = {}) {
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
   const errors = []
-  page.on("pageerror", (e) => errors.push(e.message))
+  page.on("pageerror", (e) => !expected?.test(e.message) && errors.push(e.message))
   page.on("console", (m) => /Content Security Policy/.test(m.text()) && errors.push(m.text()))
   try {
     await page.goto(url)
@@ -90,9 +90,26 @@ const second = (page) =>
       })
   )
 const notes = (data) => data.entries.map((e) => e.note)
+/** Leaves the app ("hidden"), or comes back to it ("visible"). */
+const turn = (page, state) =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { value, configurable: true })
+    document.dispatchEvent(new Event("visibilitychange"))
+  }, state)
 const settings = (page) => page.getByRole("button", { name: /^Settings/ }).click()
 const give = (page, file) => page.locator('input[type="file"]').setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) })
 const hand = (page) => page.getByRole("button", { name: /In hand/ })
+/** Takes both copies of the notebook away, as clearing the browser's data does. */
+const clear = (page) =>
+  page.evaluate(async () => {
+    localStorage.removeItem("tally:v1")
+    await new Promise((done) => (indexedDB.deleteDatabase("tally").onsuccess = done))
+  })
+/** The app as it opens on another phone. */
+const anew = async (page) => {
+  await clear(page)
+  await page.reload()
+}
 const coffees = { budget: 0, entries: [120, 130, 110, 120, 150].map((p, i) => entry(`c${i}`, day(i + 2), p, "coffee")) }
 
 await flow("two prices on one line are saved as two entries, and Undo takes both back", null, async (page) => {
@@ -130,21 +147,33 @@ await flow("typing a line saves it, and it's there after a restart", null, async
   await page.getByRole("listitem").getByText("jollibee").waitFor()
 })
 
-await flow("the first launch shows how it works, once", null, async (page) => {
+await flow("the first launch shows how it works, once, and the way to the Home Screen before the first line", null, async (page) => {
   await sheet(page).getByText("Type it like a note").waitFor()
-  // Only what a first line needs, with the way in on the first screen. The rest is one tap away.
+  // Only what a first line needs. What's typed in a tab stays in the tab, so the icon comes first.
   assert.equal(await sheet(page).getByText("Lend and borrow").count(), 0)
-  const start = sheet(page).getByRole("button", { name: "Start writing" })
+  const install = sheet(page).getByRole("button", { name: "Put it on your home screen" })
   await page.waitForTimeout(500)
-  const box = await start.boundingBox()
-  assert.ok(box.y + box.height <= page.viewportSize().height, "Start writing is in view")
-  await sheet(page).getByRole("button", { name: "More ways to write" }).click()
-  await sheet(page).getByText("Lend and borrow").waitFor()
-  await start.click()
+  const box = await install.boundingBox()
+  assert.ok(box.y + box.height <= page.viewportSize().height, "the way there is in view")
+  await sheet(page).getByRole("button", { name: "Try it here first" }).click()
   await sheet(page).waitFor({ state: "detached" })
+  assert.ok(await line(page).evaluate((e) => e === document.activeElement), "ready to type")
   await page.reload()
   await page.waitForTimeout(600)
   assert.equal(await sheet(page).count(), 0)
+}, { first: true }) // prettier-ignore
+
+await flow("the first launch of the installed app goes straight to writing", null, async (page) => {
+  await sheet(page).getByText("Type it like a note").waitFor()
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true })
+    localStorage.removeItem("tally:help-seen")
+  })
+  await page.reload()
+  await sheet(page).getByRole("button", { name: "More ways to write" }).click()
+  await sheet(page).getByText("Lend and borrow").waitFor()
+  await sheet(page).getByRole("button", { name: "Start writing" }).click()
+  await sheet(page).waitFor({ state: "detached" })
 }, { first: true }) // prettier-ignore
 
 await flow("a wiped first copy comes back from the second one", coffees, async (page) => {
@@ -154,6 +183,22 @@ await flow("a wiped first copy comes back from the second one", coffees, async (
   await page.reload()
   await page.getByText(/brought back 6 entries/).waitFor()
   assert.equal((await stored(page)).entries.length, 6)
+})
+
+await flow("a notebook that was cleared while the app was away is written back when it returns", coffees, async (page) => {
+  await type(page, "taho 50")
+  await stored(page)
+  await turn(page, "hidden")
+  await clear(page)
+  await turn(page, "visible")
+  await page.getByText("Tally brought back 6 entries this phone had lost.").waitFor()
+  assert.equal((await stored(page)).entries.length, 6)
+  assert.equal((await second(page)).current.entries.length, 6)
+  await page.reload()
+  await page.getByRole("listitem").getByText("taho").waitFor()
+  // With nothing cleared, coming back has nothing to say.
+  for (const state of ["hidden", "visible"]) await turn(page, state)
+  assert.equal(await page.getByText(/brought back/).count(), 0)
 })
 
 await flow("an unreadable first copy is set aside, never overwritten, and the second one takes over", coffees, async (page) => {
@@ -199,6 +244,125 @@ await flow("delete, then Undo puts the entry back, and it stays back", coffees, 
   await page.getByRole("listitem").getByText("taho").waitFor()
 })
 
+const amountOf = async (page, note) => (await stored(page)).entries.find((e) => e.note === note).amount
+await flow("an edit says what changed, can be undone, and says nothing when nothing did", null, async (page) => {
+  await type(page, "lunch 2870")
+  const row = page.getByRole("listitem").getByText("lunch")
+  await row.click()
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await sheet(page).waitFor({ state: "detached" })
+  assert.equal(await notice(page).count(), 0)
+  await row.click()
+  await sheet(page).getByLabel("Amount in pesos").fill("287")
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await notice(page).getByText("₱2,870 is now ₱287.").waitFor()
+  await notice(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(100)
+  assert.equal(await amountOf(page, "lunch"), 287000)
+})
+
+await flow("closing an entry with changes in it offers to save them", null, async (page) => {
+  await type(page, "lunch 2870")
+  const row = page.getByRole("listitem").getByText("lunch")
+  await row.click()
+  await sheet(page)
+    .getByRole("button", { name: /^Groceries/ })
+    .click()
+  await sheet(page).getByRole("button", { name: "Close" }).click()
+  await notice(page).getByText("Your changes weren't saved.").waitFor()
+  await notice(page).getByRole("button", { name: "Save them" }).click()
+  await notice(page).getByText("Lunch is in Groceries now.").waitFor()
+  await row.click()
+  await sheet(page).getByLabel("Amount in pesos").fill("")
+  await sheet(page).getByText("Add an amount").waitFor()
+  await page.keyboard.press("Escape")
+  await sheet(page).getByText("Not saved yet. Save, or close with the X.").waitFor()
+  await sheet(page).getByRole("button", { name: "Close" }).click()
+  await sheet(page).waitFor({ state: "detached" })
+  assert.equal(await amountOf(page, "lunch"), 287000)
+})
+
+await flow("a friend's part follows a corrected amount, and one added later gets an even part", null, async (page) => {
+  const parts = async (note) => (await stored(page)).entries.find((e) => e.note.startsWith(note)).people
+  await type(page, "dinner 520 split with ana")
+  await page.getByRole("listitem").getByText("dinner").click()
+  await sheet(page).getByLabel("Amount in pesos").fill("620")
+  assert.equal(await sheet(page).getByLabel("Amount for Ana").inputValue(), "310")
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await notice(page).getByText("₱520 is now ₱620. Ana's part is ₱310.").waitFor()
+  await type(page, "lent ben 500")
+  await page.getByRole("listitem").getByText("lent ben").click()
+  await sheet(page).getByLabel("Amount in pesos").fill("600")
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await notice(page).getByText("₱500 is now ₱600.").waitFor()
+  assert.equal((await parts("lent"))[0].amount, 60000)
+  await type(page, "movie 1047")
+  await page.getByRole("listitem").getByText("movie").click()
+  await sheet(page).getByRole("button", { name: "Share or lend" }).click()
+  await sheet(page).getByLabel("Name").fill("Ben")
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await sheet(page).waitFor({ state: "detached" })
+  assert.deepEqual(await parts("movie"), [{ name: "Ben", amount: 52350 }])
+})
+
+await flow("others of the same name move along to the new category, back in the list they were found in", coffees, async (page) => {
+  const groceries = async () => (await stored(page)).entries.filter((e) => e.category === "groceries").length
+  await page.getByRole("button", { name: "Search", exact: true }).click()
+  await page.getByRole("searchbox").fill("coffee")
+  await sheet(page).getByRole("listitem").getByRole("button").first().click()
+  await sheet(page)
+    .getByRole("button", { name: /^Groceries/ })
+    .click()
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await sheet(page).getByRole("heading", { name: "Search" }).waitFor()
+  assert.equal(await page.getByRole("searchbox").inputValue(), "coffee")
+  assert.ok(!(await page.getByRole("searchbox").evaluate((e) => e === document.activeElement)), "the keyboard would cover the list")
+  await sheet(page)
+    .getByText(/4 more are called coffee\. Move them to Groceries too\?/)
+    .waitFor()
+  await sheet(page).getByRole("button", { name: "Move them" }).click()
+  await sheet(page).getByText("5 entries are in Groceries now.").waitFor()
+  assert.equal(await groceries(), 5)
+  await sheet(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(100)
+  assert.equal(await groceries(), 0)
+})
+
+await flow("a budget typed in the line opens its sheet, and nothing is logged", null, async (page) => {
+  await line(page).fill("budget 20000")
+  await page.getByText("Opens December's budget at ₱20,000").waitFor()
+  await line(page).press("Enter")
+  await sheet(page).getByRole("heading", { name: "December's budget" }).waitFor()
+  assert.equal(await sheet(page).getByLabel("Budget for the month in pesos").inputValue(), "20,000")
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await sheet(page).waitFor({ state: "detached" })
+  await type(page, "food budget 5000")
+  assert.equal(await sheet(page).getByLabel("Limit for Food").inputValue(), "5,000")
+  assert.equal((await stored(page)).entries.length, 0)
+})
+
+await flow("after midnight, what's written down can go to the evening it was for", coffees, async (page, context) => {
+  await context.clock.setFixedTime(new Date("2026-12-11T00:20:00+08:00"))
+  await page.reload()
+  await page.getByRole("button", { name: "Write on 10 December" }).click()
+  await page.getByRole("heading", { name: /10 December/ }).waitFor()
+  assert.ok(await line(page).evaluate((e) => e === document.activeElement), "ready to type")
+  await type(page, "taxi home 310")
+  const { entries } = await stored(page)
+  assert.equal(entries.find((e) => e.note === "taxi home").date, "2026-12-10")
+})
+
+await flow("money back for a purchase is a line of its own", null, async (page) => {
+  await type(page, "uniqlo jacket 1990")
+  await page.getByRole("listitem").getByText("uniqlo jacket").click()
+  await sheet(page).getByRole("button", { name: "I got money back" }).click()
+  await page.waitForFunction(() => document.querySelector("#entry-line").value === "refund uniqlo jacket 1990")
+  await line(page).press("Enter")
+  await page.waitForTimeout(100)
+  const { entries } = await stored(page)
+  assert.deepEqual(entries.map((e) => [e.income, e.amount]), [[false, 199000], [true, 199000]]) // prettier-ignore
+})
+
 await flow("one receipt over two categories, typed and then edited", null, async (page) => {
   await type(page, "puregold 2000: food 1500, health 500")
   await page.getByText("Food ₱1,500, Health ₱500").waitFor()
@@ -216,20 +380,41 @@ await flow("one receipt over two categories, typed and then edited", null, async
   assert.deepEqual([e.category, e.parts], ["food", [{ category: "health", amount: 80000 }]])
 })
 
+await flow("what's said after a saved line stays above the keyboard that lies over the page", null, async (page) => {
+  const KEYBOARD = 336
+  await line(page).focus()
+  await page.evaluate((covered) => {
+    const view = window.visualViewport
+    const full = view.height
+    Object.defineProperty(view, "height", { configurable: true, get: () => full - covered })
+    view.dispatchEvent(new Event("resize"))
+  }, KEYBOARD)
+  await type(page, "dentist dec 28 1500")
+  await notice(page).getByText("₱1,500 kept for 28 December").waitFor()
+  await page.waitForTimeout(300)
+  const [box, full] = [await notice(page).boundingBox(), await page.evaluate(() => innerHeight)]
+  assert.ok(box.y + box.height <= full - KEYBOARD, `it ends at ${box.y + box.height}, and the keyboard starts at ${full - KEYBOARD}`)
+})
+
 await flow("a shared bill counts your share, and getting it back isn't income", null, async (page) => {
   await type(page, "dinner 1200 split with ana, ben")
   await page.getByText("Your share of ₱1,200, with Ana, Ben").waitFor()
   await tab(page, "Budget")
-  await page.getByText("₱800 to get back").waitFor()
+  await page.getByRole("heading", { name: "₱800 to get back" }).waitFor()
   await page.getByRole("button", { name: /Ana.*owes you/ }).click()
   await sheet(page).getByRole("button", { name: "Got it back" }).click()
   await notice(page).getByText("All settled with Ana.").waitFor()
-  await page.getByText("₱400 to get back").waitFor()
+  await notice(page).getByRole("button", { name: "Undo" }).waitFor()
+  await page.getByRole("heading", { name: "₱400 to get back" }).waitFor()
   const back = (await stored(page)).entries.at(-1)
   assert.deepEqual([back.income, back.people], [true, [{ name: "Ana", amount: 40000 }]])
 })
 
-const november = { budget: 1000000, entries: [entry("n", "2026-11-10", 8000, "rent share", { category: "bills" }), entry("d", day(2), 500, "lunch")] }
+const november = {
+  budget: 1000000,
+  entries: [entry("n", "2026-11-10", 8000, "rent share", { category: "bills" }), entry("d", day(2), 500, "lunch")],
+  quiet: Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`),
+}
 await flow("what was left in November carries over, on its own line", november, async (page) => {
   await tab(page, "Budget")
   await page.getByText("November closed ₱2,000 under").waitFor()
@@ -237,6 +422,46 @@ await flow("what was left in November carries over, on its own line", november, 
   await page.getByText("+ ₱2,000 from November").waitFor()
   await page.getByText("₱11,500", { exact: true }).waitFor()
   assert.deepEqual((await stored(page)).carry, { auto: false, months: { "2026-12": "carry" } })
+})
+
+const away = {
+  ...november,
+  quiet: november.quiet.slice(0, 18),
+  carry: { auto: true },
+  checks: [{ id: "c", of: "cash", date: "2026-11-02", at: 1, amount: 1200000 }],
+  entries: november.entries.slice(0, 1),
+}
+await flow("after weeks away, the page says how to pick it up, and what's missing goes to the days nobody wrote down", away, async (page) => {
+  await tab(page, "Budget")
+  await page.getByText("November has 12 blank days").waitFor()
+  if (await page.getByText("from November").count()) throw new Error("carried without asking")
+  await tab(page, "Today")
+  await page.getByText("Last written on 18 November").waitFor()
+  await page.getByRole("button", { name: "Catch up" }).click()
+  assert.equal(await line(page).inputValue(), "balance ")
+  await page.keyboard.type("1000")
+  await page.keyboard.press("Enter")
+  await notice(page).getByText("₱3,000 went out without being logged.").waitFor()
+  await notice(page).getByRole("button", { name: "Log it" }).click()
+  await notice(page).getByText("Logged ₱3,000 in Other, on 29 November.").waitFor()
+  await page.getByText("A fresh page").waitFor()
+  assert.equal((await stored(page)).entries.at(-1).date, "2026-11-29")
+  await tab(page, "Budget")
+  await page.getByText("₱10,000 less ₱1,000 overspent in November").waitFor() // over is over, so that's carried by itself
+})
+
+const paidTwice = ["2026-09-30", "2026-10-15", "2026-10-30", "2026-11-15"].map((date, i) => entry(`p${i}`, date, 15000, "salary", { income: true, category: "income" }))
+const unpaid = { budget: 0, entries: paidTwice, checks: [{ id: "c", of: "cash", date: "2026-11-20", at: 1, amount: 1000000 }] }
+await flow("a balance asks about pay that was due and never written down", unpaid, async (page) => {
+  await type(page, "balance 5000")
+  await notice(page).getByText("Did your pay of ₱15,000 come on 30 November? Then ₱20,000 went out without being logged.").waitFor()
+  await notice(page).getByRole("button", { name: "Log both" }).click()
+  await notice(page).getByText("Logged ₱15,000 in and ₱20,000 out.").waitFor()
+  const logged = (await stored(page)).entries.slice(-2)
+  assert.deepEqual(logged.map((e) => [e.date, e.amount, e.income, e.note]), [["2026-11-30", 1500000, true, "salary"], ["2026-11-30", 2000000, false, "not logged"]]) // prettier-ignore
+  await notice(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(100)
+  assert.equal((await stored(page)).entries.length, 4)
 })
 
 await flow("a budget split into limits can't pass its total, and leaves last month's alone", november, async (page) => {
@@ -279,6 +504,19 @@ await flow(
     await sheet(page).getByRole("listitem").first().getByText("Jollibee").waitFor()
     if (await sheet(page).getByRole("heading", { name: "October 2026" }).count()) throw new Error("months are still there by amount")
     await sheet(page).getByRole("button", { name: "Newest first" }).click()
+    // What a search comes to month by month, and a tap goes to one of them.
+    await box.fill("over 100")
+    const months = sheet(page).getByRole("group", { name: "By month" })
+    await months.getByRole("button", { name: /^Oct/ }).click()
+    await sheet(page)
+      .getByText(/^1 entry, ₱245 spent$/)
+      .waitFor()
+    await months.getByRole("button", { name: /^Nov/ }).click()
+    await sheet(page)
+      .getByText(/^1 entry, ₱186 spent$/)
+      .waitFor()
+    await months.getByRole("button", { name: /^Nov/, pressed: true }).click()
+    await sheet(page).getByRole("button", { name: "Clear the search" }).click()
     await box.fill("cheapest")
     await sheet(page).getByRole("listitem").first().getByText("coffee").waitFor()
     await box.fill("xylophone kape")
@@ -293,6 +531,99 @@ await flow(
     await sheet(page).getByText("Edit entry").waitFor()
   }
 )
+
+await flow("several found entries are moved or deleted together, and undone", coffees, async (page) => {
+  const kinds = async () => (await stored(page)).entries.map((e) => `${e.id} ${e.date} ${e.category}`).sort()
+  const before = await kinds()
+  await page.getByRole("button", { name: "Search", exact: true }).click()
+  await page.getByRole("searchbox").fill("coffee")
+  await sheet(page).getByRole("button", { name: "Select", exact: true }).click()
+  const rows = sheet(page).getByRole("listitem").getByRole("button")
+  await rows.nth(0).click()
+  await rows.nth(1).click()
+  await sheet(page).getByRole("heading", { name: "2 selected" }).waitFor()
+  await sheet(page).getByRole("button", { name: "Category", exact: true }).click()
+  await sheet(page)
+    .getByRole("button", { name: /^Groceries/ })
+    .click()
+  await notice(page).getByText("2 entries moved to Groceries.").waitFor()
+  assert.equal((await kinds()).filter((k) => k.endsWith("groceries")).length, 2)
+  await notice(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(100)
+  assert.deepEqual(await kinds(), before)
+  await sheet(page).getByRole("button", { name: "Select", exact: true }).click()
+  await rows.nth(0).click()
+  await sheet(page).getByRole("button", { name: "Day", exact: true }).click()
+  await sheet(page)
+    .getByRole("button", { name: /^2 December/ })
+    .click()
+  await notice(page).getByText("1 entry moved to 2 December").waitFor()
+  await notice(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(100)
+  assert.deepEqual(await kinds(), before)
+  await sheet(page).getByRole("button", { name: "Select", exact: true }).click()
+  await sheet(page).getByRole("button", { name: "All", exact: true }).click()
+  await sheet(page).getByRole("button", { name: "Delete", exact: true }).click()
+  await notice(page).getByText("Deleted 5 entries.").waitFor()
+  await sheet(page).getByText("Nothing matches").waitFor()
+  await notice(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(100)
+  assert.deepEqual(await kinds(), before)
+})
+
+await flow(
+  "when nothing can be drawn, there's still a way to the notebook",
+  coffees,
+  async (page) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Intl.NumberFormat.prototype, "format", { get: () => () => { throw new Error("made up") } }) // prettier-ignore
+    })
+    await page.reload()
+    await page.getByText("Tally didn't open").waitFor()
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save a copy" }).click()])
+    assert.equal(JSON.parse(readFileSync(await download.path(), "utf8")).entries.length, 5)
+  },
+  { errors: /made up/ }
+)
+
+await flow(
+  "inside a chat app's own browser it says so before anything is typed",
+  null,
+  async (page) => {
+    await page.getByText("Tally is open inside another app").waitFor()
+  },
+  { agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/MessengerForiOS;FBAV/500.0]" }
+)
+
+await flow("a restore can be taken back", coffees, async (page) => {
+  await settings(page)
+  await give(page, { app: "tally", version: 2, entries: [entry("z", "2026-12-08", 900, "shoes", { category: "shopping" })], budget: 2000000 })
+  await sheet(page).getByRole("button", { name: "Restore", exact: true }).click()
+  await notice(page)
+    .getByText(/^Restored 1 entry/)
+    .waitFor()
+  assert.equal((await stored(page)).entries.length, 6)
+  await notice(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(300)
+  await page.reload()
+  assert.deepEqual([(await stored(page)).entries.length, (await stored(page)).budget], [5, 0])
+})
+
+const rents = ["2026-09-05", "2026-10-05", "2026-11-05"].map((date, i) => entry(`r${i}`, date, 6500, "rent", { category: "bills" }))
+await flow("a bill logged late is paid, stays known, and opens from next month's list", { budget: 2000000, entries: rents }, async (page) => {
+  await tab(page, "Budget")
+  await page
+    .getByRole("button", { name: /Log it/ })
+    .first()
+    .click()
+  await line(page).press("Enter")
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "Next month" }).click()
+  await page.getByRole("button", { name: /^5.*Rent/s }).click()
+  await sheet(page).getByRole("heading", { name: "Rent" }).waitFor()
+  await sheet(page).getByRole("button", { name: "Stop counting on it" }).click()
+  await notice(page).getByText("Rent isn't counted on any more.").waitFor()
+})
 
 await flow("a backup downloads, restores on another phone, and an empty one is refused", coffees, async (page, context) => {
   await page.getByRole("button", { name: /^Settings/ }).click()
@@ -320,6 +651,7 @@ await flow("a change to one month's budget can stay in that month, and says what
   await tab(page, "Budget")
   await page.getByRole("button", { name: "Edit", exact: true }).click()
   await sheet(page).getByLabel("Budget for the month in pesos").fill("15000")
+  await page.waitForFunction(() => !document.querySelector(".sheet").getAnimations().length) // it slides in, and a forced click doesn't wait
   await sheet(page).getByRole("radio", { name: "Only December" }).check({ force: true })
   await sheet(page).getByRole("button", { name: "Save" }).click()
   await notice(page).getByText("Only December: budget ₱15,000.").waitFor()
@@ -340,6 +672,7 @@ await flow(
     await page.getByRole("button", { name: "Change January's budget" }).click()
     await sheet(page).getByLabel("Budget for the month in pesos").fill("12000")
     await sheet(page).getByRole("button", { name: "Save" }).click()
+    await sheet(page).waitFor({ state: "detached" })
     await page.getByText("₱12,000", { exact: true }).waitFor()
     const { budgets } = await stored(page)
     assert.deepEqual([budgets["2027-01"].amount, budgets["2026-12"], budgets["2026-11"].amount], [1200000, undefined, 1000000], "December keeps its own")
@@ -387,8 +720,8 @@ await flow(
     await rent.click()
     await sheet(page).getByRole("button", { name: "Save" }).click()
     await rent.click()
-    await sheet(page).getByRole("button", { name: "Remove this bill" }).click()
-    await page.getByText("Rent removed.").waitFor()
+    await sheet(page).getByRole("button", { name: "Stop counting on it" }).click()
+    await page.getByText("Rent isn't counted on any more.").waitFor()
     assert.equal(await sheet(page).getByRole("listitem").count(), 0)
     await page.getByRole("button", { name: "Undo" }).click()
     await rent.waitFor()
@@ -480,7 +813,7 @@ await flow("Undo works while a sheet is open", rent, async (page) => {
   await sheet(page)
     .getByRole("button", { name: /Rent.*Change it/ })
     .click()
-  await sheet(page).getByRole("button", { name: "It isn't a bill" }).click()
+  await sheet(page).getByRole("button", { name: "Stop counting on it" }).click()
   await sheet(page).getByRole("button", { name: "Undo" }).click()
   await sheet(page).getByText("Rent", { exact: true }).waitFor()
 })
@@ -838,6 +1171,34 @@ await flow("Tally answers a question, and stops bringing up what it's told to", 
   assert.deepEqual((await stored(page)).muted, ["bills"])
 })
 
+await flow("a tip marked as not useful comes back with Undo, with the answer it had before", steady, async (page) => {
+  await tab(page, "Insights")
+  const tip = page.getByRole("heading", { name: "Decide on your 13th month pay now" })
+  const why = () => page.getByRole("button", { name: "Why?" }).first().click()
+  const answer = (name) => page.getByRole("button", { name, exact: true }).click()
+  const votes = async () => [(await stored(page)).votes ?? [], (await second(page)).current.votes ?? []].map((all) => all.map((v) => v.vote))
+  const back = async () => {
+    await answer("Not useful")
+    await tip.waitFor({ state: "detached" })
+    await stored(page)
+    await answer("Undo")
+    await tip.waitFor()
+    // The second copy has had the vote by now, and mustn't put it back.
+    await page.waitForTimeout(400)
+    await page.reload()
+    await tab(page, "Insights")
+    await tip.waitFor()
+    await why()
+  }
+  await why()
+  await back()
+  assert.deepEqual(await votes(), [[], []])
+  await answer("Useful")
+  await back()
+  await page.getByText("Thanks, noted").waitFor()
+  assert.deepEqual(await votes(), [[1], [1]])
+})
+
 await flow("money news shows when it's switched on, goes when it's switched off, and is never fetched before", coffees, async (page) => {
   let asked = 0
   const items = [1, 2].map((n) => ({
@@ -1087,7 +1448,34 @@ await flow("a restore says what else the file brings, and brings it", coffees, a
   assert.deepEqual([d.budget, d.goal.name, d.planned.length], [2000000, "Laptop", 1])
   await settings(page)
   await give(page, { app: "tally", version: 2, ...coffees })
-  await sheet(page).getByText("It's all here already").waitFor()
+  await sheet(page).getByText("Nothing new in it").waitFor()
+})
+
+await flow("a goal made in a tab and one made in the installed app are both there after a restore", null, async (page) => {
+  const begin = async (goal, pesos) => {
+    await type(page, "lunch 200")
+    await tab(page, "Budget")
+    await page.getByRole("button", { name: "Set a goal" }).click()
+    await sheet(page).getByLabel("What it's for").fill(goal)
+    await sheet(page).getByLabel("How much it takes, in pesos").fill("30000")
+    await sheet(page).getByRole("button", { name: "Save" }).click()
+    await page.keyboard.press("Escape")
+    await sheet(page).waitFor({ state: "detached" })
+    await tab(page, "Today")
+    await type(page, `save ${pesos}`)
+    return stored(page)
+  }
+  const inTab = await begin("Baguio trip", 700)
+  await anew(page)
+  await begin("Laptop", 5000)
+  await settings(page)
+  await give(page, inTab)
+  await sheet(page).getByText("It also has 1 goal.").waitFor()
+  await sheet(page).getByRole("button", { name: "Restore", exact: true }).click()
+  // Each took the savings that name no goal, and still has its own.
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: /Baguio trip.*₱700/ }).waitFor()
+  await page.getByRole("button", { name: /Laptop.*₱5,000/ }).waitFor()
 })
 
 await flow("an old file adds its entries and leaves the budget and the goal here alone", { ...coffees, budget: 3000000, goal: { name: "Laptop", amount: 3000000 } }, async (page) => {

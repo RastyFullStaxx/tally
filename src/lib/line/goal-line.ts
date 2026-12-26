@@ -1,8 +1,8 @@
 // The part of the line reader that knows about savings and what they're for. A goal's name can hold anything ("First 100k",
 // "May 15 wedding", "Emergency cash"), so it's taken out of the line before amounts, days and other entries are looked for.
-import { goalNamed } from "./goals.ts"
-import { isSaving, type Entry, type SavingGoal } from "./model.ts"
-import { fold } from "./words.ts"
+import { goalNamed } from "../goals.ts"
+import { isSaving, type Entry, type SavingGoal } from "../model.ts"
+import { fold } from "../words.ts"
 
 /** What's put aside, in all and for each goal, so a line can name one and say how much of a price it covers. */
 export type Pots = { total: number; goals: readonly { goal: Pick<SavingGoal, "id" | "name" | "done" | "amount" | "rest">; saved: number }[] }
@@ -10,7 +10,7 @@ export const NO_POTS: Pots = { total: 0, goals: [] }
 
 const set = (text: string): ReadonlySet<string> => new Set(text.split(" "))
 export const SAVE_WORDS = set("save saved savings itabi nagtabi tinabi alkansya ipon nagipon nag-ipon magipon mag-ipon naipon nakaipon")
-export const WITHDRAW_WORDS = set("withdraw withdrew withdrawal nagwithdraw nag-withdraw")
+export const WITHDRAW_WORDS = set("withdraw withdrew withdrawn withdrawal nagwithdraw nag-withdraw")
 export const TAKING = "galing kuha kinuha kumuha nakuha binuksan binasag bawas binawas binawasan nabawasan bumawas took take taken used use using spent gamit ginamit gumamit"
 /** With one of these the money only came out: what it was for is still to be bought. "Used my savings for" says it was. */
 const ONLY_OUT = set(
@@ -51,6 +51,10 @@ const PARTLY: [way: RegExp, swapped: boolean][] = [
   [new RegExp(`(?:^| )${SHIFT} (.+?) ${TO} (.+)$`), false],
 ]
 const INTO = new RegExp(`(?<![^\\s])(?:to|into|in|sa|papunta|papuntang)${SMALL} (${MARK}.)${END}`, "u")
+
+const PAID_BY = new RegExp(`(\\d\\S*) ((?:paid |bayad )?(?:from|out of|galing(?: sa)?) (?:(?:my|the|sa) )?(?:${MARK}.|${SAVED})(?: (?:${SAVED}|fund|account|goal))?)(?= |$)`, "giu")
+/** What paid for a thing tied to its price with `held`: in "flight 8000 from japan hotel 9000 from japan" each has its own. */
+export const holdSources = (line: string, held: string) => line.replace(PAID_BY, (all) => all.replaceAll(" ", held))
 
 /** Whether the words of a line say that savings went down. In "save 500 from alkansya" the coins only go in with the rest. */
 export const comesOut = (words: readonly string[]) => {

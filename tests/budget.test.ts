@@ -3,13 +3,16 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { bookOf, monthBook, spentOn } from "../src/lib/book.ts"
-import { budgetFor, budgetPlan, carryInto, leftFrom, setBudget } from "../src/lib/budget.ts"
-import { cashNow, savingsNow, unlogged } from "../src/lib/cash.ts"
+import { blankDays, bookOf, lastWritten, monthBook, spentOn } from "../src/lib/book.ts"
+import { budgetFor, budgetPlan, carryInto } from "../src/lib/budget.ts"
+import { firstShare, setBudget, leftFrom } from "../src/lib/set-budget.ts"
+import { cashNow, savingsNow } from "../src/lib/cash.ts"
+import { daysIn, pad, shiftDay } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
 import { addEntries, editEntry, logMissing, withCheck } from "../src/lib/ledger.ts"
-import { peopleOf, payback } from "../src/lib/people.ts"
+import { peopleOf } from "../src/lib/people.ts"
 import type { Data, Entry, PlannedBill } from "../src/lib/model.ts"
+import { unwritten, whenMissing } from "../src/lib/unwritten.ts"
 
 let seq = 0
 const entry = (date: string, pesos: number, note = "lunch", extra: Partial<Entry> = {}): Entry => ({
@@ -23,6 +26,8 @@ const entry = (date: string, pesos: number, note = "lunch", extra: Partial<Entry
   ...extra,
 })
 const book = (entries: Entry[], extra: Partial<Data> = {}): Data => ({ entries, budget: 0, ...extra })
+/** Every day of these months marked as one with nothing spent, so they were kept up whatever else is in them. */
+const quiet = (...months: string[]) => months.flatMap((m) => Array.from({ length: daysIn(m) }, (_, i) => `${m}-${pad(i + 1)}`))
 
 test("changing the budget never rewrites the months before", () => {
   let data = book([entry("2026-10-05", 100), entry("2026-11-05", 100)], { budget: 1000000 })
@@ -42,7 +47,7 @@ test("changing the budget never rewrites the months before", () => {
 
 test("what's left carries into the next month, both ways, only when you say so", () => {
   const entries = [entry("2026-10-02", 8000), entry("2026-11-10", 12500), entry("2026-12-01", 100)]
-  const base = book(entries, { budget: 1000000 })
+  const base = book(entries, { budget: 1000000, quiet: quiet("2026-10", "2026-11") })
   assert.equal(carryInto(base, "2026-11"), 0, "off until asked for")
   assert.equal(leftFrom(base, "2026-11"), 200000, "but it can say what was left")
   const auto = { ...base, carry: { auto: true } }
@@ -55,7 +60,7 @@ test("what's left carries into the next month, both ways, only when you say so",
 })
 
 test("a late entry for last month corrects this month by itself", () => {
-  const data = book([entry("2026-11-02", 8000)], { budget: 1000000, carry: { auto: true } })
+  const data = book([entry("2026-11-02", 8000)], { budget: 1000000, carry: { auto: true }, quiet: quiet("2026-11") })
   assert.equal(carryInto(data, "2026-12"), 200000)
   assert.equal(carryInto({ ...data, entries: [...data.entries, entry("2026-11-28", 500)] }, "2026-12"), 150000)
 })
@@ -63,16 +68,113 @@ test("a late entry for last month corrects this month by itself", () => {
 test("carry-over has sane edges: silent months, huge leftovers and huge debts", () => {
   const auto = { auto: true }
   assert.equal(carryInto(book([entry("2026-09-10", 100), entry("2026-12-01", 100)], { budget: 1000000, carry: auto }), "2026-12"), 0, "nothing logged in November says nothing")
-  const quiet = book([entry("2026-09-10", 1), entry("2026-10-10", 1), entry("2026-11-10", 1), entry("2026-12-01", 1)], { budget: 1000000, carry: auto })
-  assert.equal(carryInto(quiet, "2026-12"), 1000000, "never more than one month's budget")
+  const frugal = book([entry("2026-09-10", 1), entry("2026-10-10", 1), entry("2026-11-10", 1), entry("2026-12-01", 1)], { budget: 1000000, carry: auto, quiet: quiet("2026-09", "2026-10", "2026-11") })
+  assert.equal(carryInto(frugal, "2026-12"), 1000000, "never more than one month's budget")
   assert.equal(carryInto(book([entry("2026-11-10", 90000)], { budget: 1000000, carry: auto }), "2026-12"), -500000, "never more than half taken back")
 })
 
-test("a first month that began late isn't money left over, unless you say it is", () => {
-  const data = book([entry("2026-11-28", 300), entry("2026-12-02", 100)], { budget: 1000000, carry: { auto: true } })
-  assert.equal(carryInto(data, "2026-12"), 0, "27 days were never written down")
-  assert.equal(carryInto({ ...data, carry: { auto: true, months: { "2026-12": "carry" } } }, "2026-12"), 970000)
-  assert.equal(carryInto(book([entry("2026-11-05", 300), entry("2026-12-02", 100)], { budget: 1000000, carry: { auto: true } }), "2026-12"), 970000)
+test("days nobody wrote down aren't money left over, unless you say they are", () => {
+  // Written down on each of these days of November, and nothing on the others.
+  const november = (days: number[], extra: Partial<Data> = {}) =>
+    book([...days.map((d) => entry(`2026-11-${pad(d)}`, 100)), entry("2026-12-02", 100)], { budget: 1000000, carry: { auto: true }, ...extra })
+  const from = (first: number, last = 30, step = 1) => Array.from({ length: Math.floor((last - first) / step) + 1 }, (_, i) => first + i * step)
+  const says = (data: Data) => [blankDays(data, "2026-11"), carryInto(data, "2026-12")]
+  assert.deepEqual(says(november(from(1))), [0, 700000])
+  assert.deepEqual(says(november(from(7))), [0, 760000], "started within the first week")
+  assert.deepEqual(says(november(from(1, 30, 2))), [0, 850000], "a day here and there had nothing to write")
+  assert.deepEqual(says(november(from(28))), [27, 0], "started late")
+  assert.deepEqual(says(november(from(1, 18))), [12, 0], "stopped writing on the 18th")
+  assert.deepEqual(says(november(from(1, 30, 3))), [20, 0], "one day in three")
+  assert.deepEqual(says(november(from(1, 18), { quiet: quiet("2026-11").slice(18) })), [0, 820000], "days marked as nothing spent are written down")
+  assert.equal(carryInto(november(from(1, 18), { carry: { auto: true, months: { "2026-12": "carry" } } }), "2026-12"), 820000, "when you say so")
+  const over = november(from(1, 18), { budget: 100000 })
+  assert.deepEqual([leftFrom(over, "2026-12"), carryInto(over, "2026-12")], [-80000, -50000], "forgotten days only make it more over")
+})
+
+test("a first budget set late in the month gets the share of the days that are left", () => {
+  const began = (day: string) => book([entry(day, 300)])
+  const share = (data: Data, today = "2026-12-26") => firstShare(data, "2026-12", 2000000, today)
+  assert.equal(share(began("2026-12-26")), 390000, "6 days of 31")
+  assert.equal(share(book([])), 390000, "also before the first line")
+  assert.equal(share(began("2026-12-08")), 1550000)
+  assert.equal(share(began("2026-12-07")), null, "from the first week on it's a month")
+  assert.equal(share(began("2026-11-28")), null, "it began before this month")
+  assert.equal(share({ ...began("2026-12-26"), budget: 1000000 }), null, "it isn't the first one")
+  assert.equal(firstShare(began("2026-12-26"), "2027-01", 2000000, "2026-12-26"), null, "a month that hasn't begun gets all of it")
+  // The pace counts from the first line, so nobody is below it on their first day.
+  const set = setBudget(setBudget(began("2026-12-26"), "2026-12", 390000, undefined, 1), "2027-01", 2000000, undefined, 1)
+  assert.equal(budgetPlan(set, "2026-12", "2026-12-26")!.pace, 65000)
+  assert.deepEqual([budgetFor(set, "2026-12")?.amount, budgetFor(set, "2027-01")?.amount, leftFrom(set, "2027-01")], [390000, 2000000, 360000])
+  // Whoever had set a whole month's budget before: what's left of that was never there.
+  assert.equal(leftFrom({ ...began("2026-12-26"), budget: 2000000 }, "2027-01"), null)
+  assert.equal(leftFrom({ ...began("2026-12-26"), budget: 20000 }, "2027-01"), -10000, "over is over")
+})
+
+test("money a balance found missing went out on the days nobody wrote down", () => {
+  const written = (...days: string[]) => book(days.map((d) => entry(d, 100)))
+  const daily = Array.from({ length: 18 }, (_, i) => `2026-12-${pad(i + 1)}`)
+  assert.equal(whenMissing(written(...daily), "2026-12-01", "2027-01-02"), "2026-12-26", "the middle of two weeks away")
+  assert.equal(whenMissing(written(...daily), "2026-12-01", "2026-12-19"), "2026-12-19", "no gap")
+  assert.equal(whenMissing(written(...daily), "2026-12-01", "2026-12-21"), "2026-12-21", "two days aren't one")
+  assert.equal(whenMissing({ ...written(...daily), quiet: [shiftDay("2026-12-19", 1)] }, "2026-12-01", "2026-12-22"), "2026-12-22", "neither is a quiet day between two")
+  assert.equal(whenMissing(written(...daily), "2026-12-30", "2027-01-02"), "2027-01-02", "the balance before it knew about that")
+  assert.equal(whenMissing(written(...daily.slice(0, 9), ...daily.slice(12)), "2026-12-01", "2026-12-19"), "2026-12-11", "a long weekend you've just come back from")
+  assert.equal(whenMissing(written(...daily.slice(0, 5), ...daily.slice(8)), "2026-12-01", "2026-12-19"), "2026-12-19", "one before that wasn't when all of it went")
+  // It's before the balance, so what you have stays what you typed.
+  const check = { id: "b", of: "cash" as const, date: "2027-01-02", at: 9e12, amount: 500000 }
+  const data = withCheck(withCheck(written(...daily), { ...check, id: "a", date: "2026-12-01", at: 1, amount: 1000000 }), check)
+  const after = logMissing(data, entry("2026-12-26", 3300, "not logged"), "b")
+  assert.deepEqual([cashNow(after, "2027-01-02").amount, monthBook(bookOf(after.entries), "2026-12").spent], [500000, 510000])
+})
+
+test("a balance asks about pay that was due and never written down, before it says what went out", () => {
+  // ₱15,000 on the 15th and ₱17,500 on the 30th, ₱300 a day, and ₱20,000 counted on 1 December.
+  const pays = ["2026-09-30", "2026-10-15", "2026-10-30", "2026-11-15", "2026-11-30", "2026-12-15"].map((d) =>
+    entry(d, d.endsWith("15") ? 15000 : 17500, "salary", { income: true, category: "income" })
+  )
+  const days = Array.from({ length: 78 }, (_, i) => entry(shiftDay("2026-10-02", i), 300))
+  const check = (date: string, amount: number, at: number) => ({ id: date, of: "cash" as const, date, at, amount: amount * 100 })
+  const data = book([...days, ...pays], { checks: [check("2026-12-01", 20000, 1)] })
+  // 20,000 and 15,000, less 18 days of 300 by the 18th: that of the 1st came after the count.
+  assert.equal(cashNow(data, "2027-01-02").amount, 2960000)
+  const pay = { date: "2026-12-30", amount: 1750000, note: "salary" }
+  assert.deepEqual(unwritten(data, check("2027-01-02", 35000, 9e12)), { pays: [pay], out: 1210000, day: "2026-12-26" })
+  assert.deepEqual(unwritten(data, check("2027-01-02", 6000, 9e12)), { pays: [pay], out: 4110000, day: "2026-12-26" })
+  assert.deepEqual(unwritten(data, check("2026-12-29", 29000, 9e12))?.pays, [], "it wasn't due yet")
+  assert.deepEqual(unwritten({ ...data, entries: [...data.entries, { ...pays[0], id: "p", date: "2026-12-29" }] }, check("2027-01-02", 6000, 9e12))?.pays, [], "it was written down")
+  assert.deepEqual(unwritten({ ...data, checks: [check("2026-12-31", 20000, 1)] }, check("2027-01-02", 6000, 9e12))?.pays, [], "the balance before had it")
+})
+
+test("days nobody wrote down don't add their share to today's", () => {
+  // ₱300 a day until the 14th, then nothing.
+  const until = (last: number, extra: Partial<Data> = {}) =>
+    book(
+      [...Array.from({ length: last + 20 }, (_, i) => entry(shiftDay("2026-11-11", i), 300))].filter((e) => e.date <= `2026-12-${pad(last)}`),
+      { budget: 3100000, ...extra }
+    )
+  const plan = (data: Data, today: string) => budgetPlan(data, "2026-12", today)!
+  const kept = plan(until(20), "2026-12-21")
+  const away = plan(until(14), "2026-12-21")
+  assert.deepEqual(
+    [kept.blank, away.blank],
+    [
+      { days: 0, cost: 0 },
+      { days: 6, cost: 180000 },
+    ]
+  )
+  assert.equal(away.perDay, kept.perDay, "the same as with those days written down")
+  assert.equal(away.left, kept.left + 180000, "what's left goes by what's written")
+  assert.equal(dayLine(until(14), "2026-12-21", "2026-12-21").detail, "₱26,800 left in December by what's written, with 6 blank days")
+  assert.equal(plan(until(14), "2026-12-18").blank.days, 0, "three days may have been quiet ones")
+  assert.equal(plan(until(14, { quiet: ["2026-12-17"] }), "2026-12-21").blank.days, 0, "and so may this")
+  assert.equal(plan({ ...until(14), checks: [{ id: "c", of: "cash", date: "2026-12-21", at: 1, amount: 1 }] }, "2026-12-21").blank.days, 0, "a balance says what was missing")
+  // Begun in the month before: the days of this month count, at what a day took before the gap.
+  assert.deepEqual(plan(until(-5), "2026-12-05").blank, { days: 4, cost: 120000 })
+})
+
+test("the last day written down", () => {
+  const data = book([entry("2026-12-03", 100), entry("2026-12-20", 100)], { quiet: ["2026-12-05"] })
+  assert.deepEqual([lastWritten(data, "2026-12-10"), lastWritten(data, "2026-12-05"), lastWritten(data, "2026-12-01")], ["2026-12-05", "2026-12-03", null])
 })
 
 test("limits bigger than what an overspent month left don't push the rest below zero", () => {
@@ -148,9 +250,7 @@ test("one word you've used by itself names the item, places first", () => {
   assert.deepEqual(items, ["grab", "grab", "puregold", "food", "dog food", "wooden picture frame"])
 })
 
-test("people: balances run both ways and a payback never becomes income", () => {
-  const back = payback(entry("2026-12-05", 3500, "ana"), { name: "Ana", balance: 300000 })
-  assert.deepEqual([back.income, back.category, back.people], [true, "income", [{ name: "Ana", amount: 300000 }]])
+test("people: balances run both ways", () => {
   const [mama] = peopleOf([
     entry("2026-12-01", 500, "borrowed from mama", { income: true, category: "income", people: [{ name: "Mama", amount: 50000 }] }),
     entry("2026-12-02", 200, "paid mama", { category: "other", people: [{ name: "mama", amount: 20000 }] }),
@@ -163,10 +263,10 @@ test("cash in hand starts from the balance you typed, and says what the log miss
   const data = book(entries)
   assert.deepEqual(cashNow(data, "2026-12-03"), { amount: 1850000, known: false, since: null })
   const check = { id: "c1", of: "cash" as const, date: "2026-12-03", at: 1000, amount: 1800000 }
-  assert.equal(unlogged(data, check, "2026-12-03"), null, "the first balance has nothing to compare with")
+  assert.equal(unwritten(data, check), null, "the first balance has nothing to compare with")
   const later = { ...data, checks: [check], entries: [...entries, { ...entry("2026-12-03", 300), createdAt: 2000 }, { ...entry("2026-12-02", 50), createdAt: 3000 }] }
   assert.deepEqual(cashNow(later, "2026-12-04"), { amount: 1770000, known: true, since: "2026-12-03" }, "a late entry for an earlier day was already in the balance")
-  assert.equal(unlogged(later, { ...check, id: "c2", at: 5000, date: "2026-12-04", amount: 1750000 }, "2026-12-04"), 20000)
+  assert.equal(unwritten(later, { ...check, id: "c2", at: 5000, date: "2026-12-04", amount: 1750000 })?.out, 20000)
   assert.equal(savingsNow(data, "2026-12-03").amount, 100000)
 })
 
@@ -254,7 +354,7 @@ test("the balance typed last is the one that counts, even if the clock was set b
 test("logging what a balance found missing doesn't take it off twice", () => {
   const check = { id: "b", of: "cash" as const, date: "2026-12-10", at: 20_000, amount: 850000 }
   const before = addEntries(withCheck(book([]), { ...check, id: "a", at: 10_000, amount: 1000000 }), [{ ...entry("2026-12-10", 500), createdAt: 11_000 }])
-  assert.equal(unlogged(before, check, "2026-12-10"), 100000)
+  assert.equal(unwritten(before, check)?.out, 100000)
   const missing = { ...entry("2026-12-10", 1000, "not logged"), createdAt: 25_000 }
   const typed = addEntries(withCheck(before, check), [{ ...entry("2026-12-10", 50), createdAt: 21_000 }])
   const after = logMissing(typed, missing, "b")

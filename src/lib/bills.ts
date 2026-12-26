@@ -4,11 +4,10 @@
 import { between, bookOf, total, type Book, type Spend } from "./book.ts"
 import { keyOf } from "./categories.ts"
 import { dayInMonth, dayNumber, dayOf, daysBetween, daysIn, fromDayNumber, monthOf, shiftDay, shiftMonth } from "./dates.ts"
-import { capitalize } from "./format.ts"
 import { goalNamed, savingsOf } from "./goals.ts"
 import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "./model.ts"
-import { itemKeys, nameWords } from "./items.ts"
-import { isMonthName } from "./when.ts"
+import { itemKeys, itemName, nameWords } from "./items.ts"
+import { isMonthName } from "./line/when.ts"
 import { MARKETS, alsoCalled, fold, wordsOf } from "./words.ts"
 
 /** A goal as a bill sees it: what's in it, and what the budget still keeps back for it up to its date. */
@@ -35,6 +34,7 @@ export type Bill = {
   item?: string // entries about this pay it too, whatever the bill is called (see PlannedBill)
   since?: number // for a single payment: when it was written down. What was bought before that isn't it
   pot?: Pot // the goal it's paid from (see `comingBills`)
+  plan?: PlannedBill // the one you added
 }
 
 /** Days from one payment to the next, how far a payment may sit from its due date, and how many make a pattern. */
@@ -108,14 +108,18 @@ export function usualDay(days: readonly number[]): number {
 
 type Fit = { every: Cadence; due: string; miss: number }
 
-/** Fits one due date to the payments, or null when they don't keep this cadence. `days` is oldest first. */
-function fit(days: readonly number[], every: Cadence): Fit | null {
-  const { days: step, off } = TIMING[every]
+/**
+ * Fits one due date to the payments, or null when they don't keep this cadence. `days` is oldest first. One payment of a bill
+ * by its name (`named`) may be days early or late when the others keep the date: rent paid before the holidays is still rent.
+ */
+function fit(days: readonly number[], every: Cadence, named = false): Fit | null {
+  const { days: step, off, least } = TIMING[every]
   const turns = [0]
   for (let i = 1; i < days.length; i++) {
     const gap = days[i] - days[i - 1]
     if (gap < step / 2) return null
-    turns.push(turns[i - 1] + Math.round(gap / step))
+    // Halfway between two dates a bill is late for the first one, not early for the next.
+    turns.push(turns[i - 1] + Math.max(1, Math.round(gap / step - (named && isLong(every) ? 0.15 : 0))))
   }
   // One payment in four may be missing: forgotten, or paid by someone else that time.
   const last = turns[turns.length - 1]
@@ -126,7 +130,7 @@ function fit(days: readonly number[], every: Cadence): Fit | null {
   const starts = days.map((d, i) => d - turns[i] * step)
   const start = (middle(starts) - middle(starts.map((s) => -s))) / 2
   const misses = starts.map((s) => Math.abs(s - start))
-  if (Math.max(...misses) > off + DRIFT) return null
+  if (misses.filter((m) => m > off + DRIFT).length > (named && isLong(every) && days.length > least ? 1 : 0)) return null
   const next = Math.round(start + (last + 1) * step)
   // Of a bill paid twice a month, only every other payment shares the next one's date.
   const alike = every === "halfmonth" ? days.filter((_, i) => (last - turns[i]) % 2) : days
@@ -254,10 +258,13 @@ function planned(plan: PlannedBill, book: Pick<Book, "payments" | "savings">, to
   const payments = [...during(book.payments), ...putAside]
     .filter((s) => s.amount > 0 && pays(s) && !(plan.times === 1 && used.has(s.id)))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-  const paidOn = (date: string) => payments.findLast((s) => Math.abs(daysBetween(date, s.date)) <= near)?.date
-  let last = paidOn(at(now)) ?? paidOn(at(now - 1)) ?? null
+  // A payment is for the date it comes at most `near` days before, however late it is: until as long before the next one.
+  const paidOn = (k: number) => payments.findLast((s) => plan.times === 1 || (s.date >= shiftDay(at(k), -near) && s.date < shiftDay(at(k + 1), -near)))?.date
+  let last = paidOn(now) ?? paidOn(now - 1) ?? null
   let next = Math.max(now, 0) // never before the date you gave
-  for (let paid = paidOn(at(next)); paid && next < times; paid = paidOn(at(++next))) last = paid
+  // One left open isn't waited for once the one after it is paid.
+  if (next < times - 1 && !paidOn(next) && paidOn(next + 1)) next++
+  for (let paid = paidOn(next); paid && next < times; paid = paidOn(++next)) last = paid
   const once = plan.times === 1 && last ? payments.find((s) => s.date === last) : undefined
   if (once) used.add(once.id)
   if (next < times && daysBetween(at(next), today) > LATE_DAYS) next++
@@ -284,11 +291,25 @@ function planned(plan: PlannedBill, book: Pick<Book, "payments" | "savings">, to
     change: null,
     times: plan.times ?? null,
     left: plan.times ? times - Math.min(next, times) : null,
+    plan,
     ...own,
   }
 }
 
 type Payment = { date: string; amount: number; moved: number; spend: Spend }
+
+/** Two payments a few days apart that come to the usual price are one: rent paid 3,000 on the 3rd and the rest on the 7th. */
+function joined(all: readonly Payment[]): Payment[] {
+  const price = middle(all.map((p) => p.amount))
+  const out: Payment[] = []
+  for (const p of all) {
+    const before = out.at(-1)
+    const halves = before && Math.max(before.amount, p.amount) < price * 0.8 && Math.abs(before.amount + p.amount - price) <= price * 0.05 && daysBetween(before.date, p.date) <= 10
+    if (halves) out[out.length - 1] = { ...p, amount: before.amount + p.amount, moved: before.moved + p.moved }
+    else out.push(p)
+  }
+  return out
+}
 
 /** Payments by item, oldest first, one a day. An entry dated later this month counts: its money is in the month's total. */
 function paymentsByItem(spends: readonly Spend[], end: string): Map<string, Payment[]> {
@@ -319,7 +340,8 @@ function paymentsByItem(spends: readonly Spend[], end: string): Map<string, Paym
  * - **Food, groceries, transport:** never a bill by itself. A fixed price once a month or rarer is worth a question.
  * - **Anything else** (a gym, a haircut): a bill when it comes once a month or rarer. Twice a month or more is a question.
  */
-function readBill(item: string, all: readonly Payment[], today: string, answered: boolean): { bill: Bill; strength: number } | null {
+function readBill(item: string, paid: readonly Payment[], today: string, answered: boolean): { bill: Bill; strength: number } | null {
+  const all = joined(paid)
   const latest = all[all.length - 1]
   const { category, base } = latest.spend
   const everyday = EVERYDAY.has(base)
@@ -331,12 +353,17 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
   const recent = (every: Cadence) => (every === "week" ? days : days.slice(-6))
   let best: Fit | null = null
   for (const every of Object.keys(TIMING) as Cadence[]) {
-    const found = days.length > 1 ? fit(recent(every), every) : null
+    // A bill at one price can move to another day for good: then its last three say when it comes.
+    const moved = named && every === "month" && days.length > 3 && spread(all.slice(-4).map((p) => p.amount)) <= 0.075
+    const found = days.length > 1 ? (fit(recent(every), every, named) ?? (moved ? fit(days.slice(-3), every) : null)) : null
     if (found && (!best || found.miss < best.miss)) best = found
   }
-  if (!best && !answered && all.length > 1) return null
+  // One by its name whose dates moved about isn't dropped without a word: it becomes a question, and its money stays counted.
+  const lost = !best && !answered && all.length > 1
+  if (lost && (!named || everyday || all.length < 4)) return null
   const { every, due } = best ?? guess(days, item)
   const { days: step, off, least } = TIMING[every]
+  if (lost && !isLong(every)) return null
   if (daysBetween(latest.date, today) > step * 1.5 + off) return null
 
   const amounts = all.slice(-6).map((p) => p.amount)
@@ -354,14 +381,14 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
   const long = isLong(every)
   // Without a bill's name, two buys a year apart are chance, and a price that moves needs one payment more.
   const enough = named ? count >= least : long && !everyday && count >= Math.max(3, least + (fixed ? 0 : 1))
-  const sure = answered || enough
+  const sure = answered || (enough && !lost)
   if (!sure && all.length > 1) {
     const ask = named ? count >= (long ? 2 : least - 1) : fixed && (long || !everyday) && count >= (long && !everyday ? 2 : least)
     if (!ask) return null
   }
   const bill: Bill = {
     key: item,
-    name: capitalize(item),
+    name: itemName(item),
     // After a new price the last payment says more than the ones before it.
     amount: price,
     ...(whole > price ? { whole } : {}),
@@ -465,8 +492,7 @@ export function mayHavePaid(data: Data, entry: Entry, today: string): { plan: Pl
   const bills = billsOf(data, today)
   if (bills.some((b) => paymentOf(b)(spend))) return
   const bill = bills.find((b) => b.source === "planned" && !b.paid && b.amount === spend.amount && Math.abs(daysBetween(b.due, spend.date)) <= nearDays(b.every))
-  const plan = bill && data.planned?.find((p) => p.name === bill.name)
-  return plan && { plan, item: spend.item }
+  return bill?.plan && { plan: bill.plan, item: spend.item }
 }
 
 /** Your bills, soonest due first: the ones you added, and the ones the entries are sure about. A finished one stays for its last month. */
@@ -476,9 +502,15 @@ export function billsOf(data: Data, today: string): Bill[] {
   return [...here, ...look(data, plans, today).filter((b) => b.sure)].sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : b.amount - a.amount))
 }
 
+/** Tells one bill from another: two you added can share a name. */
+export const billId = (b: Bill) => b.plan?.id ?? b.key
+
+/** What Tally found by itself, sure or not. */
+export const foundBills = (data: Data, today: string): Bill[] => look(data, plansOf(data, today), today)
+
 /** Up to three items worth asking about, strongest first. Your answer goes in `data.bills`, and it's never asked again. */
 export const maybeBills = (data: Data, today: string): Bill[] =>
-  look(data, plansOf(data, today), today)
+  foundBills(data, today)
     .filter((b) => !b.sure)
     .slice(0, 3)
 
@@ -496,7 +528,7 @@ export const likelyBills = (data: Data, today: string): Bill[] => look(data, pla
 export type Due = { bill: Bill; date: string; amount: number; hand: number; held: number }
 
 /** Payments soonest first, with what goals hold for them taken off, each peso once. */
-function payable(list: readonly { bill: Bill; date: string }[]): Due[] {
+export function payable(list: readonly { bill: Bill; date: string }[]): Due[] {
   const left = new Map<string, number>()
   return [...list]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.bill.amount - a.bill.amount))
@@ -562,17 +594,7 @@ export function comingBills(data: Data, today: string): Bill[] {
 /** What to call bills that take `due` in all: "likely bills" while Tally isn't sure of any of them. */
 export const billWord = (due: number, likely: number) => (due === likely ? "likely bills" : "bills")
 
-/** The same for the rest of this month. */
+/** Every payment still to come this month. */
 export const dueThisMonth = (bills: readonly Bill[], today: string): Due[] => dueBetween(bills, today, monthEnd(today))
-
-/** Every payment that falls in a later month. Payments due before it count as made, so an installment stops when it should. */
-export function dueIn(bills: readonly Bill[], month: string): Due[] {
-  const list: { bill: Bill; date: string }[] = []
-  for (const bill of bills) {
-    let left = bill.left ?? Infinity
-    for (let k = 0, date = bill.due; left > 0 && monthOf(date) <= month; date = dateAt(bill.every, bill.due, ++k), left--) list.push({ bill, date })
-  }
-  return payable(list).filter((d) => monthOf(d.date) === month)
-}
 
 export const dueTotal = (bills: readonly Bill[], today: string): number => total(dueThisMonth(bills, today))

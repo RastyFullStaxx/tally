@@ -1,8 +1,9 @@
 // What a piece of advice is, and the small words every rule uses to write one.
-import { capitalize, formatPesoWhole as pesos, roundDown } from "../format.ts"
+import { formatPesoWhole as pesos, roundDown } from "../format.ts"
 import type { Bill, Due } from "../bills.ts"
 import { shiftDay, shortDate } from "../dates.ts"
 import { goalNamed } from "../goals.ts"
+import { itemName } from "../items.ts"
 import { othersShare, type BudgetRow, type Entry, type SavingGoal } from "../model.ts"
 import type { Facts } from "./facts.ts"
 import type { FactId } from "./sources.ts"
@@ -14,7 +15,7 @@ export type GoalDraft = Pick<SavingGoal, "name" | "amount" | "by" | "each" | "ag
 
 export type Action =
   | { type: "budget"; amount?: number; limits?: BudgetRow["limits"] } // the budget sheet, filled in
-  | { type: "bills" }
+  | { type: "bills"; add?: boolean }
   | { type: "stop"; key: string } // a subscription you no longer pay
   | { type: "goals"; id?: string; goal?: GoalDraft } // a goal, or the form for one, filled in
   | { type: "loosen"; id: string; amount: number } // moves money out of a goal, and leaves it in savings for none
@@ -46,7 +47,7 @@ export type Card = {
   reason: string
   action: { label: string; do: Action } | null
   why: Line[]
-  figure?: number // the one it turns on: a card that was seen comes back when this moves
+  figure?: number // the one in the headline, which the rows behind it have to add up to
   saves?: boolean // it asks to put money aside. Only one such card shows at a time
   fact?: FactId
   bill?: string // the bill it's about, so two cards don't say the same one
@@ -78,8 +79,14 @@ export function payLine(bill: Bill, entries: readonly Entry[], day = "") {
   const shared = sharedAs(bill, entries)
   return line(bill.name.toLowerCase(), shared ? bill.whole! : bill.amount, [day, shared, from].filter(Boolean).join(" "))
 }
-/** Names in a card stay short: a note can be a whole sentence. */
-export const short = (name: string, most = 18) => capitalize(name.length > most ? `${name.slice(0, most - 1).trimEnd()}…` : name)
+/** Names in a card stay short: a note can be a whole sentence. Cut after a word, unless that leaves next to nothing. */
+export const short = (name: string, most = 18) => {
+  const whole = itemName(name)
+  if (whole.length <= most) return whole
+  const cut = whole.slice(0, most)
+  const at = cut.lastIndexOf(" ")
+  return `${at >= most / 2 ? cut.slice(0, at) : cut.slice(0, most - 1).trimEnd()}…`
+}
 /** Ends a sentence, also one that ends in a shortened name. */
 export const stop = (text: string) => (text.endsWith("…") ? text : `${text}.`)
 export const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`
@@ -133,7 +140,8 @@ export function rows(all: readonly { name: string; amount: number }[], most: num
 }
 
 /** Bills that are easy to stop. */
-export const SUBSCRIPTION = /\b(netflix|spotify|youtube|icloud|disney|hbo|max|prime|viu|vivamax|apple|chatgpt|claude|canva|adobe|capcut|xbox|playstation|notion|dropbox|google one|gym)\b/i
-/** Lending apps, which have rules of their own. A home loan or a loan from SSS doesn't fall under those. */
-export const LENDING_APP = /\b(gloan|sloan|billease|tala|cashalo|juanhand|digido|mocamoca)\b/i
+export const SUBSCRIPTION =
+  /\b(netflix|spotify|youtube|icloud|disney|hbo|prime|viu|vivamax|crunchyroll|apple music|apple tv|microsoft|figma|grammarly|chatgpt|claude|canva|adobe|capcut|xbox|playstation|notion|dropbox|google one|gym)\b/i
+/** Lending and pay-later apps, which have rules of their own. A home loan or a loan from SSS doesn't fall under those. */
+export const LENDING_APP = /\b(gloan|ggives|sloan|\w*paylater|billease|atome|tala|cashalo|juanhand|digido|mocamoca)\b/i
 export const CREDIT_CARD = /\bcredit card\b/i

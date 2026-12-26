@@ -1,30 +1,33 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react"
 
-import { saveGoal } from "@/app/actions"
+import { saveGoal } from "@/app/edits"
 import { Art } from "@/components/category"
-import { EntryRow } from "@/components/EntryRow"
 import { GoalRow, pictureOf } from "@/components/GoalRow"
 import { DownIcon } from "@/components/icons"
 import { PlusIcon } from "@/components/icons-more"
 import { Pictures, pictureFor } from "@/components/Pictures"
 import { Bar } from "@/components/ui/Bar"
+import { RowButton } from "@/components/ui/Card"
 import { Button } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
-import { BigPeso, Field, PesoField } from "@/components/ui/Field"
+import { BigPeso, Field, PesoField, Select } from "@/components/ui/Field"
 import { Hero } from "@/components/ui/Hero"
 import type { GoalDraft } from "@/lib/advice/card"
 import { reachText } from "@/lib/advice/saving"
 import { bookOf } from "@/lib/book"
 import { cx } from "@/lib/cx"
-import { dayInMonth, fullDate, monthName, monthOf, shiftDay, shiftMonth, shortDate } from "@/lib/dates"
+import { dayInMonth, fullDate, monthName, monthOf, shiftDay, shiftMonth } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { flowsOf, needOf, replanned, savingsOf, startOf, type GoalState } from "@/lib/goals"
-import { intoGoal, withAside, withGoal, withoutGoal } from "@/lib/ledger"
-import { isDay, type Data, type SavingGoal } from "@/lib/model"
-import { parseAmount } from "@/lib/parse"
-import { Frame } from "@/sheets/Frame"
+import { replanned, restoreGoal } from "@/lib/goal-plans"
+import { flowsOf, needOf, savingsOf, startOf, type GoalState } from "@/lib/goals"
+import { withGoal } from "@/lib/ledger"
+import { intoGoal, withAside, withoutGoal } from "@/lib/changes"
+import { isDay, isSaving, type Data, type SavingGoal } from "@/lib/model"
+import { fold } from "@/lib/words"
+import { parseAmount } from "@/lib/line/amounts"
+import { Frame, openFrom } from "@/sheets/Frame"
 import { change, currentData } from "@/store/notebook"
-import { hush, openSheet, say, writeLine } from "@/store/ui"
+import { openSheet, say, undo, writeLine } from "@/store/ui"
 
 const line = (word: string, centavos: number, rest: string) => writeLine(`${word} ${Math.round(centavos / 100)} ${rest}`.trim())
 
@@ -63,18 +66,14 @@ export function GoalsSheet({ data, today, id, add, draft }: { data: Data; today:
           When money comes in, suggest
           <span className="block text-small text-faint">Only suggested. Nothing is logged by itself.</span>
         </span>
-        <select
-          value={data.aside ?? ""}
-          onChange={(e) => change((d) => withAside(d, Number(e.target.value) || undefined, Date.now()))}
-          className="h-11 appearance-none rounded-control bg-press px-3 text-ink"
-        >
+        <Select value={data.aside ?? ""} onChange={(e) => change((d) => withAside(d, Number(e.target.value) || undefined, Date.now()))} className="w-32 shrink-0">
           <option value="">What fits</option>
           {[5, 10, 15, 20, 25, 30, 40, 50].map((n) => (
             <option key={n} value={n}>
               {n}% of it
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <p className="mt-4 text-small text-faint">Tally only keeps count. Moving the money into a bank or a jar is up to you, and typing savings balance with what's there puts the count right.</p>
     </Frame>
@@ -89,7 +88,10 @@ function GoalPage({ state, data, today, onBack, onEdit }: { state: GoalState; da
   const next = need > put ? need - put : state.pace || 50000
   const finish = () => {
     change((d) => withGoal(d, { ...goal, done: today, at: Date.now() }))
-    say(`${goal.name} is finished.${saved > 0 ? " What's left stays in your savings." : ""}`, { label: "Undo", run: () => (change((d) => withGoal(d, { ...goal, at: Date.now() })), hush()) })
+    say(
+      `${goal.name} is finished.${saved > 0 ? " What's left stays in your savings." : ""}`,
+      undo(() => change((d) => withGoal(d, { ...goal, at: Date.now() })))
+    )
   }
   return (
     <Frame title={goal.name} back={onBack} action={{ label: "Edit", run: onEdit }} tall>
@@ -132,7 +134,16 @@ function GoalPage({ state, data, today, onBack, onEdit }: { state: GoalState; da
             return (
               entry && (
                 <li key={m.id} className="border-b border-rule">
-                  <EntryRow entry={entry} onOpen={(e) => openSheet({ kind: "entry", entry: e })} note={shortDate(m.date)} amount={`${m.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(m.amount))}`} />
+                  {/* The page says which goal, so a row only says what differs. */}
+                  <RowButton onClick={() => openFrom({ kind: "goals", id: goal.id }, entry)}>
+                    <span className="min-w-0 flex-1">
+                      {fullDate(m.date, today)}
+                      <span className="block truncate text-small text-faint">
+                        {isSaving(entry) ? [m.amount < 0 && "Taken out", fold(entry.note) !== fold(goal.name) && entry.note].filter(Boolean).join(", ") : `Paid for ${entry.note || "something"}`}
+                      </span>
+                    </span>
+                    <span className={cx("shrink-0 text-body font-medium money", m.amount > 0 && "text-lime")}>{`${m.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(m.amount))}`}</span>
+                  </RowButton>
                 </li>
               )
             )
@@ -223,17 +234,12 @@ function GoalForm({ was, draft, data, today, onDone }: { was?: GoalState; draft?
   }
   const remove = () => {
     if (!goal) return
-    // The goal that takes the rest can get a part of this one, so an undo puts both back.
-    const before = currentData().goals?.filter((g) => g.id === goal.id || g.rest) ?? [goal]
+    const before = currentData()
     change((d) => withoutGoal(d, goal.id, Date.now()))
-    const stays = currentData().goals?.some((g) => g.id === goal.id)
-    const kept = goal.done
-      ? `Your savings still count what ${goal.name} had before Tally. Type savings balance and what's there, and it can go.`
-      : `${goal.name} is kept as finished, with what was there before Tally.`
-    say(stays ? kept : `${goal.name} removed. What was put aside stays in your savings.`, {
-      label: "Undo",
-      run: () => (change((d) => before.reduce((next, g) => withGoal(next, { ...g, at: Date.now() }), d)), hush()),
-    })
+    say(
+      `${goal.name} removed. What was put aside stays in your savings.`,
+      undo(() => change((d) => restoreGoal(d, before, goal.id, Date.now())))
+    )
     openSheet({ kind: "goals" })
   }
 

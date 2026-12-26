@@ -1,13 +1,13 @@
 // Questions a person would ask someone who knows their money, answered from the notebook with the sums shown. Only the ones
 // it can answer today are offered, so an answer is never "not enough data".
 import { billsOf, billWord, comingBills, dateAt, dueBetween } from "../bills.ts"
+import { aMonth } from "../bills-ahead.ts"
 import { between, total, type Spend } from "../book.ts"
 import { dayOf, daysBetween, longDate, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
 import { completeness, ENOUGH_DAYS, forecastMonth, MOST_DAYS } from "../forecast.ts"
 import { formatPesoWhole as pesos, roundDown } from "../format.ts"
-import type { Cadence } from "../model.ts"
-import { billRows, budgetDay, days, dueOn, dueRow, keptApart, list, nameOf, row, payWaits, rows, short, thenDue, untilPay, up, type Line } from "./card.ts"
-import { fullMonths, type Facts } from "./facts.ts"
+import { billRows, budgetDay, days, dueOn, dueRow, keptApart, LENDING_APP, list, nameOf, row, payWaits, rows, short, thenDue, untilPay, up, type Line } from "./card.ts"
+import { fullMonths, isStale, topItems, type Facts } from "./facts.ts"
 import { surprisesOf, trim } from "./habits.ts"
 import { isOff, perDay, runsOut } from "./safety.ts"
 import { dayCost, inGoal, LEAST, nextGoal, reachText, restOfToday, spare } from "./saving.ts"
@@ -16,7 +16,11 @@ import { dayCost, inGoal, LEAST, nextGoal, reachText, restOfToday, spare } from 
 export type Reply = { headline: string; detail: string; sums: Line[]; ask?: string }
 export type Question = { id: string; ask: string; reply: Reply }
 
-const PER_MONTH: Record<Cadence, number> = { week: 52 / 12, fortnight: 26 / 12, halfmonth: 2, month: 1, quarter: 1 / 3, year: 1 / 12 }
+const tooBlank = ({ cash, unwritten }: Facts): Reply => ({
+  headline: "Too much is blank to tell",
+  detail: `${days(unwritten)} in a row have nothing written since ${longDate(cash.since!)}. Type balance and what you have, then ask again.`,
+  sums: [["Counted from", longDate(cash.since!)], ["In hand by the log", pesos(cash.amount)]], // prettier-ignore
+})
 
 /**
  * Whether what's in hand lasts until pay comes, and what each day can take. Needs a balance you typed. Without a payday it's
@@ -28,6 +32,7 @@ function lasts(f: Facts): Reply | null {
   if (isOff(f)) return { headline: "The count is below zero, so it can't tell", detail: "Type balance and what you have in hand, then ask again.", sums: [["Counted from", longDate(cash.since!)], ["In hand by the log", pesos(cash.amount)]] } // prettier-ignore
   const out = runsOut(f)
   // Days nobody logged only make needs look smaller: a no still holds, and a yes doesn't.
+  if (!out && isStale(f)) return tooBlank(f)
   if (!out && f.complete.share < ENOUGH_DAYS) return null
   const { payday, after } = ahead
   const until = untilPay(f)
@@ -85,13 +90,15 @@ function lastPay(f: Facts): Reply | null {
   if (spent <= 0) return null
   const by = new Map<string, number>()
   for (const s of spends) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
-  const all = [...by].map(([c, amount]) => ({ name: nameOf(f, c), amount })).sort((a, b) => b.amount - a.amount)
-  const top = all.filter((c) => c.amount > 0).slice(0, 2)
+  const all = [...by].map(([c, amount]) => ({ key: c, name: nameOf(f, c), amount })).sort((a, b) => b.amount - a.amount)
+  // "Other" says nothing. What's biggest in it does: the money sent home, a gift.
+  const [other] = topItems(spends.filter((s) => s.category === "other"), 1) // prettier-ignore
+  const top = all.filter((c) => c.amount > 0).slice(0, 2).map((c) => (c.key === "other" && other ? short(other.item, 24) : c.name).toLowerCase()) // prettier-ignore
   const early = total(spends.filter((s) => daysBetween(pay.last.date, s.date) <= 3))
   const saved = total(between(f.book.savings, pay.last.date, f.today).filter((s) => s.amount > 0))
   return {
     headline: spent < came ? `${pesos(spent)} of ${pesos(came)} so far` : `All ${pesos(came)} of it${spent > came ? `, and ${pesos(spent - came)} more` : ""}`,
-    detail: `${pay.sinceDays > 3 ? `${pesos(early)} went in the first 4 days. ` : ""}Most was ${list(top.map((c) => c.name.toLowerCase()))}.`,
+    detail: `${pay.sinceDays > 3 ? `${pesos(early)} went in the first 4 days. ` : ""}Most was ${list(top)}.`,
     sums: [["Came in", `${pesos(came)}, ${shortDate(pay.last.date)}`], ...rows(all, 6), ...row("Put aside", saved)],
   }
 }
@@ -134,12 +141,26 @@ function changed(f: Facts): Reply | null {
 function owing(f: Facts): Reply | null {
   const installments = f.bills.filter((b) => b.left && b.times && b.times > 1)
   const people = f.people.filter((p) => p.balance < 0)
-  if (!installments.length && !people.length) return null
+  // Nobody told Tally when these end, so it can't say what's left of them, and leaving them out would say there's nothing.
+  const open = aMonth(f.bills.filter((b) => LENDING_APP.test(b.name) && !installments.includes(b)))
+  const apps = open.length === 1 ? short(open[0].bill.name) : `${open.length} loan apps`
+  if (!installments.length && !people.length)
+    return !open.length
+      ? null
+      : {
+          headline: `${pesos(total(open))} a month to ${apps}`,
+          detail: `Add how many payments are left to ${open.length === 1 ? "it" : "each"}, and Tally counts them down.`,
+          sums: rows(open.map((o) => ({ name: short(o.bill.name, 24), amount: o.amount })), 8), // prettier-ignore
+        }
   const [left, borrowed] = [total(installments.map((b) => ({ amount: b.amount * b.left! }))), -total(people.map((p) => ({ amount: p.balance })))]
   const last = installments.map((b) => ({ name: b.name, date: dateAt(b.every, b.due, b.left! - 1) })).sort((a, b) => (a.date < b.date ? 1 : -1))[0]
   return {
     headline: `${pesos(left + borrowed)} in all`,
-    detail: last ? `${short(last.name)} ends last, around ${monthName(last.date)} ${last.date.slice(0, 4)}.` : "No installments, only what's between you and others.",
+    detail: open.length
+      ? `And ${pesos(total(open))} a month to ${apps}, with no end set. Add how many payments are left, and Tally counts them too.`
+      : last
+        ? `${short(last.name)} ends last, around ${monthName(last.date)} ${last.date.slice(0, 4)}.`
+        : "No installments, only what's between you and others.",
     sums: rows(
       [...installments.map((b) => ({ name: `${short(b.name, 20)}, ${b.left} left`, amount: b.amount * b.left! })), ...people.map((p) => ({ name: p.name || "The others", amount: -p.balance }))],
       8
@@ -169,10 +190,7 @@ function comingUp(f: Facts): Reply | null {
 
 /** How much of a month is gone before it starts: bills against usual income, or against the budget. */
 function spokenFor(f: Facts): Reply | null {
-  const monthly = comingBills(f.data, f.today)
-    .filter((b) => b.left !== 0 && b.times !== 1)
-    .map((bill) => ({ bill, amount: bill.amount * PER_MONTH[bill.every] }))
-    .sort((a, b) => b.amount - a.amount)
+  const monthly = aMonth(comingBills(f.data, f.today)).sort((a, b) => b.amount - a.amount)
   const fixed = Math.round(total(monthly))
   const [of, what] = f.usual && f.usual.income > 0 ? [f.usual.income, "a usual month's income"] : f.plan ? [f.plan.amount, "the budget"] : [0, ""]
   if (!fixed || !of) return null
@@ -202,6 +220,8 @@ function runway(f: Facts): Reply | null {
 function without(f: Facts): Reply | null {
   // The first of a weekly shop isn't one: the same thing came again.
   const again = (s: Spend) => f.book.spends.some((o) => o.item === s.item && o.date > s.date && daysBetween(s.date, o.date) <= 28 && o.amount * 2 >= s.amount)
+  // In the first four weeks everything is new, so nothing can be called a one-off yet.
+  if (!f.window) return null
   const big = f.odd.filter((s) => s.date.startsWith(f.month) && !again(s)).sort((a, b) => b.amount - a.amount)[0]
   if (!big || big.amount < 100000) return null
   const rest = f.now.spent - big.amount
@@ -238,14 +258,15 @@ function goalWhen(f: Facts): Reply | null {
 /** What could be put aside today without touching what the days until pay need. */
 function saveNow(f: Facts): Reply | null {
   const free = spare(f)
+  if (free === null && f.cash.known && isStale(f)) return tooBlank(f)
   if (free === null || f.basics === null) return null
   const { payday, dueTotal, after, days: ahead } = f.ahead
   const until = untilPay(f)
   const each = dayCost(f)
   const usual = each > f.basics
   const now = restOfToday(f)
-  const need = dueTotal + each * ahead + now + total(after)
-  const taken = `bills and ${usual ? "your usual days" : "needs"} until ${until}${after.length ? ` and ${thenDue(after)}` : ""}`
+  const need = dueTotal + each * ahead + now + total(after) + f.short
+  const taken = `bills and ${usual ? "your usual days" : "needs"} until ${until}${after.length ? ` and ${thenDue(after)}` : ""}${f.short ? ", and what the next pay is short of" : ""}`
   const half = roundDown(free / 2)
   return {
     headline: half >= LEAST ? `About ${pesos(half)} is safe to put aside` : `Not today, it's needed ${payday ? "until pay" : "for the days ahead"}`,
@@ -260,6 +281,7 @@ function saveNow(f: Facts): Reply | null {
       ...billRows(f, until),
       ...rows(after.map(dueRow), 2),
       ...row("What's left of today's needs", now),
+      ...row(`Kept for after ${until}`, f.short),
       ...row(`${usual ? "Your usual" : "Needs"} for ${days(ahead)}`, each * ahead),
       ["Free", pesos(free)],
     ],

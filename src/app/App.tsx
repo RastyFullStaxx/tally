@@ -1,10 +1,11 @@
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react"
+import { Component, Suspense, useEffect, useState, type ReactNode } from "react"
 
 import { Banners } from "@/app/Banners"
-import { loadScreens, loadSheets, preloadWhenIdle } from "@/app/chunks"
+import { later, loadScreens, loadSheets, preloadWhenIdle } from "@/app/chunks"
+import { tryAgain } from "@/app/updates"
 import { useKeyboard } from "@/app/useKeyboard"
 import { useToday } from "@/app/useToday"
-import { NoticeBar } from "@/components/NoticeBar"
+import { Heard, NoticeBar } from "@/components/NoticeBar"
 import { TabBar } from "@/components/TabBar"
 import { Button } from "@/components/ui/Button"
 import { cx } from "@/lib/cx"
@@ -13,9 +14,9 @@ import { catMoves, helpSeen, markHelpSeen } from "@/store/device"
 import { useNotebook } from "@/store/notebook"
 import { closeSheet, forgetSheet, openSheet, say, useUi } from "@/store/ui"
 
-const Budget = lazy(() => loadScreens().then((m) => ({ default: m.Budget })))
-const Insights = lazy(() => loadScreens().then((m) => ({ default: m.Insights })))
-const SheetHost = lazy(() => loadSheets().then((m) => ({ default: m.SheetHost })))
+const Budget = later(loadScreens, (m) => m.Budget)
+const Insights = later(loadScreens, (m) => m.Insights)
+const SheetHost = later(loadSheets, (m) => m.SheetHost)
 
 /** The shapes of a screen while its code arrives, so nothing jumps when it does. */
 const Skeleton = () => (
@@ -45,7 +46,7 @@ class Boundary extends Component<{ children: ReactNode; onFail?: () => void }, {
         <p className="text-body font-semibold">This part didn't open</p>
         <p className="mt-0.5 text-row text-muted">Your entries are safe.</p>
         {/* Browsers remember a failed module for the life of the page, so only a reload retries it. */}
-        <Button size="small" className="mt-3" onClick={() => location.reload()}>
+        <Button size="small" className="mt-3" onClick={() => void tryAgain()}>
           Try again
         </Button>
       </div>
@@ -57,7 +58,7 @@ class Boundary extends Component<{ children: ReactNode; onFail?: () => void }, {
 function sheetFailed() {
   closeSheet()
   forgetSheet()
-  say("This part didn't open. Your entries are safe.", { label: "Try again", run: () => location.reload() }, 10_000)
+  say("This part didn't open. Your entries are safe.", { label: "Try again", run: () => void tryAgain() }, 10_000)
 }
 
 export function App() {
@@ -102,7 +103,8 @@ export function App() {
         </main>
       )}
       <TabBar hidden={typing && keyboard} />
-      <NoticeBar />
+      <NoticeBar low={typing && keyboard} />
+      <Heard />
       {sheet && (
         <Boundary onFail={sheetFailed}>
           <Suspense fallback={null}>

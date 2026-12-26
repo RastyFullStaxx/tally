@@ -8,14 +8,16 @@ import { questions } from "../src/lib/advice/ask.ts"
 import { factsOf } from "../src/lib/advice/facts.ts"
 import { paysOf } from "../src/lib/pay.ts"
 import { advise, LIMITS, runsOut, shortlist, verdict, type Card } from "../src/lib/advice/rules.ts"
-import { billsOf, dueIn } from "../src/lib/bills.ts"
+import { billsOf } from "../src/lib/bills.ts"
+import { dueIn } from "../src/lib/bills-ahead.ts"
 import { bookOf, daysKept, type Money } from "../src/lib/book.ts"
 import { payLine, type GoalDraft } from "../src/lib/advice/card.ts"
-import { setBudget } from "../src/lib/budget.ts"
+import { setBudget } from "../src/lib/set-budget.ts"
 import { dayInMonth, monthOf, pad, shiftDay } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
 import { savingsOf } from "../src/lib/goals.ts"
-import { addEntries, outOfGoal } from "../src/lib/ledger.ts"
+import { addEntries } from "../src/lib/ledger.ts"
+import { outOfGoal } from "../src/lib/changes.ts"
 import { readLine } from "../src/lib/parse.ts"
 import { markLoans } from "../src/lib/tidy.ts"
 import type { Data, Entry, PlannedBill, SavingGoal } from "../src/lib/model.ts"
@@ -716,10 +718,110 @@ test("money that just came in gets a share moved first, and never twice", () => 
   assert.equal(kind(saved, "2026-12-16", "payday"), undefined)
 })
 
+test("what the next pay will be short of isn't free on this payday", () => {
+  // Rent and power both fall after the 30th: that pay brings less than they and the days until the 15th take.
+  const bills = { planned: [bill("Rent", 6500, "2026-12-31"), bill("Power", 2400, "2027-01-08")] }
+  const life = (first: number, second: number) =>
+    book([...daily("2026-09-20", "2026-12-15", 250), ...payOn([15], first, "2026-12-15", "2026-09-20"), ...payOn([30], second, "2026-12-15", "2026-09-20")], {
+      ...bills,
+      ...inHand("2026-12-15", 13000),
+    })
+  const even = factsOf(life(10000, 10000), "2026-12-15")
+  // 8,900 of bills and 16 days of 250, out of 10,000.
+  assert.ok(even.short >= 270000 && even.short <= 330000, `${even.short}`)
+  const said = answer(life(10000, 10000), "2026-12-15", "save")!
+  assert.ok(
+    said.sums.some(([name, sum]) => /^Kept for after/.test(name) && sum === `₱${(even.short / 100).toLocaleString()}`),
+    JSON.stringify(said.sums)
+  )
+  // The 30th that usually brings more carries them by itself.
+  assert.equal(factsOf(life(8000, 14000), "2026-12-15").short, 0)
+  assert.equal(factsOf({ ...life(10000, 10000), planned: [] }, "2026-12-15").short, 0)
+  const tight = kind({ ...life(10000, 10000), ...inHand("2026-12-15", 8000) }, "2026-12-15", "payday")!
+  assert.match(tight.headline, /^Keep ₱[\d,]+ of this pay for after 30 Dec$/)
+})
+
+test("lending apps are added up, and what's owed to them isn't left out", () => {
+  const life = (extra: Partial<Data> = {}) =>
+    book([...daily("2026-09-01", "2026-12-21", 210), ...payOn([15, 30], 9500, "2026-12-21", "2026-09-01")], {
+      planned: [bill("GLoan", 1850, "2027-01-07"), bill("SPayLater", 1240, "2027-01-16")],
+      ...extra,
+    })
+  const card = advise(factsOf(life(), "2026-12-21")).find((c) => c.kind === "loan-apps")!
+  assert.deepEqual([card.headline, card.reason], ["₱3,090 a month goes to loan apps", "That's 16% of what comes in. Each one that ends frees its part, so a new one is worth holding off."])
+  assert.equal(answer(life(), "2026-12-21", "owing")!.headline, "₱3,090 a month to 2 loan apps")
+  // With an end set it's an installment like any other.
+  const ends = life({ planned: [bill("GLoan", 1850, "2027-01-07", { times: 6 }), bill("SPayLater", 1240, "2027-01-16", { times: 3 })] })
+  assert.equal(answer(ends, "2026-12-21", "owing")!.headline, "₱14,820 in all")
+  assert.equal(kind(life({ planned: [bill("SSS loan", 1200, "2027-01-07"), bill("Rent", 5000, "2027-01-02")] }), "2026-12-21", "loan-apps"), undefined)
+})
+
+test("without a budget or a balance, the last pay says what can be afforded", () => {
+  const student = (pesos: number) => {
+    const entries = [
+      ...daily("2026-10-05", "2026-12-08", 100),
+      ...["2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"].map((d) => pay(d, 1500, "allowance")),
+    ]
+    return afford(pesos, book(entries), "2026-12-08")
+  }
+  assert.equal(student(200).verdict, "yes")
+  assert.equal(student(2000).headline, "Not from what's left of your pay")
+  assert.equal(student(200).sums[0][0], "Left of your last pay")
+})
+
+test("blank days take their share in what can be afforded too, as they do on Today", () => {
+  const life = daily("2026-10-01", "2026-12-14", 500)
+  const data = book(life, { budget: 1700000 })
+  const [name, cost] = afford(500, data, "2026-12-22").sums[1]
+  assert.equal(name, "Blank days, likely")
+  assert.match(cost, /^-₱3,\d00$/)
+})
+
+test("the first weeks have something true to say, and nothing they can't know", () => {
+  const began = "2026-12-04"
+  const life = (to: string, extra: Partial<Data> = {}) =>
+    book([...daily(began, to, 300), ...daily(began, to, 60, "jeep", { category: "transport" }), entry("2026-12-05", 2400, "puregold", { category: "groceries" })], { budget: 2000000, ...extra })
+  // What a week came to, once it's over, for three days.
+  assert.equal(kind(life("2026-12-10"), "2026-12-10", "first-week"), undefined)
+  const week = kind(life("2026-12-11"), "2026-12-11", "first-week")!
+  assert.deepEqual([week.headline, week.reason], ["Your first week came to ₱4,920", "Groceries took the most, ₱2,400, then food."])
+  assert.equal(kind(life("2026-12-14"), "2026-12-14", "first-week"), undefined)
+  // Nobody has told Tally about a rent, so "under" would be a promise.
+  const said = verdict(factsOf(life("2026-12-12"), "2026-12-12"))
+  assert.match(said.headline, /^₱5,640 of ₱20,000 so far$/)
+  assert.match(said.detail, /bills apart\. Rent or power Tally hasn't seen would come on top\.$/)
+  assert.ok(!said.ahead, "the chart draws no end either")
+  assert.equal(kind(life("2026-12-12"), "2026-12-12", "first-bills")?.action?.label, "Add a bill")
+  const rent = { planned: [bill("Rent", 6500, "2026-12-28")] }
+  assert.match(verdict(factsOf(life("2026-12-12", rent), "2026-12-12")).headline, /^Heading for/)
+  assert.equal(kind(life("2026-12-12", rent), "2026-12-12", "first-bills"), undefined)
+  // The first weekly shop isn't a one-off to think away.
+  assert.equal(answer(life("2026-12-12"), "2026-12-12", "without"), undefined)
+  // Without a budget the days so far say what one would come to.
+  const start = kind(life("2026-12-16", { budget: 0 }), "2026-12-16", "no-budget")!
+  assert.equal(start.reason, "Your days come to about ₱545, so a month is about ₱17,000. Bills come on top.")
+  assert.deepEqual(start.action!.do, { type: "budget", amount: 1700000 })
+})
+
+test("without a budget, what's in hand says what's left for a day", () => {
+  const data = book([entry("2026-12-10", 100)])
+  assert.match(dayLine(data, "2026-12-10", "2026-12-10").main, /spent in December/)
+  const known = dayLine({ ...data, ...inHand("2026-12-09", 5000) }, "2026-12-10", "2026-12-10")
+  assert.equal(known.main, "left for today")
+  assert.match(known.detail ?? "", /^₱5,000 in hand|₱4,900/)
+})
+
+test("with days missing there's never room to spare", () => {
+  const all = daily("2026-10-01", "2026-12-15", 300)
+  const gappy = all.filter((e, i) => e.date < "2026-11-10" || i % 3 !== 0)
+  assert.match(afford(1500, book(all, { budget: 2500000 }), "2026-12-15").headline, /room to spare/)
+  assert.equal(afford(1500, book(gappy, { budget: 2500000 }), "2026-12-15").headline, "Yes, going by what's left")
+})
+
 test("a day's average goes by the days there are", () => {
   const says = (from: string, today: string) => verdict(factsOf(book(daily(from, today, 209)), today)).detail
-  assert.equal(says("2026-04-27", "2026-04-28"), "About ₱209 a day so far.", "two days of April, not twenty-eight")
-  assert.equal(says("2026-03-20", "2026-04-28"), "About ₱209 a day so far.")
+  assert.equal(says("2026-04-27", "2026-04-28"), "About ₱209 a day, bills apart.", "two days of April, not twenty-eight")
+  assert.equal(says("2026-03-20", "2026-04-28"), "About ₱209 a day, bills apart.")
   const began = bookOf([entry("2026-04-27", 209)])
   assert.deepEqual([daysKept(began, "2026-04", "2026-06-10"), daysKept(began, "2026-05", "2026-06-10"), daysKept(began, "2026-06", "2026-06-10")], [4, 31, 10])
 })
@@ -881,7 +983,7 @@ test("can I afford it: the budget, the cash and the goal all get a say", () => {
   )
   // The last day of a month, and a price past any budget: still an answer, never NaN.
   const spent = canAfford(15000, factsOf(setBudget(book(entries), "2026-10", 400000, undefined, 1), "2026-12-15"))
-  assert.deepEqual([spent.headline, spent.detail], ["December's budget is used up already", "With this it would be ₱650 past it."])
+  assert.deepEqual([spent.headline, spent.detail], ["December's budget is used up already", "With this it would be ₱650 past it. A day still takes about ₱300 for needs."])
   for (const day of ["2026-12-31", "2026-12-01"]) assert.doesNotMatch(JSON.stringify(canAfford(99_999_999_900, factsOf(data, day))), /NaN|Infinity|null/)
 })
 
@@ -1258,4 +1360,28 @@ test("an installment that ended says what it frees", () => {
   const data = book([...daily("2026-10-01", "2026-12-20", 200), ...bought], { planned })
   assert.match(kind(data, "2026-12-20", "paid-off")!.reason, /₱1,500 every month/)
   assert.equal(kind(data, "2026-11-20", "paid-off"), undefined)
+})
+
+test("money counted before days that were forgotten is promised to nobody", () => {
+  // Pay twice a month, ₱300 a day, and ₱20,000 counted on the 1st. Written down until the 10th or the 18th.
+  const pays = ["2026-10-15", "2026-10-30", "2026-11-15", "2026-11-30", "2026-12-15"].map((d) => entry(d, 15000, "salary", { income: true, category: "income" }))
+  const until = (last: string, checks: Data["checks"]) =>
+    book([...Array.from({ length: 80 }, (_, i) => entry(shiftDay("2026-10-05", i), 300)).filter((e) => e.date <= last), ...pays.filter((e) => e.date <= last)], { budget: 2000000, checks })
+  const count = (date: string, at: number) => ({ id: date, of: "cash" as const, date, at, amount: 2000000 })
+  const today = "2026-12-18"
+  const kept = until("2026-12-17", [count("2026-12-01", 1)])
+  const away = until("2026-12-12", [count("2026-12-01", 1)])
+  assert.match(answer(kept, today, "lasts")!.headline, /^Yes/)
+  assert.match(answer(kept, today, "save")!.headline, /is safe to put aside$/)
+  assert.equal(afford(1000, kept, today).verdict, "yes")
+  assert.equal(answer(away, today, "lasts")!.headline, "Too much is blank to tell")
+  assert.equal(answer(away, today, "lasts")!.detail, "5 days in a row have nothing written since 1 December. Type balance and what you have, then ask again.")
+  assert.equal(answer(away, today, "save")!.headline, "Too much is blank to tell")
+  assert.deepEqual([afford(1000, away, today).verdict, afford(1000, away, today).headline], ["tight", "Yes, going by what's written"])
+  assert.equal(cards(away, today).filter((c) => c.kind === "aside" || c.kind === "payday").length, 0, "and nothing is asked for")
+  // Money that isn't there still isn't, whatever was forgotten.
+  assert.equal(afford(30000, away, today).verdict, "no")
+  // Counting it again settles it.
+  const back = until("2026-12-12", [count("2026-12-01", 1), count(today, 9e12)])
+  assert.match(answer(back, today, "save")!.headline, /is safe to put aside$/)
 })

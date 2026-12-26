@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx"
 /** A segmented control: a few exclusive choices, all visible. */
 export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void }) {
   return (
-    <div role="radiogroup" aria-label={label} className="grid rounded-control bg-press p-0.5" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+    <div role="radiogroup" aria-label={label} className="grid rounded-control bg-press p-0.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(5em, 100%), 1fr))" }}>
       {options.map((o) => {
         const on = o.value === value
         return (
@@ -37,9 +37,9 @@ export function Switch({ checked, onChange, children, hint }: { checked: boolean
         <input type="checkbox" {...{ switch: "" }} checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0" />
         <span
           aria-hidden
-          className="absolute inset-0 rounded-full bg-track transition-colors peer-checked:bg-gold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold"
+          className="absolute inset-0 rounded-full bg-off transition-colors peer-checked:bg-gold-fill peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold"
         />
-        <span aria-hidden className="absolute top-0.5 left-0.5 size-6 rounded-full bg-ink transition-transform peer-checked:translate-x-5 peer-checked:bg-on-gold" />
+        <span aria-hidden className="absolute top-0.5 left-0.5 size-6 rounded-full bg-knob transition-transform peer-checked:translate-x-5 peer-checked:bg-on-gold" />
       </span>
     </label>
   )

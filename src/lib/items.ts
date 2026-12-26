@@ -1,5 +1,6 @@
 // What an entry is about, without the details: "grab to office" and "Grab home" are both "grab". Totals by place, bill
 // detection, odd-amount checks and suggestions all group by this.
+import { capitalize } from "./format.ts"
 import { MERCHANTS, canonical, wordsOf } from "./words.ts"
 import type { Entry } from "./model.ts"
 
@@ -9,6 +10,8 @@ const placeOf = (words: string) => {
   const name = canonical(words)
   return MERCHANTS.has(name) ? name : undefined
 }
+/** An item as it's shown. A place Tally knows has a capital on each word: "mang inasal" is Mang Inasal. */
+export const itemName = (item: string) => (MERCHANTS.has(item) ? item.split(" ").map(capitalize).join(" ") : capitalize(item))
 /** The words of a note that name something: no bare numbers ("burger 150"), no quantities ("2x", "1pc"). */
 export const nameWords = (note: string) => wordsOf(note).filter((w) => (hasLetter(w) && !/^\d+(x|pc|pcs|kg|g|ml|l)?$/.test(w)) || placeOf(w))
 /** The first of these that gives something. */

@@ -16,15 +16,17 @@ import { dayLine } from "../src/lib/day.ts"
 import { ENOUGH_DAYS } from "../src/lib/forecast.ts"
 import { capitalize, roundDown } from "../src/lib/format.ts"
 import { savingsOf } from "../src/lib/goals.ts"
-import { addEntries, newEntry, outOfGoal } from "../src/lib/ledger.ts"
+import { addEntries, newEntry } from "../src/lib/ledger.ts"
+import { outOfGoal } from "../src/lib/changes.ts"
 import { canAfford } from "../src/lib/advice/afford.ts"
 import { questions } from "../src/lib/advice/ask.ts"
-import { restOfToday } from "../src/lib/advice/saving.ts"
-import type { Line } from "../src/lib/advice/card.ts"
+import { inHand, restOfToday } from "../src/lib/advice/saving.ts"
+import type { Action, Line } from "../src/lib/advice/card.ts"
 import { advise, LIMITS, shortlist, verdict } from "../src/lib/advice/rules.ts"
 import { factsOf } from "../src/lib/advice/facts.ts"
 import { EXPENSES, isExpenseId, fromSavings, isIncome, isSaving, mine, othersShare, readEntry, type Data, type Entry, type ExpenseId, type SavingGoal } from "../src/lib/model.ts"
-import { MAX_AMOUNT, readLine, readLines, readMany } from "../src/lib/parse.ts"
+import { MAX_AMOUNT } from "../src/lib/line/amounts.ts"
+import { readLine, readLines, readMany } from "../src/lib/parse.ts"
 import { peopleOf } from "../src/lib/people.ts"
 
 fc.configureGlobal(process.env.FUZZ ? { numRuns: 20_000 } : { numRuns: 1500, seed: 20261225 })
@@ -377,7 +379,7 @@ test("whatever the notebook, what's said about money lasting adds up and never c
     const [next, then] = f.pay?.coming ?? []
     if (then && /after that\.$|more than one pay/.test(answer.detail)) {
       const due = sum(dueBetween(comingBills(data, today), today, shiftDay(then, -1)).flatMap((d) => (d.date >= next ? [d.hand] : [])))
-      const leaves = cash.amount + (f.pay!.usual ?? f.pay!.last.amount) - ahead.need - due - (f.basics ?? 0) * daysBetween(next, then)
+      const leaves = (cash.known ? cash.amount : inHand(f)!) + (f.pay!.usual ?? f.pay!.last.amount) - ahead.need - due - (f.basics ?? 0) * daysBetween(next, then)
       if (/after that/.test(answer.detail)) assert.ok(price <= Math.max(leaves, 20000, f.forecast.rate || f.basics || 0), answer.detail)
       else assert.ok(price > leaves, answer.detail)
       seen.add(/after that/.test(answer.detail) ? "fits after pay" : "more than one pay")
@@ -389,7 +391,7 @@ test("whatever the notebook, what's said about money lasting adds up and never c
       let now = data
       let left = goalsShort.figure!
       for (let step = 0, next: typeof goalsShort | undefined = goalsShort; next; step++) {
-        const { do: way } = next.action!
+        const way: Action = next.action!.do
         const pots = savingsOf(now, today).goals
         if (way.type === "loosen") now = addEntries(now, outOfGoal(way.id, way.amount, today, [`out${step}`, `back${step}`], 2e6 + step))
         else if (way.type === "entry") {

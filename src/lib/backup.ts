@@ -1,10 +1,14 @@
 // Getting data out and back in: the JSON backup (and restoring it) and the CSV for spreadsheets.
 import { isEmpty, isExpense, isIncome, isLoan, isSaving, paidOfMine, spending, type Data, type Entry, type SavingGoal } from "./model.ts"
-import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
-import { pad } from "./dates.ts"
-import { count } from "./format.ts"
-import { changedAt, restoreEntries } from "./ledger.ts"
+import { budgetFor } from "./budget.ts"
+import { BUILT_IN, categoriesOf, keyOf, type Categories } from "./categories.ts"
+import { localDate, monthOf, pad } from "./dates.ts"
+import { capitalize, count, formatPeso } from "./format.ts"
+import { restoreGoal } from "./goal-plans.ts"
+import { goalOf, restOf } from "./goals.ts"
+import { changedAt, placed, restoreEntries, withPlanned } from "./ledger.ts"
 import { changed, merge, readData } from "./merge.ts"
+import { restoreCategory } from "./own-categories.ts"
 
 export type Summary = { entries: number; first: string | null; last: string | null }
 
@@ -23,14 +27,21 @@ export function toBackup(data: Data, now = new Date()): string | null {
   return JSON.stringify({ app: "tally", version: 2, exportedAt: now.toISOString(), contains: { entries, first, last }, ...data }, null, 2)
 }
 
+/** What was in a notebook and isn't here any more, besides settings. */
+export type Gone = Required<Pick<Data, "entries" | "goals" | "planned" | "checks" | "categories">>
+
 export type Restore = {
   data: Data
+  file: Data // the notebook in the file, to bring back from it what was removed here
   added: number // entries that weren't here
   updated: number // entries the file had a newer version of
-  also: string[] // what else it brings, in words: "a budget", "2 bills"
+  kept: number // entries that were changed here since, which stay as they are
+  also: string[] // what else it brings, in words: "2 bills", "Baguio trip in place of Laptop"
+  stranger: boolean // there's a notebook here and the file has nothing of it, so it may be somebody else's
   skipped: number // things in the file that can't be read. They're kept, out of every figure
   unreadable: number // how many of those weren't here already
-  deletedHere: Entry[] // entries in the file that were deleted here later; kept out unless asked for
+  gone: Gone // what the file has and was removed here later. Kept out unless it's asked for
+  made: { at: number; entries: number } | null // when the file was saved, and with how many entries
 }
 
 /** Whether one version of a thing has all that's in another. */
@@ -38,6 +49,23 @@ const holds = (more: unknown, less: unknown): boolean =>
   less && typeof less === "object" ? !!more && typeof more === "object" && Object.entries(less).every(([k, v]) => holds((more as Record<string, unknown>)[k], v)) : more === less
 /** A later change to an entry, or the same one with what an older version of the app leaves out when it saves: its goal, its category. */
 const improves = (theirs: Entry, ours: Entry) => changedAt(theirs) > changedAt(ours) || (changedAt(theirs) === changedAt(ours) && holds(theirs, ours) && !holds(ours, theirs))
+/** Whether two versions of an entry say the same, whenever each was saved. */
+const alike = (a: Entry, b: Entry) => holds({ ...a, updatedAt: 0 }, { ...b, updatedAt: 0 }) && holds({ ...b, updatedAt: 0 }, { ...a, updatedAt: 0 })
+
+/**
+ * A file from another notebook can have its own goal that takes the savings naming none. The one here goes on doing that,
+ * and what the file's goal took gets its name: "save 700" for Baguio trip isn't for Laptop, nor the other way around.
+ */
+function withItsOwnGoal(here: Data, file: Data): Data {
+  const [mine, theirs] = [restOf(here.goals ?? []), restOf(file.goals ?? [])]
+  // One that knows the goal here, or has an older version of its own, is this notebook. There the newest choice counts.
+  if (!mine || !theirs || file.goals!.some((g) => g.id === mine.id) || here.goals!.some((g) => g.id === theirs.id && g.at > theirs.at)) return file
+  return {
+    ...file,
+    goals: file.goals!.map(({ rest, ...g }) => (rest && g.id !== theirs.id ? { ...g, rest } : g)),
+    entries: file.entries.map((e) => (isSaving(e) && goalOf(e, file.goals!) === theirs.id ? { ...e, goal: theirs.id } : e)),
+  }
+}
 
 /**
  * The file without what would replace something newer here, or remove it. A setting with no time on it is from before Tally
@@ -85,22 +113,32 @@ function asAnAddition(here: Data, file: Data): Data {
   }
 }
 
-/** What a restore brings besides entries, in words. */
-function alsoBrings(here: Data, data: Data): string[] {
+type Item = { id: string; name?: string }
+/** What one of the things in a list is called on screen. A balance has no name. */
+const nameIn = (data: Data, key: "goals" | "planned" | "checks" | "categories", x: Item) =>
+  key === "categories" ? categoriesOf(data.categories).get(x.id).name : key === "planned" ? capitalize(x.name!) : x.name
+
+/** What a restore brings besides entries, in words. What it puts in the place of something here is said by name. */
+function alsoBrings(here: Data, data: Data, month: string): string[] {
   // As merge writes it, so only a real difference counts. What was deleted, and when things changed, isn't something to have.
   const same = merge(here, here)
   const differs = (x: unknown, y: unknown) => JSON.stringify(x) !== JSON.stringify(y)
-  /** What's new in a list, and what's there already and changes. */
+  /** What's new in a list, what takes the place of something, and what's there already and changes. */
   const inList = (key: "goals" | "planned" | "checks" | "categories", one: string, many?: string) => {
-    const had = new Map<string, unknown>(same[key]?.map((x) => [x.id, x]))
-    const added = (data[key] ?? []).filter((x) => !had.has(x.id)).length
-    const other = (data[key] ?? []).filter((x) => had.has(x.id) && differs(had.get(x.id), x)).length
-    return [added > 0 && count(added, one, many), other > 0 && `a change to ${count(other, one, many)}`]
+    const had = new Map<string, Item>(same[key]?.map((x) => [x.id, x]))
+    const items: Item[] = data[key] ?? []
+    const added = items.filter((x) => !had.has(x.id)).length
+    const changes = items.filter((x) => had.has(x.id) && differs(had.get(x.id), x))
+    const replaced = changes.map((x) => [nameIn(data, key, x), nameIn(here, key, had.get(x.id)!)]).filter(([is, was]) => is !== was)
+    const other = changes.length - replaced.length
+    return [added > 0 && count(added, one, many), ...replaced.map(([is, was]) => `${is} in place of ${was}`), other > 0 && `a change to ${count(other, one, many)}`]
   }
+  const [had, has] = [here, data].map((d) => budgetFor(d, month)?.amount ?? 0)
+  const budget = had && had !== has ? `${has ? `a budget of ${formatPeso(has)}` : "no budget"} in place of ${formatPeso(had)}` : here.budget ? "a change to the budget" : "a budget"
   const named = { budget: 0, budgets: undefined, goal: undefined, goals: undefined, planned: undefined, checks: undefined, categories: undefined, carry: undefined }
   const rest = { ...named, entries: [], deleted: undefined, stamps: undefined, unread: undefined }
   return [
-    differs(same.budgets, data.budgets) && (here.budget ? "a change to the budget" : "a budget"),
+    differs(same.budgets, data.budgets) && budget,
     differs(same.carry, data.carry) && (!!data.carry?.auto === !!same.carry?.auto ? "what some months carried over" : `carry-over switched ${data.carry?.auto ? "on" : "off"}`),
     ...inList("goals", "goal"),
     ...inList("planned", "bill"),
@@ -113,33 +151,75 @@ function alsoBrings(here: Data, data: Data): string[] {
 /** Nothing Tally writes goes this deep, and what does couldn't be written back. */
 const isDeep = (x: unknown, left = 100): boolean => !!x && typeof x === "object" && (!left || Object.values(x).some((v) => isDeep(v, left - 1)))
 
-/** Restores a backup into this notebook. The newest version of each entry wins, nothing doubles, nothing here is lost. */
-export function restoreBackup(current: Data, file: unknown): Restore {
+/** From this many entries on, what's here is a notebook, and not a few lines typed before finding Restore. */
+const A_NOTEBOOK = 20
+
+/** Restores a backup into this notebook. The newest version of each entry wins, nothing doubles, nothing here is removed. */
+export function restoreBackup(current: Data, file: unknown, today = localDate()): Restore {
   const read = isDeep(file) ? null : readData(file)
   if (!read) throw new Error("That file isn't a Tally backup.")
-  const { data: incoming, skipped } = read
+  const incoming = withItsOwnGoal(current, read.data)
   const promised = (file as { contains?: { entries?: unknown } }).contains?.entries
   if (typeof promised === "number" && promised !== (file as { entries: unknown[] }).entries.length) throw new Error("That backup is incomplete. Try the original file again.")
   if (isEmpty(incoming)) throw new Error("That backup is empty: it has no entries.")
   const here = new Map(current.entries.map((e) => [e.id, e]))
   const theirs = new Map(incoming.entries.map((e) => [e.id, e]))
   const data = merge(current, asAnAddition(current, incoming))
-  const now = new Set(data.entries.map((e) => e.id))
+  const at = Date.parse(String((file as { exportedAt?: unknown }).exportedAt))
+  const added = data.entries.filter((e) => !here.has(e.id)).length
   return {
     data,
-    added: data.entries.filter((e) => !here.has(e.id)).length,
+    file: incoming,
+    added,
     updated: data.entries.filter((e) => here.has(e.id) && theirs.has(e.id) && improves(e, here.get(e.id)!)).length,
-    also: alsoBrings(current, data),
-    skipped: Math.max(skipped, incoming.unread?.length ?? 0),
+    kept: incoming.entries.filter((e) => here.has(e.id) && changedAt(here.get(e.id)!) > changedAt(e) && !alike(here.get(e.id)!, e)).length,
+    also: alsoBrings(current, data, monthOf(today)),
+    stranger: current.entries.length >= A_NOTEBOOK && added > 0 && added === incoming.entries.length,
+    skipped: Math.max(read.skipped, incoming.unread?.length ?? 0),
     unreadable: (data.unread?.length ?? 0) - (current.unread?.length ?? 0),
-    deletedHere: incoming.entries.filter((e) => !now.has(e.id) && !here.has(e.id)),
+    gone: goneFrom(data, incoming),
+    made: at ? { at, entries: incoming.entries.length } : null,
   }
 }
 
-export const bringBack = (data: Data, entries: Entry[], now: number) => restoreEntries(data, entries, now)
+/** What `was` had that isn't here any more. A bill or a category that was added again by hand is here: two would count twice. */
+export function goneFrom(data: Data, was: Data): Gone {
+  const missing = <T extends Item>(had: readonly T[] = [], have: readonly T[] = [], again = false) => {
+    const [ids, names] = [new Set(have.map((x) => x.id)), new Set(again ? have.map((x) => x.name?.toLowerCase()) : [])]
+    return had.filter((x) => !ids.has(x.id) && !names.has(x.name?.toLowerCase()))
+  }
+  return {
+    entries: missing(was.entries, data.entries),
+    goals: missing(was.goals, data.goals),
+    planned: missing(was.planned, data.planned, true),
+    checks: missing(was.checks, data.checks),
+    categories: missing(was.categories, data.categories, true),
+  }
+}
+
+/** The same in words: "1 entry", "the goal Baguio trip". */
+export const inWords = (gone: Gone): string[] => [
+  ...(gone.entries.length ? [count(gone.entries.length, "entry", "entries")] : []),
+  ...gone.goals.map((g) => `the goal ${g.name}`),
+  ...gone.planned.map((p) => `the bill ${capitalize(p.name)}`),
+  ...gone.checks.map((c) => `a balance of ${formatPeso(c.amount)}`),
+  ...gone.categories.map((c) => `the category ${c.name}`),
+]
+
+/** Brings all of that back as it was, each thing later than its removal, so no other copy removes it again. */
+export function bringBack(data: Data, was: Data, now: number): Data {
+  const gone = goneFrom(data, was)
+  // The entries first: a category takes back the ones that were in it.
+  let next = restoreEntries(data, gone.entries, now)
+  for (const c of gone.categories) next = restoreCategory(next, was, c.id, now)
+  for (const p of gone.planned) next = withPlanned(next, p)
+  for (const c of gone.checks) next = { ...next, checks: placed(next, next.checks, c) }
+  for (const g of gone.goals) next = restoreGoal(next, was, g.id, now)
+  return next
+}
 
 // A note typed as "=1+1" or "-50 refund" must stay text: spreadsheets would run it as a formula.
-const FORMULA = /^[=+\-@\t\r]/
+const FORMULA = /^\s*[=+\-@＝＋－＠]|^[\t\r\n]/
 
 /** One CSV field: a guard on formula-like notes, and quotes around commas, quotes and line breaks (RFC 4180). */
 function csvField(value: string) {

@@ -370,17 +370,40 @@ export const limitReached: Rule = (f) => {
     : null
 }
 
+/** A bill nobody has told Tally about makes every amount look bigger than it is, and the first weeks can't find any. */
+export const firstBills: Rule = (f) =>
+  f.window || f.bills.length || f.forecast.likely
+    ? null
+    : {
+        id: "first-bills",
+        group: "look",
+        headline: "Which bills come every month?",
+        reason: "Rent, power, internet. Add them once, and what's left for a day leaves room for them.",
+        action: { label: "Add a bill", do: { type: "bills", add: true } },
+        why: [["Bills Tally knows of", "None yet"]],
+      }
+
 export const noBudget: Rule = (f) => {
   if (f.plan) return null
-  const amount = realistic(f)
   const spent = usualSpent(f)
+  // Before there's a whole month, the days so far say what one would come to.
+  const pace = spent === null && f.pace !== null ? up(f.pace * f.now.days, 500) : null
+  const amount = realistic(f) ?? pace
   return {
     id: "no-budget",
     group: "look",
     headline: `Give ${monthName(f.month)} a budget`,
-    reason: spent ? `You usually spend about ${pesos(spent)} a month. With a budget Tally can say what's safe each day.` : "Then Tally can say what's safe to spend each day.",
+    reason: spent
+      ? `You usually spend about ${pesos(spent)} a month. With a budget Tally can say what's safe each day.`
+      : pace
+        ? `Your days come to about ${pesos(f.pace!)}, so a month is about ${pesos(pace)}. Bills come on top.`
+        : "Then Tally can say what's safe to spend each day.",
     action: { label: amount ? `Start with ${pesos(amount)}` : "Set a budget", do: { type: "budget", ...(amount ? { amount } : {}) } },
-    why: f.usual ? [["Your usual month", `${pesos(f.usual.spent)}, the middle of your last ${f.usual.months}`]] : spent ? [[monthName(f.lastMonth!.key), pesos(spent)]] : [],
+    why: f.usual
+      ? [["Your usual month", `${pesos(f.usual.spent)}, the middle of your last ${f.usual.months}`]]
+      : spent
+        ? [[monthName(f.lastMonth!.key), pesos(spent)]]
+        : [["Spent so far", pesos(f.now.spent)]],
   }
 }
 

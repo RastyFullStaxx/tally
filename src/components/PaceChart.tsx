@@ -9,6 +9,7 @@ type Props = {
   month: string
   daily: readonly number[] // spending by day
   day: number // days gone
+  from?: number // the day the notebook begins, when that's in this month: the days before it weren't free, they weren't written
   budget: number | null
   forecast: Forecast | null // only for this month
 }
@@ -17,7 +18,7 @@ type Props = {
  * The month as one line: what's been spent, the budget as a dashed line across, and where it's likely to end. Drag along
  * it to read any day. Straight segments, because spending happens in steps, not curves.
  */
-export function PaceChart({ month, daily, day, budget, forecast }: Props) {
+export function PaceChart({ month, daily, day, from = 1, budget, forecast }: Props) {
   const [at, setAt] = useState<number | null>(null)
   const days = daily.length
   const spent: number[] = []
@@ -29,13 +30,16 @@ export function PaceChart({ month, daily, day, budget, forecast }: Props) {
   const top = Math.max(budget ?? 0, last, range?.high ?? 0, point ?? 0, 100) * 1.06
   const x = (d: number) => ((d - 1) / Math.max(1, days - 1)) * 100
   const y = (n: number) => 100 - (Math.max(0, n) / top) * 100
-  const line = spent.map((n, i) => `${x(i + 1).toFixed(2)},${y(n).toFixed(2)}`).join(" L")
+  const line = spent
+    .slice(from - 1)
+    .map((n, i) => `${x(i + from).toFixed(2)},${y(n).toFixed(2)}`)
+    .join(" L")
   const shown = Math.min(at ?? day, day)
   const value = spent[shown - 1] ?? 0
 
   const read = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
-    setAt(Math.min(day, Math.max(1, Math.round(((event.clientX - box.left) / box.width) * (days - 1)) + 1)))
+    setAt(Math.min(day, Math.max(from, Math.round(((event.clientX - box.left) / box.width) * (days - 1)) + 1)))
   }
 
   const says = `${pesos(last)} spent by day ${day}${budget ? ` of a ${pesos(budget)} budget` : ""}${point ? `, likely to end near ${pesos(point)}` : ""}`
@@ -61,7 +65,7 @@ export function PaceChart({ month, daily, day, budget, forecast }: Props) {
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">
           <path d="M0,100 L100,100" stroke="var(--rule)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
           {range && <path d={`M${x(day)},${y(last)} L100,${y(range.high)} L100,${y(range.low)} Z`} fill="var(--spent)" opacity="0.12" />}
-          {line && <path d={`M${x(1)},100 L${line} L${x(day)},100 Z`} fill="var(--spent)" opacity="0.18" />}
+          {line && <path d={`M${x(from)},100 L${line} L${x(day)},100 Z`} fill="var(--spent)" opacity="0.18" />}
           {budget && <path d={`M0,${y(budget)} L100,${y(budget)}`} stroke="var(--faint)" strokeWidth="1.5" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />}
           {point && (
             <path d={`M${x(day)},${y(last)} L100,${y(point)}`} stroke="var(--spent)" strokeWidth="2" strokeDasharray="2 4" strokeLinecap="round" opacity="0.7" vectorEffect="non-scaling-stroke" />

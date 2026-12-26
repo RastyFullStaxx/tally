@@ -47,6 +47,8 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
   a title or header, `danger` to remove. Pick a kind; a colour passed in a class loses to the kind's own.
 - **Large text.** Rows, titles and buttons wrap, and `Hero` figures shrink to one line. Everything fits at 320 px, and at
   390 px with text at 200%: an entry's category goes under its name, and its amount under both, when they don't fit side by side.
+  The phone's own text size reaches the page through `src/app/textSize.ts`, from the usual size up to twice that.
+- **More contrast.** For whoever asks the phone for it, fields, lines and quiet text get stronger tokens, and nothing else changes.
 - **Fields.** A picker has an arrow, so it isn't taken for a text field. A tap on an amount selects it, so typing replaces it.
   An empty amount shows a 0 with a gold line under it and says what to do.
 - **Lists of dates.** A bill starts with its date as a small calendar leaf (`DateTile`): eight bills are eight days, not eight
@@ -54,18 +56,20 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
 - **Motion.** 160 ms for feedback, 200 to 300 ms for things that arrive, one curve. Sheets follow the finger and settle
   with its speed. Another month slides in from its own side, bars grow once when their screen opens, and the tab bar's
   highlight glides to where you went. Saving a line gets a short fade and nothing more, because it happens many times a day.
-  With reduced motion only fades remain.
+  A sheet slides in, but Search doesn't: its field takes the cursor inside the tap, and an iPhone moves the page to
+  wherever the field is at that moment. With reduced motion only fades remain, and a sheet still follows the finger.
 
 ## Colour
 
-| Token   | Means                                         | Never               |
-| ------- | --------------------------------------------- | ------------------- |
-| `gold`  | Something you can do, and today               | A figure, a warning |
-| `spent` | Your spending, in bars and lines              | Text                |
-| `coral` | Really over, late, or about to lose something | "A bit ahead"       |
-| `mint`  | Money in, money back, under budget            | Decoration          |
-| `lime`  | Savings                                       | Anything else       |
-| `cat-*` | A category                                    | Status              |
+| Token       | Means                                                                                                              | Never               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| `gold`      | Something you can do, and today                                                                                    | A figure, a warning |
+| `gold-fill` | What's gold all over, with `on-gold` on it. On paper it's lighter than `gold`, which has to be dark enough to read | Text, lines         |
+| `spent`     | Your spending, in bars and lines                                                                                   | Text                |
+| `coral`     | Really over, late, or about to lose something                                                                      | "A bit ahead"       |
+| `mint`      | Money in, money back, under budget                                                                                 | Decoration          |
+| `lime`      | Savings                                                                                                            | Anything else       |
+| `cat-*`     | A category                                                                                                         | Status              |
 
 `chosen` is the picked option of a few, and has to stand out from its track at a glance: it decides whether money counts as
 spending.
@@ -73,7 +77,8 @@ spending.
 A bar on a track is a part of a whole, so its length and the share beside it always agree. A bar that only compares has no
 track. The gold tick is an even pace, and only for spending that can have one: bills come when they come.
 
-Over a limit is striped as well as coral, and says "over": colour never carries meaning alone. Text is at least 4.5:1 on
+Past a limit the bar is all that was spent: the limit in its own colour, a gap, and the rest striped, so ₱133 over never looks
+like ₱24,000 over. Over a limit is striped as well as coral, and says "over": colour never carries meaning alone. Text is at least 4.5:1 on
 every surface in both themes, marks at least 3:1.
 
 The category hues were checked for colour blindness in the order of `EXPENSES` in `src/lib/model.ts`, on the card
@@ -114,13 +119,18 @@ Modelled in Blender from `scripts/art`, rendered to WebP by `npm run art`. One c
 
 - One cat per screen, plus the small face in the header. None beside a routine figure. On Insights it's the one saying the
   sentence.
+- It always sits on something: the page's top line, the line under the sentence, the budget's bar.
 - Moments, not decoration: an empty page, a month closed, a goal, a search with no result, a backup.
 - The cat is never sad or judging. When money is tight it's kind.
+- On Today each line's object stands in the margin, 26px, and the category's name beside the line is plain text: one mark for each is
+  enough. Elsewhere a date stands there, and the name is the coloured chip. Money lent or owed has no object.
+- A day closes like a ledger: tally marks for its lines and a double rule under what was spent. They count that day and compare it
+  with nothing.
 - Objects stand for a category or a savings goal, and their name is always beside them. The 18 to choose from for your own
   are in `scripts/art/keepsakes.py`; each brings its colour (`--cat-*` in `src/index.css`).
 
 ## Targets and reach
 
 Anything pressable is at least 44 px, or reaches past its edges to 44. The main action of a sheet is in its header, where
-the keyboard can't cover it. The first-launch sheet keeps its button at the foot, in view on the shortest phone. Fields are
+the keyboard can't cover it, and a message sits right above the keyboard while you type. The first-launch sheet keeps its button at the foot, in view on the shortest phone. Fields are
 at least 16 px, so iPhone doesn't zoom in.

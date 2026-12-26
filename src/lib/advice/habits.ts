@@ -1,19 +1,20 @@
 // Worth knowing, nothing urgent: what's changed, what comes back, who owes whom. All of it against your own past, never
 // against other people's, and never about a meal.
 import { installmentPaid } from "../bills.ts"
+import { aMonth } from "../bills-ahead.ts"
 import { between, total, type Spend } from "../book.ts"
 import { dayOf, daysBetween, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
 import { MOST_DAYS } from "../forecast.ts"
 import { formatPeso, formatPesoWhole as pesos } from "../format.ts"
 import { goalNamed, restOf } from "../goals.ts"
-import type { Cadence } from "../model.ts"
+import { PER_YEAR } from "../model.ts"
 import { median } from "../needs.ts"
 import type { Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
 import type { Line, Rule } from "./card.ts"
-import { days, down, isChoice, label, line, list, nameOf, short, stop, SUBSCRIPTION } from "./card.ts"
+import { days, down, isChoice, label, LENDING_APP, line, list, nameOf, short, stop, SUBSCRIPTION } from "./card.ts"
 import type { Reply } from "./ask.ts"
-import { againstUsual, fullMonths, risen, topItems, type Facts } from "./facts.ts"
+import { againstUsual, fullMonths, isStale, risen, topItems, type Facts } from "./facts.ts"
 import { shortfall } from "./saving.ts"
 
 /** Meals are needs, wherever they're eaten, so "have them half as often" isn't advice. */
@@ -120,8 +121,6 @@ export function trim(f: Facts): Reply | null {
   }
 }
 
-const PER_YEAR: Record<Cadence, number> = { week: 52, fortnight: 26, halfmonth: 24, month: 12, quarter: 4, year: 1 }
-
 export const priceRise: Rule = (f) => {
   const bill = f.bills.find((b) => b.change && b.change.to > b.change.from && b.last && daysBetween(b.last, f.today) <= 35)
   if (!bill?.change) return null
@@ -134,6 +133,25 @@ export const priceRise: Rule = (f) => {
     reason: `${formatPeso(bill.change.to)}, where it was ${formatPeso(bill.change.from)}. ${SUBSCRIPTION.test(bill.name) ? "Check if the plan still suits you." : "The next one is counted at the new price."}`,
     action: { label: "See the payments", do: { type: "search", text: bill.key } },
     why: [["Over a year", `${pesos(more * PER_YEAR[bill.every])} more`]],
+  }
+}
+
+/** What several lending apps take together. Each is small by itself, so nobody adds them up until a new one doesn't fit. */
+export const loanApps: Rule = (f) => {
+  const apps = aMonth(f.bills.filter((b) => LENDING_APP.test(b.name))).sort((a, b) => b.amount - a.amount)
+  const all = total(apps)
+  const share = f.usual && f.usual.income > 0 ? all / f.usual.income : 0
+  if (!apps.length || (apps.length < 2 && share < 0.15) || all < 50000) return null
+  const names = apps.map((a) => short(a.bill.name, 14))
+  return {
+    id: `loan-apps:${f.month}`,
+    group: "look",
+    figure: all,
+    headline: `${pesos(all)} a month goes to loan apps`,
+    reason: `${share >= 0.05 ? `That's ${Math.round(share * 100)}% of what comes in. ` : ""}Each one that ends frees its part, so a new one is worth holding off.`,
+    action: { label: "What do I still owe?", do: { type: "ask", id: "owing" } },
+    why: apps.map((a, i): Line => [names[i], `${pesos(a.amount)} a month`]),
+    fact: "smallLoan",
   }
 }
 
@@ -260,9 +278,31 @@ export const surprises: Rule = (f) => {
   }
 }
 
+/** What the first seven days came to: the first thing the notebook knows that its owner may not. */
+export const firstWeek: Rule = (f) => {
+  const { first } = f.book
+  const since = first ? daysBetween(first, f.today) : 0
+  if (!first || since < 7 || since > 9 || f.complete.share < 0.7) return null
+  const week = between(f.book.spends, first, shiftDay(first, 6))
+  const all = total(week)
+  const by = new Map<string, number>()
+  for (const s of week) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
+  const top = [...by].sort((a, b) => b[1] - a[1])
+  if (all < 50000 || top.length < 2) return null
+  return {
+    id: `first-week:${first}`,
+    group: "look",
+    figure: all,
+    headline: `Your first week came to ${pesos(all)}`,
+    reason: `${short(nameOf(f, top[0][0]))} took the most, ${pesos(top[0][1])}, then ${label(f, top[1][0])}.`,
+    action: { label: "See the days", do: { type: "calendar" } },
+    why: [...top.slice(0, 4).map(([c, sum]): Line => [nameOf(f, c), pesos(sum)]), ...(f.pace ? [["A day, bills apart", `about ${pesos(f.pace)}`] as Line] : [])],
+  }
+}
+
 export const gaps: Rule = (f) => {
   const missing = f.complete.days - f.complete.logged
-  if (f.complete.days < 14 || f.complete.share >= 0.6) return null
+  if (f.complete.days < 14 || (f.complete.share >= 0.6 && !isStale(f))) return null
   return {
     id: `gaps:${f.month}`,
     group: "look",

@@ -22,6 +22,9 @@ three months of steady entries behind them, and worst where it matters most:
   The bills of the two weeks after it are kept for as well before anything is called safe to put aside or spare, and before "Can I
   afford it?" says what a day can take, because no pay is known to come before them. When needs leave too little for those bills,
   that's the answer, whatever the price.
+- **What the next pay will be short of isn't free now.** Rent and power can both fall after the 30th. When the bills and needs up to the
+  payday after next are more than that pay usually brings, the difference is taken off what's safe to put aside, and on payday the
+  card says how much of this pay to keep. The 15th and the 30th often bring different amounts, so each is held to its own.
 - **No amount to hold to is less than needs take.** When what's left a day is, the card says that needs alone take more, in
   place of a daily amount that means skipping meals. "Can I afford it?" says both figures. Today says that an amount still
   works by the same day of needs (`needs.ts`), and neither gives one before that's known.
@@ -33,7 +36,8 @@ three months of steady entries behind them, and worst where it matters most:
   from that one.
 - **A likely bill counts.** One that has been seen once or twice is kept for like the sure ones, and dropped five days after its
   date. Today, the budget, the forecast, "will it last" and "can I afford it" all go by one list (`comingBills` in `bills.ts`), and
-  it's called likely wherever it's named. Until a bill is known, the first two months get one figure and no range.
+  it's called likely wherever it's named. Until a bill is known, the first two months get one figure and no range,
+  and no "under": a rent nobody has mentioned would come on top.
 - **Your share is for the budget, the whole bill is for the cash.** Rent that's split leaves your hand whole before the others pay
   you back.
 - **December runs higher:** 15% more on the days left, or halfway to what your own last December added [1]. In January a day goes
@@ -50,10 +54,18 @@ three months of steady entries behind them, and worst where it matters most:
 - **A limit gets followed up,** and so does what you owe, as plain facts.
 - **"Under budget" needs most days logged.** Forgotten days can only add spending, so "over" doesn't. In the same way "it lasts",
   "safe to put aside" and "yes, with room to spare" need half of them, and the warnings don't.
+- **Four blank days in a row were forgotten, not quiet.** Today's figure is what's left over the days to go, so every day away made it
+  bigger: ₱570 on the day someone stopped writing, ₱3,300 eleven days later. Those days now take what a day took in the four weeks before.
+  Money counted before such a gap has the gap's spending in it still, so nothing is promised from it: not that it lasts, not an
+  amount to put aside, not "with room to spare". A balance typed since settles both. What the money can't cover, it still can't.
 - **Slow truths take turns.** A card that stays true for weeks shows for three days and rests for six or more.
 - **Yes, tight, or no.** No means the money isn't there: past the budget, or cash that bills and needs take before pay comes,
   whatever the budget says. When only the days after get thinner, the answer is yes, with what's left a day. "With room to spare"
-  is only said when no warning would show up once it's logged. Something dearer never gets a better answer than something cheaper.
+  is only said when no warning would show up once it's logged, and with four in five days written down. Something dearer never gets a better answer than something cheaper.
+  Blank days take their share here as they do on Today. Without a budget or a typed balance it goes by what's left of the last pay, for
+  someone who earns more than they spend.
+- **Lending and pay-later apps are added up.** Each is small by itself. Two of them, or one that takes 15% of what comes in, get a card with
+  what they take together, and "What do I still owe?" names them while nobody has said when they end. No app is recommended or judged.
   "It fits better after pay" is only said of what the next pay can take once the bills and needs up to the payday after it are off
   it, or of no more than a day's spending. In the first week nobody knows what a day needs, so the answer goes by the days so far:
   when a day is left with less than those took, it says how much, and when it's less than a quarter of that, it's a no.

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { Button } from "@/components/ui/Button"
 import { Card, CardTitle } from "@/components/ui/Card"
 import { PesoField } from "@/components/ui/Field"
 import { canAfford } from "@/lib/advice/afford"
@@ -7,8 +8,8 @@ import { questions } from "@/lib/advice/ask"
 import type { Line } from "@/lib/advice/card"
 import type { Facts } from "@/lib/advice/facts"
 import { cx } from "@/lib/cx"
-import { parseAmount } from "@/lib/parse"
-import { useUi } from "@/store/ui"
+import { parseAmount } from "@/lib/line/amounts"
+import { openSheet, useUi } from "@/store/ui"
 
 const VERDICT = { yes: "text-mint", tight: "text-ink", no: "text-coral", unknown: "text-muted" }
 
@@ -72,6 +73,12 @@ export function AskTally({ facts }: { facts: Facts }) {
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
         <div aria-live="polite">{answer && <Answer {...answer} color={VERDICT[answer.verdict]} />}</div>
+        {/* Worth a plan when it's more than a week of your days. */}
+        {answer && price && (answer.verdict === "no" || answer.verdict === "tight") && facts.forecast.rate > 0 && price > facts.forecast.rate * 7 && (
+          <Button kind="soft" size="small" className="mt-3" onClick={() => openSheet({ kind: "goals", add: true, goal: { name: "", amount: price } })}>
+            Save up for it
+          </Button>
+        )}
         {asked.length > 0 && (
           // One row that runs off the edge, so there's plainly more of it.
           <div className="-mx-4 mt-3 no-bar flex gap-2 overflow-x-auto px-4 py-1" role="group" aria-label="Or ask">
@@ -87,7 +94,7 @@ export function AskTally({ facts }: { facts: Facts }) {
                 }}
                 className={cx(
                   "relative h-9 shrink-0 pressable rounded-full px-3.5 text-row after:absolute after:inset-x-0 after:-inset-y-1",
-                  q.id === open ? "bg-gold font-medium text-on-gold" : "bg-press"
+                  q.id === open ? "bg-gold-fill font-medium text-on-gold" : "bg-press"
                 )}
               >
                 {q.ask}

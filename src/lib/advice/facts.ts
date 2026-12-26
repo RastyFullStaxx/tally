@@ -1,16 +1,16 @@
 // What the advisor knows, worked out once per look at Insights. Every figure here comes from the notebook, and the ones
 // that need more history than there is are null, so a rule can't speak from numbers it doesn't have.
-import { between, bookOf, monthBook, spentOn, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
-import { comingBills, dueThisMonth, dueTotal, installmentPaid, type Bill, type Due } from "../bills.ts"
-import { budgetPlan, type BudgetPlan, type LimitRow } from "../budget.ts"
+import { between, bookOf, gapsIn, monthBook, spentOn, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
+import { comingBills, dueBetween, dueThisMonth, dueTotal, installmentPaid, type Bill, type Due } from "../bills.ts"
+import { AWAY, budgetPlan, type BudgetPlan, type LimitRow } from "../budget.ts"
 import { categoriesOf, type Categories } from "../categories.ts"
 import { cashNow, savingsNow, type Balance } from "../cash.ts"
 import { completeness, forecastMonth, type Completeness, type Forecast } from "../forecast.ts"
 import { dayInMonth, dayOf, daysBetween, monthOf, shiftDay, shiftMonth } from "../dates.ts"
 import { savingsOf, type Savings } from "../goals.ts"
 import type { Data, Entry } from "../model.ts"
-import { basicsIn, dayOfNeeds, median, unusual } from "../needs.ts"
-import { EXTRA, SALARY, aheadOf, nextAfter, paysOf, type Ahead } from "../pay.ts"
+import { basicsIn, dayOfNeeds, everydaysOf, median, MONTH, unusual } from "../needs.ts"
+import { aheadOf, nextAfter, paysOf, usualPay, type Ahead } from "../pay.ts"
 import { peopleOf, type Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
 
@@ -25,8 +25,7 @@ export type Pay = {
   due: string | null // when it should come, or should have: up to three days ago
   coming: string[] // that one and the paydays after it, up to the first one past the next four months
   usual: number | null // what comes on a middling payday of the last half year, from 3 of them on
-  expected: number // still to come this month from sources that come back
-  salary: { item: string; thisYear: number; months: number; month: number } | null // a source called salary, for 13th month pay
+  usualNext: number | null // the same for the next payday: the 15th and the 30th often bring different amounts
 }
 
 export type Window = { days: number; income: number; spent: number; saved: number }
@@ -47,6 +46,7 @@ export type Facts = {
   odd: Spend[] // big buys that aren't part of everyday life, oldest first
   forecast: Forecast
   complete: Completeness
+  unwritten: number // the most days in a row without a line since the money was last counted, or since pay came
   cash: Balance
   savings: Balance
   pots: Savings // the same money, by goal
@@ -54,8 +54,10 @@ export type Facts = {
   usual: Usual | null
   lastMonth: { key: string; spent: number } | null // the last full month and what it cost
   basics: number | null // what a day of needs costs, bills and one-offs apart
+  pace: number | null // what a day costs, bills apart, over the last 4 weeks or since the first line, from a week on
   window: Window | null // the last 90 days, once there are 28
   pay: Pay | null
+  short: number // what the next pay can't carry of the bills and needs up to the pay after it. 0 until its usual amount is known
 }
 
 /** Last month's limits. `old` is the middle of up to three whole months before the category's first limit. */
@@ -89,7 +91,7 @@ export function fullMonths(book: Book, month: string, most = 6): MonthBook[] {
   return months
 }
 
-function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
+function payFacts(book: Book, today: string): Pay | null {
   const incomes = between(book.incomes, "0000-01-01", today)
   const { checks, rhythm } = paysOf(incomes, today)
   const coming: string[] = []
@@ -98,19 +100,6 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
   // A small reward that came after pay isn't the last pay.
   const last = incomes.findLast((m) => m.amount >= usual * 0.4) ?? incomes.at(-1)
   if (!last) return null
-  // A source comes back when it showed up in at least 2 of the last 3 full months.
-  const lately = full.slice(0, 3)
-  const month = monthBook(book, monthOf(today))
-  let expected = 0
-  for (const item of new Set(lately.flatMap((m) => m.incomes.map((i) => i.item)))) {
-    const each = lately.map((m) => total(m.incomes.filter((i) => i.item === item))).filter((n) => n > 0)
-    if (lately.length >= 2 && each.length >= 2) expected += Math.max(0, median(each) - total(month.incomes.filter((i) => i.item === item)))
-  }
-  const year = between(incomes, `${today.slice(0, 4)}-01-01`, today).filter((m) => SALARY.test(m.note) && !EXTRA.test(m.note))
-  // By month, finished ones first: this month's pay may still be coming.
-  const byMonth = [...new Set(year.map((m) => monthOf(m.date)))].map((key) => ({ key, sum: total(year.filter((m) => monthOf(m.date) === key)) }))
-  const done = byMonth.filter((m) => m.key < monthOf(today))
-  const salary = year.length ? { item: year.at(-1)!.item, thisYear: total(year), months: byMonth.length, month: Math.round(median((done.length ? done : byMonth).map((m) => m.sum))) } : null
   return {
     last,
     sinceDays: daysBetween(last.date, today),
@@ -119,8 +108,7 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
     due: rhythm?.due ?? null,
     coming,
     usual: checks.length >= 3 ? usual : null,
-    expected: Math.round(expected),
-    salary,
+    usualNext: checks.length >= 3 && rhythm ? usualPay(checks, rhythm.due) : null,
   }
 }
 
@@ -128,6 +116,22 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
 export function costOf(entries: readonly Entry[]) {
   const lent = new Set(oldLoans(entries).map((e) => e.id))
   return { lent, cost: (spends: readonly Spend[]) => total(spends.filter((s) => !lent.has(s.id))) }
+}
+
+/** What a day costs, bills apart and one-offs included. Null before there's a week to go by, or with half of it missing. */
+export function paceOf(data: Data, today: string, bills: readonly Bill[]): number | null {
+  const { spent, logged } = everydaysOf(data, today, bills)
+  const [days, kept] = [spent.slice(-MONTH), logged.slice(-MONTH).filter(Boolean).length]
+  return days.length < 7 || kept * 2 < days.length ? null : Math.round(days.reduce((n, x) => n + x, 0) / kept)
+}
+
+/** Paydays seldom meet the bills evenly: rent and power can both wait for one of the two. Said while there's still pay to keep some of. */
+function shortNext(bills: readonly Bill[], pay: Pay | null, basics: number | null, today: string): number {
+  const [next, then] = pay?.coming ?? []
+  if (!next || !then || !pay?.usualNext || basics === null) return 0
+  const due = dueBetween(bills, today, shiftDay(then, -1)).filter((d) => d.date >= next)
+  const over = due.reduce((n, d) => n + d.hand, 0) + basics * daysBetween(next, then) - pay.usualNext
+  return over >= Math.max(50000, pay.usualNext * 0.05) ? Math.round(over) : 0
 }
 
 export function factsOf(data: Data, today: string): Facts {
@@ -162,8 +166,10 @@ export function factsOf(data: Data, today: string): Facts {
         }
       : null
 
-  const pay = payFacts(book, today, full)
+  const pay = payFacts(book, today)
   const ahead = aheadOf(coming, today, pay?.next && pay.due ? { next: pay.next, due: pay.due } : null, basics)
+  const cash = cashNow(data, today)
+  const counted = cash.since ?? pay?.last.date ?? shiftDay(today, -28)
 
   return {
     data,
@@ -181,17 +187,26 @@ export function factsOf(data: Data, today: string): Facts {
     odd,
     forecast: forecastMonth(data, today, bills),
     complete: completeness(data, today),
-    cash: cashNow(data, today),
+    unwritten: Math.max(0, ...gapsIn(data, [shiftDay(counted, 1), book.first ?? today].sort()[1], shiftDay(today, -1)).map((run) => run.length)),
+    cash,
     savings: savingsNow(data, today),
     pots: savingsOf(data, today),
     people: peopleOf(data.entries).filter((p) => p.balance !== 0),
     usual,
     lastMonth: full[0] ? { key: full[0].key, spent: cost(full[0].spends) } : null,
     basics,
+    pace: paceOf(data, today, bills),
     window,
     pay,
+    short: shortNext(bills, pay, basics, today),
   }
 }
+
+/**
+ * Whether days were forgotten since the money was counted. What they cost is still in that count, so nothing can be promised
+ * from it, though what it can't cover it still can't.
+ */
+export const isStale = (f: Pick<Facts, "unwritten">) => f.unwritten >= AWAY
 
 export type Compared = { category: string; spent: number; usual: number }
 

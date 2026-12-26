@@ -4,15 +4,18 @@ process.env.TZ = "Asia/Manila"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { bookOf, monthBook } from "../src/lib/book.ts"
-import { budgetPlan, leftFrom, setBudget } from "../src/lib/budget.ts"
+import { budgetPlan } from "../src/lib/budget.ts"
+import { setBudget, leftFrom } from "../src/lib/set-budget.ts"
 import { cashNow, savingsNow } from "../src/lib/cash.ts"
 import { shiftDay, shiftMonth } from "../src/lib/dates.ts"
 import { detailOf, previewOf } from "../src/lib/describe.ts"
-import { goalNamed, goalNews, isUsed, overdrew, paceOf, reachOf, refundOf, replanned, savingsOf } from "../src/lib/goals.ts"
-import { intoGoal, withGoal, withoutGoal } from "../src/lib/ledger.ts"
+import { isUsed, replanned } from "../src/lib/goal-plans.ts"
+import { goalNamed, goalNews, overdrew, paceOf, reachOf, refundOf, savingsOf } from "../src/lib/goals.ts"
+import { withGoal } from "../src/lib/ledger.ts"
+import { intoGoal, withoutGoal } from "../src/lib/changes.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import type { Data, Entry, SavingGoal } from "../src/lib/model.ts"
-import type { Pots } from "../src/lib/goal-line.ts"
+import type { Pots } from "../src/lib/line/goal-line.ts"
 import { readLine, readLines, readMany } from "../src/lib/parse.ts"
 
 const TODAY = "2026-12-10"
@@ -264,7 +267,12 @@ test("money from before Tally stays real when its goal is finished or removed", 
   assert.deepEqual(adds(withGoal(data, { ...laptop, done: TODAY, at: 5 })), [500000, 0], "finished")
   assert.deepEqual(adds(withoutGoal(data, "goal", 5)), [500000, 0], "removed")
   assert.deepEqual(adds(withoutGoal(unspent, "goal", 5)), [3000000, 2500000], "removed and never bought: it's free again")
-  assert.equal(withoutGoal(data, "goal", 5).goals!.find((g) => g.id === "goal")!.done, "1970-01-01", "with nowhere to go, it stays on a finished goal")
+  // With nowhere to go, what savings come to is written down, so what comes later still counts on top of it.
+  const on = Date.parse(`${TODAY}T09:00:00+08:00`)
+  const kept = withoutGoal(data, "goal", on)
+  assert.deepEqual([kept.goals!.map((g) => g.id), kept.checks!.map((c) => [c.of, c.date, c.amount]), savingsOf(kept, TODAY).known], [["trip"], [["savings", TODAY, 500000]], true])
+  assert.deepEqual(adds({ ...kept, entries: [...kept.entries, { ...save(TODAY, 1000), createdAt: on + 5 }] }), [600000, 100000])
+  assert.deepEqual(adds(merge(data, kept)), [500000, 0], "another copy hears of it")
   // A savings balance you typed has all of it in it, so then the goal can really go.
   const typed = { ...data, checks: [{ id: "c", of: "savings" as const, date: "2026-12-02", at: 1e15, amount: 300000 }] }
   assert.deepEqual([withoutGoal(typed, "goal", 5).goals!.map((g) => g.id), adds(withoutGoal(typed, "goal", 5))[0]], [["trip"], 300000])
@@ -348,6 +356,7 @@ test("the goal from before there were several keeps everything that was saved", 
   // An older version still finds its one goal, and loses it when it's reached.
   assert.deepEqual(withGoal(old, TRIP).goal, { name: "Laptop", amount: 4500000 })
   assert.equal(withGoal(old, { ...old.goals![0], done: TODAY, at: 9 }).goal, undefined)
+  assert.equal(withGoal(book([], []), TRIP).goal, undefined, "a goal with an id of its own isn't that one")
 })
 
 test("only one goal takes the rest", () => {
@@ -580,7 +589,8 @@ test("a goal pays for the thing it's named after, and money moves between goals 
     )
   for (const line of ["tablet 45000 from tablet savings", "tablet 45000 from tablet fund", "tablet 45000, 20000 from tablet fund"])
     assert.deepEqual(read(line), [["bought", 45000, tablet, 20000]], line)
-  assert.deepEqual(read("flight 8000 from japan trip, hotel 9000 from japan trip"), [["bought", 8000, japan, undefined], ["bought", 9000, japan, 2000]]) // prettier-ignore
+  for (const line of ["flight 8000 from japan trip, hotel 9000 from japan trip", "flight 8000 from japan trip hotel 9000 from japan trip", "flight 8000 hotel 9000 from japan trip"])
+    assert.deepEqual(read(line), [["bought", 8000, japan, undefined], ["bought", 9000, japan, 2000]], line) // prettier-ignore
   for (const line of ["transfer 500 tablet to japan", "transfer 500 to japan from tablet", "transfer 500 from tablet to japan", "move 500 tablet to japan trip"])
     assert.deepEqual(read(line), [["out", 500, tablet, undefined], ["in", 500, japan, undefined]], line) // prettier-ignore
   assert.deepEqual(read("kuha 500 sa tablet"), [["out", 500, tablet, undefined]])

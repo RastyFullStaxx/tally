@@ -43,7 +43,7 @@ function AdviceCard({ card, today, vote, onVote }: Props) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className={cx("relative flex h-9 items-center gap-1 rounded-control px-3 text-row text-muted after:absolute after:-inset-1 active:bg-press", card.action ? "ml-auto" : "-ml-3")}
+          className={cx("relative flex h-9 items-center gap-1 rounded-control px-3 text-row text-muted after:absolute after:-inset-1 active:bg-press", card.action ? "-mr-3 ml-auto" : "-ml-3")}
         >
           Why?
           <DownIcon className={cx("size-4 transition-transform", open && "rotate-180")} />
