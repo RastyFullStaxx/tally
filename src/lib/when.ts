@@ -1,6 +1,6 @@
 // A date said in a typed line: "yesterday", "kahapon", "3 days ago", "last friday", "nung lunes", "dec 20", "12/3",
 // "dec 3 2026", and ones still to come: "bukas", "next friday", "dec 30".
-import { daysBetween, isRealDay, pad, shiftDay, weekday } from "./dates.ts"
+import { dayInMonth, daysBetween, isRealDay, monthOf, pad, shiftDay, weekday } from "./dates.ts"
 import { fold } from "./words.ts"
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ")
@@ -130,6 +130,28 @@ function wholeDays(words: string[], isAmount: (word: string) => boolean): string
   const heads = !before && / [-–] /.test(all) && !isAmount(after.split(" ")[1] ?? "")
   if (heads || (!other && Number(to) <= Number(from)) || !`${before} ${after}`.split(" ").some(isAmount)) return words
   return `${before}${space}${month}${from} ${upTo} ${other || month}${to}${after}`.split(" ")
+}
+
+/**
+ * The day that a line on its own says for the ones under it: "Dec 23", the first of "Dec 20-22", and the last there has been
+ * of "November 2026" or "last week".
+ */
+export function readHeading(line: string, today: string): string | null {
+  const text = line.replace(/[\s:–—-]+$/, "")
+  const day = readDate(text, today, true)
+  if (day) return day
+  const said = fold(text)
+  if (/^this (?:week|month)$/.test(said)) return today
+  if (said === "last week") return shiftDay(today, -(weekday(today) || 7))
+  if (said === "last month") return shiftDay(`${monthOf(today)}-01`, -1)
+  const [, month = "", year = ""] = /^(\S+)( 20\d\d)?$/.exec(said) ?? []
+  if (isMonthName(month)) {
+    const first = readDate(`${month} 1${year}`, today, true)
+    const last = first && dayInMonth(monthOf(first), 31)
+    return first && last && first <= today ? (last < today ? last : today) : first
+  }
+  const [all, , start, , from] = DAYS_IN.exec(text) ?? []
+  return all === text ? readDate(`${start}${from}`, today, true) : null
 }
 
 /**

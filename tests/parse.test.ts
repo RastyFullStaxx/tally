@@ -363,6 +363,42 @@ test("a pasted line with several prices is several entries", () => {
   assert.equal(skipped, 0)
 })
 
+test("a heading that's a period says when the lines under it were", () => {
+  const dates = (heading: string) => readLines(`${heading}\nrent 8000\ncoffee 120 dec 3`, { today }).readings.map((r) => r.date)
+  for (const [heading, date] of [
+    ["Dec 20-22", "2026-12-20"],
+    ["Dec 20 to 22:", "2026-12-20"],
+    ["November", "2026-11-30"],
+    ["Nov 2026", "2026-11-30"],
+    ["December", today],
+    ["This week", today],
+    ["last month -", "2026-11-30"],
+    ["Last week:", "2026-12-20"],
+  ])
+    assert.deepEqual(dates(heading), [date, "2026-12-03"], heading)
+  // What's under a month still to come hasn't been spent.
+  assert.deepEqual(dates("January"), ["2026-12-03"])
+})
+
+test("a price beside @ is for a kilo, or a liter of fuel", () => {
+  const reads = (line: string) => {
+    const r = readLine(line, { today })
+    return r.kind === "entry" && r.draft.amount / 100
+  }
+  for (const [line, amount] of [
+    ["chicken 2kg @ 180", 360],
+    ["chicken 1.5 kg @ 180", 270],
+    ["pork 1/2 kilo @ 340", 170],
+    ["diesel 40.5L @ 58.20", 2357.1],
+    ["coke 1.5L @ 75", 75],
+    ["2 coke 1.5L @ 75", 150],
+    ["2 rice 5kg @ 260", 520],
+    ["rice 25 kg @ 1250", 1250],
+    ["rice 5kg 260", 260],
+    ["gas 500 @ 62 8L", 500],
+  ] as const) assert.equal(reads(line), amount, line) // prettier-ignore
+})
+
 test("a pasted list can end in its total, however that's written", () => {
   const pasted = (text: string) => {
     const { readings, skipped } = readLines(text, { today })

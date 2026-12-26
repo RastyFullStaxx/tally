@@ -7,7 +7,7 @@ import { isExpense, isLoan, othersShare, type Entry, type ExpenseId, type Part }
 import { capitalize, formatPeso } from "./format.ts"
 import { NO_POTS, SAVE_WORDS, TAKING, WITHDRAW_WORDS, after, comesOut, hideGoals, moveIn, onlyOut, paidFrom, putInto, sourceIn, type Hidden, type Pots } from "./goal-line.ts"
 import { PAID, PERSONS, readPeople, takeSplit, type Known } from "./people-line.ts"
-import { isMonthName, readDate, takeDate } from "./when.ts"
+import { isMonthName, readHeading, takeDate } from "./when.ts"
 import { ACCOUNTS, KNOWN, MARKETS, MERCHANTS, UNCOUNTED, canonical, fold, wordsOf } from "./words.ts"
 
 export type Draft = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people" | "goal" | "covered">
@@ -234,6 +234,20 @@ const split = (text: string) =>
     .map((w) => w.slice(0, 200))
 
 const QUANTITY = /^(\d{1,3})(x|pcs?)?$/i
+const WEIGHT = /^(\d{1,3}(?:\.\d{1,2})?|[13]\/[24]) ?(?:(k(?:g|gs|ilos?|ls?))|l|lit(?:ers?|res?|ros?))$/i
+const FUEL = /^(?:gas|gasolina|diesel|unleaded|premium|krudo|petron|shell|caltex)$/i
+/** More than this for something by the kilo is a sack at its own price: "rice 25kg @ 1250". */
+const MOST_BY_WEIGHT = 10_000_00
+
+/** How many kilos, or liters of fuel, a price each is for: "2kg", "1.5 kilo", "1/2 kg". A liter of anything else is a bottle. */
+function weighed(words: string[]): number | null {
+  const fuel = words.some((w) => FUEL.test(w))
+  const found = words.flatMap((w, i) => {
+    const [, many, kilos] = WEIGHT.exec(w) ?? WEIGHT.exec(`${w} ${words[i + 1] ?? ""}`) ?? []
+    return many && (kilos || fuel) ? [many.includes("/") ? +many[0] / +many[2] : +many] : []
+  })
+  return found.length === 1 ? found[0] : null
+}
 
 /** "2 siomai 30 each", "3 kape @40" and "2 pares tig 90" say one price and how many: their product takes the price's place. */
 function eachPrice(words: string[]): string[] {
@@ -256,6 +270,11 @@ function eachPrice(words: string[]): string[] {
   const many = quantities[0]
   // With a bigger amount there, the price of one is only a detail.
   if (!quantities.length && rest.some((w) => (parseAmount(w) ?? 0) > price)) return words
+  const weight = line[at][0] === "@" && quantities.length < 2 ? weighed(rest) : null
+  if (weight && (!many || many === weight)) {
+    const all = Math.round(price * weight)
+    return line.map((w, i) => (i === at ? String((all > MOST_BY_WEIGHT ? price : all) / 100) : w))
+  }
   // Without one clear quantity it's the price as typed.
   const total = quantities.length === 1 && many > 1 && rest.filter(isAmount).length <= 1 && price * many <= MAX_AMOUNT ? price * many : price
   return line.map((w, i) => (i === at ? String(total / 100) : w)).filter((w, i) => i !== at + 1 || total === price || !/^(?:each|ea|apiece)$/i.test(w))
@@ -814,7 +833,7 @@ function several(text: string, context: Inside): EntryReading[] | null {
 }
 
 /**
- * Several lines at once, as pasted from a chat or a note. A line that is only a date says the day of the ones after it.
+ * Several lines at once, as pasted from a chat or a note. A line that is only a day or a period says when the ones after it were.
  * Bullets and numbering come off. Totals, and lines that aren't entries, are left out and counted.
  */
 export function readLines(text: string, context: Context) {
@@ -824,7 +843,7 @@ export function readLines(text: string, context: Context) {
   let { savings } = context
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue
-    const heading = readDate(line.replace(/[\s:–—-]+$/, ""), context.today, true)
+    const heading = readHeading(line.trim(), context.today)
     if (heading) {
       day = heading
       continue
