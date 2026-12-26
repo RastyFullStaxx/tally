@@ -10,7 +10,7 @@ export const NO_POTS: Pots = { total: 0, goals: [] }
 
 const set = (text: string): ReadonlySet<string> => new Set(text.split(" "))
 export const SAVE_WORDS = set("save saved savings itabi nagtabi tinabi alkansya ipon nagipon nag-ipon magipon mag-ipon naipon nakaipon")
-export const WITHDRAW_WORDS = set("withdraw withdrew withdrawal nagwithdraw nag-withdraw")
+export const WITHDRAW_WORDS = set("withdraw withdrew withdrawn withdrawal nagwithdraw nag-withdraw")
 export const TAKING = "galing kuha kinuha kumuha nakuha binuksan binasag bawas binawas binawasan nabawasan bumawas took take taken used use using spent gamit ginamit gumamit"
 /** With one of these the money only came out: what it was for is still to be bought. "Used my savings for" says it was. */
 const ONLY_OUT = set(

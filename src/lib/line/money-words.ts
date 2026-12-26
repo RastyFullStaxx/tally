@@ -31,13 +31,13 @@ export const RECEIVED = wordSet("received natanggap nakatanggap tinanggap napama
 // Somebody else's pay: "sweldo ni yaya", "driver salary".
 const PAID_TO = wordSet("to kay ni kina nina para mga yaya kasambahay katulong maid nanny helper driver tauhan staff employee employees workers labandera karpintero")
 const PAYERS = wordSet("boss amo client customer company employer work")
-export const REFUND_WORDS = wordSet("refund refunded cashback")
-const GAVE_BACK = wordSet("returned nireturn binalik ibinalik sinoli sinauli isinauli")
+const REFUND_WORDS = wordSet("refund refunded cashback")
+const GAVE_BACK = wordSet("return returned nireturn binalik ibinalik sinoli sinauli isinauli")
 /** Paluwagan is money your group holds for you: put aside each turn, and yours again when your turn to collect comes. */
 export const COLLECTED = wordSet("sahod sumahod sweldo suweldo nakuha nakukuha kuha kinuha natanggap nakatanggap tinanggap tanggap received payout collected turn")
 const BALANCE_WORDS = wordSet("balance bal")
 const BALANCE_FILLER = wordSet("cash hand on in of is now my ko savings saved total left remaining current available wallet pesos peso php na lang nalang")
-const ONE_BALANCE = "Tally keeps one balance for all your money. Add it up, like balance 12000"
+const ONE_BALANCE = "Tally keeps one balance for all your money: balance cash 2000 gcash 3500"
 const MOVED = wordSet("instapay pesonet transfer transferred transfers nagtransfer nag-transfer lipat nilipat naglipat deposit deposited nagdeposit nag-deposit topup")
 const MOVE_FILLER = wordSet("to sa from my ko ako ng nag mag na the in into galing papunta papuntang via money pera cash own top up out through using")
 const NOW_CASH = "Same money, now in cash. Nothing to log"
@@ -80,11 +80,38 @@ function nothingToLog(words: string[]): string | null {
   return words[0] === "sukli" && !words.includes("kulang") ? "Change from what you paid, so there's nothing to log" : null
 }
 
+const shopIn = (words: string[]) => words.find((w) => MARKETS.has(canonical(w)) || KNOWN.get(canonical(w)) === "shopping")
+
+/** What a refund was for, or null when the words aren't about one: "refund 500 lazada", "got back 500 from lazada". */
+export function refundFor(words: string[]): string | null {
+  const said = words.some((w) => REFUND_WORDS.has(w))
+  if (!said && !(/\bgot (?:my )?(?:money )?back\b/.test(words.join(" ")) && shopIn(words))) return null
+  return words.filter((w) => !REFUND_WORDS.has(w) && (said || !/^(?:i|got|my|money|back|from)$/.test(w))).join(" ")
+}
+
+const OFFICE = "work|office|company|employer|boss"
+/**
+ * Something paid for work. "grab 350 for reimbursement" is owed to you by work, and "transpo reimbursement 800" is that coming
+ * back. `by` is the friend who gave it back: "ana reimbursed me 500".
+ */
+export function reimbursed(words: string[]): { owed: true } | { owed: false; by: string | null; about: string } | null {
+  const text = words.join(" ")
+  if (!text.includes("reimburs")) return null
+  if (/\breimburs[ai]ble\b|\b(?:for|to be|will be|pending|not yet|pa) (?:reimburse(?:d|ment)?|reimburse)\b|\bi(?:pa)?re-?reimburse\b|. (?:to )?reimburse$/.test(text)) return { owed: true }
+  const [, before, after] = /^(?!i |na )([\p{L}]+(?: [\p{L}]+)?) reimbursed (?:me|us)\b|\breimburse(?:d|ment) (?:from|by) ([\p{L}]+)$/u.exec(text) ?? []
+  const by = before ?? after ?? null
+  if (by && !new RegExp(`^(?:${OFFICE})$`).test(by) && !listed([by])) return { owed: false, by, about: "" }
+  // "Reimburse ana 500" and "reimbursed ana 500" are what you gave her.
+  if (!/\b(?:reimbursed|reimbursement|na-?(?:ire)?reimburse)\b/.test(text)) return null
+  const about = words.filter((w) => !new RegExp(`reimburs|^(?:i|just|finally|got|received|natanggap|my|us|me|for|from|by|ng|yung|ang|sa|the|ko|na|ako|${OFFICE})$`).test(w))
+  return /^reimbursed (?!by )/.test(text) && about.length && !listed(about) ? null : { owed: false, by: null, about: about.join(" ") }
+}
+
 /** How to write something taken back to the shop, or null. */
 export function refundHint(words: string[]): string | null {
   // "Sinoli ni ana" is hers to settle, whatever else is named.
   if (/\b(?:ni|si|kay)\b/.test(words.join(" "))) return null
-  const shop = words.find((w) => MARKETS.has(canonical(w)) || KNOWN.get(canonical(w)) === "shopping")
+  const shop = shopIn(words)
   return shop && words.some((w) => GAVE_BACK.has(w)) && !words.some((w) => FEES.has(w)) ? `For money back, type refund: refund 500 ${shop}` : null
 }
 
@@ -101,8 +128,13 @@ export function readBalance(words: string[]): Reading | null {
   const value = words.map((w) => (/^₱?0+(\.0+)?$/.test(w) ? 0 : parseAmount(w))).find((n) => n !== null)
   const other = plain.filter((w) => !BALANCE_WORDS.has(w) && !BALANCE_FILLER.has(w) && !isAmount(w) && !/^0+$/.test(w))
   if (value === undefined || !other.every((w) => ACCOUNTS.has(w))) return null
+  const of = plain.some((w) => SAVE_WORDS.has(w)) ? "savings" : "cash"
+  // "balance cash 2000 gcash 3500 bpi 12000": each place has its own amount, so together it's all there is.
+  const amounts = words.map((w) => parseAmount(w)).filter((n) => n !== null)
+  const places = new Set(plain.filter((w) => ACCOUNTS.has(w) || w === "cash" || w === "wallet"))
+  if (amounts.length > 1 && amounts.length === places.size) return { kind: "balance", of, amount: amounts.reduce((n, x) => n + x, 0) }
   if (other.length) return { kind: "hint", text: ONE_BALANCE }
-  return { kind: "balance", of: plain.some((w) => SAVE_WORDS.has(w)) ? "savings" : "cash", amount: value }
+  return { kind: "balance", of, amount: value }
 }
 
 /** A ride right after a job is as often what it cost as where it was earned: "raket grab 150". Interest from a bank came in, or was charged. */

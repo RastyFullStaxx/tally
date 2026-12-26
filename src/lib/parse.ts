@@ -6,8 +6,27 @@ import { longDate } from "./dates.ts"
 import { capitalize, formatPeso } from "./format.ts"
 import { isAmount, misread, missingAmountHint, noteOf, parseAmount, takeAmount, worth } from "./line/amounts.ts"
 import { type Hidden, NO_POTS, SAVE_WORDS, TAKING, WITHDRAW_WORDS, after, comesOut, hideGoals, moveIn, onlyOut, paidFrom, putInto, sourceIn } from "./line/goal-line.ts"
-import { COLLECTED, DUE, EARNS, FEES, HAPPENED, NOT_PAY, RECEIVED, REFUND_WORDS, WENT_OUT, eitherWay, isEarned, onlyFee, readBalance, refundHint, saysWhat, stopOf } from "./line/money-words.ts"
-import { PAID, PERSONS, paidBy, readPeople, takeSplit } from "./line/people-line.ts"
+import {
+  COLLECTED,
+  DUE,
+  EARNS,
+  FEES,
+  HAPPENED,
+  NOT_PAY,
+  RECEIVED,
+  WENT_OUT,
+  eitherWay,
+  isEarned,
+  onlyFee,
+  readBalance,
+  refundFor,
+  refundHint,
+  reimbursed,
+  saysWhat,
+  stopOf,
+} from "./line/money-words.ts"
+import { PAID, PERSONS, readPeople, takeSplit } from "./line/people-line.ts"
+import { paidBy } from "./line/payer.ts"
 import { JOINED, PAYING, TOTAL, about, isTotal, runs, split } from "./line/pieces.ts"
 import { countOf, eachPrice, isLabel, isShop, prices, pricesIn } from "./line/prices.ts"
 import type { Context, Draft, EntryReading, Inside, LaterReading, Reading } from "./line/reading.ts"
@@ -135,6 +154,16 @@ function readWords(words: string[], context: Inside): Reading {
   const into = found.plus ? null : putInto(note, hidden)
   if (into) return entry(toSavings(amount, false, into, hidden))
 
+  const claim = reimbursed(lower)
+  if (claim?.owed && !found.plus) return entry({ amount, income: false, note, category: "other", people: [{ name: "Work", amount }] })
+  if (claim && !claim.owed) {
+    const by = fold(claim.by ?? "work")
+    const met = people.find((p) => fold(p.name) === by)
+    if (claim.by || (met && met.balance > 0))
+      return entry({ amount, income: true, note, category: "income", people: [{ name: met?.name ?? capitalize(by), amount: met && met.balance > 0 ? Math.min(amount, met.balance) : amount }] })
+    return entry({ amount, income: true, note, ...(claim.about ? spentOn(claim.about, amount) : { category: "other" as const }) })
+  }
+
   const plus = (found.plus ||= RECEIVED.has(lower[0]) && !lower.includes("si"))
   const passed = found.rest.length ? readPeople(found, note, people) : null
   if (passed && passed !== "maybe") return "hint" in passed ? hint(passed.hint) : entry(passed)
@@ -149,8 +178,8 @@ function readWords(words: string[], context: Inside): Reading {
     const out = comesOut(lower)
     return entry(toSavings(amount, out || lower.some((w) => WITHDRAW_WORDS.has(w)), savingsNote(note, out), hidden))
   }
-  if (lower.some((w) => REFUND_WORDS.has(w))) {
-    const about = lower.filter((w) => !REFUND_WORDS.has(w)).join(" ")
+  const about = refundFor(lower)
+  if (about !== null) {
     return entry({ amount, income: true, note, ...(about ? spentOn(about, amount) : { category: "other" as const }) })
   }
   // The learned guess can say income too, for a note that was income last time.
@@ -358,7 +387,9 @@ function readPieces(words: string[], context: Inside, opened = false): (EntryRea
     const isPrice = (p: string[], i: number) => bare.slice(0, i).every(priceLast) && worth(p[0])! > countOf(thingIn(wordsOf(p.slice(1).join(" ")))).most * 100
     const either = (p: string[], i: number) => priceLast(p) || (prices(p, context.today).filter(Boolean).length === 1 && says(p.join(" ")) && (isAmount(p[0]) ? isPrice(p, i) : between !== JOINED))
     if (priced.length < 2 || !pieces.length || !(bare.every(priceFirst) || bare.every(either))) continue
-    if (priced.some((p, i) => i && PAYING.test(about(p)))) return null
+    // "dinner 1200 split 3, ana paid 400" is her part of it, and not another ₱400 spent.
+    const herPart = (p: string[]) => /^\p{L}+ (?:already )?paid$/u.test(about(p)) && !!takeSplit(pieces[0].join(" "), context.people, parseAmount)
+    if (priced.some((p, i) => i && (PAYING.test(about(p)) || herPart(p)))) return null
     // "dinner 1200, ana 400": a share of the dinner, not something else bought. In "sahod 18000, mama 3000" she was given it.
     const met = (p: string[]) => context.people.some((k) => k.name && fold(k.name) === about(p))
     const [first, ...others] = pieces

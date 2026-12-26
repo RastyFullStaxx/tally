@@ -1052,7 +1052,85 @@ table(
   },
   MET
 )
+table("what work will pay back is owed by work, and it's never income when it comes", {
+  "grab 350 for reimbursement": "to Work 350",
+  "lunch meeting 800 reimbursable": "to Work 800",
+  "taxi 300 pa reimburse": "to Work 300",
+  "grab 350 work reimburse": "to Work 350",
+  "reimbursement 800": "refund 800 (reimbursement)",
+  "+800 reimbursement": "refund 800 (reimbursement)",
+  "received reimbursement 800 from work": "refund 800 (received reimbursement from work)",
+  "office reimbursed me 800": "refund 800 (office reimbursed me)",
+  "transpo reimbursement 800": "refund 800 (transpo reimbursement)",
+  "grab reimbursement 350": "refund 350 (grab reimbursement)",
+  "nareimburse na yung grab 350": "refund 350 (nareimburse na yung grab)",
+  "ana reimbursed me 500": "from Ana 500",
+  "reimbursement from ana 500": "from Ana 500",
+  "reimbursed ana 500": "Other 500 (reimbursed ana)",
+})
+table("and it settles what work owes", { "reimbursement 350": "from Work 350", "got reimbursed 350": "from Work 350", "received reimbursement 350 from work": "from Work 350" }, [
+  { name: "Work", balance: 35000 },
+])
+table("a message pasted from a bank or a wallet holds the price first and then what's left", {
+  "You have paid P245.00 to JOLLIBEE on 12-08-2026 08:14 AM. Your new balance is P7,755.10. Ref. No. 9012345678901.": "Food 245 (paid to JOLLIBEE) 2026-12-08",
+  "You have paid P245.00 of GCash to JOLLIBEE on 12-08-2026. Ref. No. 9012345678901. Your new balance is P7,755.10.": "Food 245 (paid of GCash to JOLLIBEE) 2026-12-08",
+  "Sent GCash to ANA S. with account ending in 1234 PHP 500.00 on 12-08-2026. Your new balance is P7,255.10.": "Other 500 (Sent GCash to ANA S. with account ending in) 2026-12-08",
+  "You received P1,000.00 from ANA S. Your balance is now P8,255.10.": "in 1000 (received from ANA S)",
+  "Payment of PHP 1,250.00 to MERALCO was successful. Available balance: PHP 12,340.55": "Bills 1250 (Payment to MERALCO was successful)",
+  "Your account 1234 was debited PHP 5,000.00 on 12/08/26. Outstanding balance: PHP 38,750.00": "Other 5000 (Your account was debited) 2026-12-08",
+  "Purchase of PHP 356.00 at GRAB using card ending 1234. Remaining credit limit PHP 38,394.00": "Transport 356 (Purchase at GRAB using card ending)",
+  "PHP 1,250.00 was withdrawn from your account ending 1234 at SM ATM on 8 Dec. Avail bal PHP 12,340.55": "? Same money, now in cash...",
+  "Your OTP is 483920. Do not share it. Purchase PHP 1,999.00 at SHOPEE": "Shopping 1999 (Your OTP is Do not share it. Purchase at SHOPEE)",
+  "shoes 4500 new balance": "Shopping 4500 (shoes new balance)",
+  "new balance 550 shoes 5495": "Shopping 5495 (new balance 550 shoes)",
+})
+table("a price over how many is a split, where that's what it can mean", {
+  "dinner 1200/4": "Food 1200 (dinner), others 900",
+  "dinner 1200, split 4": "Food 1200 (dinner), others 900",
+  "dinner 900, drinks 300, split 3": "Food 900 (dinner), others 600 + Leisure 300 (drinks), others 200",
+  "grab 320/2 with ana": "Transport 320 (grab), Ana 160",
+  "load 149/7": "? Add an amount...",
+  "planner 2027/1": "? Add an amount...",
+  "samgyup 2,400/4 ana paid": "Food 600 (samgyup) + from Ana 600",
+})
+table("what each place holds adds up to one balance", {
+  "balance cash 2000 gcash 3500 bpi 12000": "cash is 17500",
+  "balance cash 2000, gcash 3500, bpi 12000": "cash is 17500",
+  "balance gcash 3500": "? Tally keeps one balance...",
+})
+table("money a shop gave back", {
+  "got back 500 from lazada": "refund 500 (got back from lazada)",
+  "return shopee keyboard 2199": "? For money back, type refund: refund 500 shopee",
+  "return ticket cebu 5000": "Leisure 5000 (return ticket cebu)",
+})
+
+table("ana paid you, or her own part, or it's you who paid", {
+  "dinner 1200 split 3 i paid": "Food 1200 (dinner i paid), others 800",
+  "dinner 1200 split 3 paid by me": "Food 1200 (dinner paid by me), others 800",
+  "dinner 1200 split 3 ako muna nagbayad": "Food 1200 (dinner ako muna nagbayad), others 800",
+  "dinner 1200 split 3 already paid": "Food 1200 (dinner already paid), others 800",
+  "dinner 1200 split 3 not yet paid": "Food 1200 (dinner not yet paid), others 800",
+  "dinner 1200 split 3 ben not paid": "Food 1200 (dinner ben not paid), others 800",
+  "dinner 1200 split 3, ben already paid": "Food 1200 (dinner ben already paid), others 800",
+  "dinner 1200 split 3, ana paid 400": "Food 1200 (dinner ana paid 400), others 800",
+  "dinner 1200 split 3 ana paid her share": "Food 1200 (dinner ana paid her share), others 800",
+  "dinner 1200 split 3 ana paid me": "Food 1200 (dinner ana paid me), others 800",
+  "dinner 1200 split 3 ana paid back": "Food 1200 (dinner ana paid back), others 800",
+  "dinner 1200 split 3 nagbayad na si ana": "Food 1200 (dinner nagbayad na si ana), others 800",
+  "rent 6500 split 2 paid": "Bills 6500 (rent paid), others 3250",
+})
 const PAID_FOR = {
+  "dinner 1200, split 3, paid by ana": "Food 400 (dinner) + from Ana 400",
+  "ana paid dinner 1200, split with ben": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 nagbayad si ana": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 bayad ni ana": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 ana covered": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 ana paid via gcash": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 hati kami ni ana, ana paid": "Food 600 (dinner) + from Ana 600",
+  "dinner 1200 split 2 paid by my kuya": "Food 600 (dinner) + from Kuya 600",
+  "dinner 400 utang ko kay ana": "Food 400 (dinner) + from Ana 400",
+  "dinner 400, i owe ana 400": "Food 400 (dinner) + from Ana 400",
+  "grab 220 sagot muna ni ana": "Transport 220 (grab) + from Ana 220",
   "dinner 1200 split 3 ana paid": "Food 400 (dinner) + from Ana 400",
   "dinner 1200 split 3 paid by ana": "Food 400 (dinner) + from Ana 400",
   "ana paid dinner 1200 split 3": "Food 400 (dinner) + from Ana 400",

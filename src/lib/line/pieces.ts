@@ -1,14 +1,47 @@
 // Cutting a line into the things it says: "lunch 150 coffee 90", with what shared or paid for each.
-import { fold, thingIn, wordsOf } from "../words.ts"
+import { fold, listed, thingIn, wordsOf } from "../words.ts"
 import { isAmount, takeAmount, timesOf, worth } from "./amounts.ts"
 import { holdSources } from "./goal-line.ts"
 import { HELD, countOf, maybeSize, prices } from "./prices.ts"
 import { TURNS, isMonthName, readDate } from "./when.ts"
 
+const MARKED = /(?:₱|\bphp|\bp) ?\d[\d,]*\.\d\d(?!\d)/gi
+const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?"
+const ON_DAY = new RegExp(`\\b(?:on )?(\\d{1,2}[-/]\\d{1,2}[-/]\\d{2,4}|\\d{1,2} ${MONTH}(?: \\d{4})?|${MONTH} \\d{1,2}(?:, \\d{4})?)\\b`, "i")
+/** What the message goes on to say after the payment: what's left, the limit, a reference. */
+const LEFT = /[.,;]?\s(?:(?:your|new|current|remaining|outstanding|credit|wallet|avail(?:able)?)[ .]+)*(?:balance|bal|limit)\b.*$|[.,;]?\sref\b.*$/i
+/**
+ * A message pasted from a bank or a wallet, as the line it would have been: what it's about, the price and the day. It writes
+ * the price and what's left to the centavo, each with a peso sign, which nobody types twice in a line. The first is the price,
+ * and no other number in it is money.
+ */
+function fromMessage(text: string): string {
+  const marked = text.match(MARKED)
+  if (!marked || text.length > 500 || (marked.length < 2 && text.length < 60)) return text
+  const said = text
+    .replace(ON_DAY, "")
+    .replace(LEFT, "")
+    .replace(MARKED, "")
+    .replace(/\S*\d\S*|\b[ap]m\b|\bof(?= +(?:to|at|for)\b)/gi, "")
+    .replace(/^(?:hi!? )?you(?:'ve| have)? (?=(?:paid|sent|received)\b)/i, "")
+  return `${said.replace(/[\s.]+$/, "")} ${marked[0].replace(" ", "")} ${ON_DAY.exec(text)?.[1].replace(/-/g, "/") ?? ""}`.trim()
+}
+
+/** "dinner 1200/4" is split in four, and "load 149/7" is a promo for seven days. */
+const shared = (all: string, before: string, amount: string, among: string, _at: number, line: string) => {
+  const words = line.split(/\s+/)
+  const [of, year] = [Number(among), /^20\d\d$/.test(amount)]
+  return of < 2 || of > 20 || year || words.some(isAmount) || /\b(?:split|hati|kkb)\b/i.test(line) || TURNS.test(line) || listed(wordsOf(line)) === "bills" ? all : `${before}${amount} split ${among}`
+}
+
 /** Typed words, cut at 200 characters: a long run of dots makes the patterns crawl, and this runs on every key. */
 export const split = (text: string) =>
-  text
-    .trim()
+  fromMessage(text.trim())
+    // A comma before the split doesn't end anything: "dinner 1200, split 3". Last of all, it's of everything before it.
+    .replace(/^(.*?),(?= +(?:split|hati|kkb)\b(.*)$)/i, (_, before: string, after: string) =>
+      after.split(/\s+/).some((w) => isAmount(w) && worth(w)! >= 2100) ? before : before.replace(/[,;](?= )/g, "")
+    )
+    .replace(/(^|\s)(₱?\d[\d,]{2,}(?:\.\d+)?)\/(\d{1,2})(?=\s|$)(?! ?(?:days?|d|hrs?|pcs?|kg|g|ml|mos?|months?)\b)/i, shared)
     // "120 + 80" and "2 x 180" are one amount, like "120+80" and "2x180". The 2 of "lunch 150 + 2 coffee 180" is how many, but
     // the second 13 of "jeep 13 + 13 lunch 85" is a fare again.
     .replace(/(\d) \+ (?=(\d[^\s,;]*)((?: [^\d\s+][^\s,;]*)+) [@₱p]*\d|\d)/gi, (all, digit: string, many: string | undefined, of: string, at: number, line: string) => {
