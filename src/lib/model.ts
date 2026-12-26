@@ -65,10 +65,10 @@ export type Entry = {
   covered?: number // how much of an expense with a `goal` was paid from it, when that isn't all of it
 }
 
-/** The one goal there used to be. Still written, for versions that know no other (see `goals`). */
+/** The one goal there used to be. Still written for as long as it's there, for versions that know no other (see `goals`). */
 export type Goal = { name: string; amount: number }
 
-/** The id of the goal that `Data.goal` mirrors: the first one anybody makes. */
+/** The id that goal was given once there could be several, and what `Data.goal` mirrors. A new goal gets an id of its own. */
 export const FIRST_GOAL = "goal"
 
 /**

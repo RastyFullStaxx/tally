@@ -99,6 +99,17 @@ const turn = (page, state) =>
 const settings = (page) => page.getByRole("button", { name: /^Settings/ }).click()
 const give = (page, file) => page.locator('input[type="file"]').setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) })
 const hand = (page) => page.getByRole("button", { name: /In hand/ })
+/** Takes both copies of the notebook away, as clearing the browser's data does. */
+const clear = (page) =>
+  page.evaluate(async () => {
+    localStorage.removeItem("tally:v1")
+    await new Promise((done) => (indexedDB.deleteDatabase("tally").onsuccess = done))
+  })
+/** The app as it opens on another phone. */
+const anew = async (page) => {
+  await clear(page)
+  await page.reload()
+}
 const coffees = { budget: 0, entries: [120, 130, 110, 120, 150].map((p, i) => entry(`c${i}`, day(i + 2), p, "coffee")) }
 
 await flow("two prices on one line are saved as two entries, and Undo takes both back", null, async (page) => {
@@ -166,10 +177,7 @@ await flow("a notebook that was cleared while the app was away is written back w
   await type(page, "taho 50")
   await stored(page)
   await turn(page, "hidden")
-  await page.evaluate(async () => {
-    localStorage.removeItem("tally:v1")
-    await new Promise((done) => (indexedDB.deleteDatabase("tally").onsuccess = done))
-  })
+  await clear(page)
   await turn(page, "visible")
   await page.getByText("Tally brought back 6 entries this phone had lost.").waitFor()
   assert.equal((await stored(page)).entries.length, 6)
@@ -1223,6 +1231,32 @@ await flow("a restore says what else the file brings, and brings it", coffees, a
   await settings(page)
   await give(page, { app: "tally", version: 2, ...coffees })
   await sheet(page).getByText("It's all here already").waitFor()
+})
+
+await flow("a goal made in a tab and one made in the installed app are both there after a restore", null, async (page) => {
+  const begin = async (goal) => {
+    await type(page, "lunch 200")
+    await tab(page, "Budget")
+    await page.getByRole("button", { name: "Set a goal" }).click()
+    await sheet(page).getByLabel("What it's for").fill(goal)
+    await sheet(page).getByLabel("How much it takes, in pesos").fill("30000")
+    await sheet(page).getByRole("button", { name: "Save" }).click()
+    await page.keyboard.press("Escape")
+    await sheet(page).waitFor({ state: "detached" })
+    await tab(page, "Today")
+    await type(page, `save 700 ${goal}`)
+    return stored(page)
+  }
+  const inTab = await begin("Baguio trip")
+  await anew(page)
+  await begin("Laptop")
+  await settings(page)
+  await give(page, inTab)
+  await sheet(page).getByText("It also has 1 goal.").waitFor()
+  await sheet(page).getByRole("button", { name: "Restore", exact: true }).click()
+  const { entries, goals } = await stored(page)
+  const saved = goals.map((g) => [g.name, entries.filter((e) => e.goal === g.id).length]).sort()
+  assert.deepEqual(saved, [["Baguio trip", 1], ["Laptop", 1]]) // prettier-ignore
 })
 
 await flow("an old file adds its entries and leaves the budget and the goal here alone", { ...coffees, budget: 3000000, goal: { name: "Laptop", amount: 3000000 } }, async (page) => {

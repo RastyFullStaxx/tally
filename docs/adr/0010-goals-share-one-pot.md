@@ -42,7 +42,9 @@ wreck the month [2][3].
   spending, and it isn't in the budget, the forecast or "above your usual". It still pays the bill it was for.
 - **Kept back first** is a switch on a goal, off by default. What the month asks for then comes off what's left to spend
   before anything is spent, and typing the saving changes nothing, because it was already taken off.
-- `Data.goal` is still written, equal to the first goal, for versions that know no other.
+- **Every new goal has an id of its own.** The first one used to be called `goal` in every notebook, for versions that knew no other. Restoring
+  a tab's notebook into the icon's then put Baguio trip in the place of Laptop, with the money saved for it. A notebook that has a goal
+  with that id keeps it, and `Data.goal` is still written equal to it. A version from before there were several shows no goal for a new one.
 
 ## Alternatives
 
