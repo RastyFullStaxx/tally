@@ -7,13 +7,14 @@ import { capitalize, formatPeso } from "./format.ts"
 import { isAmount, misread, missingAmountHint, noteOf, parseAmount, takeAmount, worth } from "./line/amounts.ts"
 import { type Hidden, NO_POTS, SAVE_WORDS, TAKING, WITHDRAW_WORDS, after, comesOut, hideGoals, moveIn, onlyOut, paidFrom, putInto, sourceIn } from "./line/goal-line.ts"
 import { COLLECTED, DUE, EARNS, FEES, HAPPENED, NOT_PAY, RECEIVED, REFUND_WORDS, WENT_OUT, eitherWay, isEarned, onlyFee, readBalance, refundHint, saysWhat, stopOf } from "./line/money-words.ts"
-import { PAID, PERSONS, readPeople, takeSplit } from "./line/people-line.ts"
+import { PAID, PERSONS, paidBy, readPeople, takeSplit } from "./line/people-line.ts"
 import { JOINED, PAYING, TOTAL, about, isTotal, runs, split } from "./line/pieces.ts"
 import { countOf, eachPrice, isLabel, isShop, prices, pricesIn } from "./line/prices.ts"
 import type { Context, Draft, EntryReading, Inside, LaterReading, Reading } from "./line/reading.ts"
 import { readParts } from "./line/receipt.ts"
 import { readHeading, takeDate } from "./line/when.ts"
-import { isExpense, isLoan, othersShare } from "./model.ts"
+import { isExpense, isLoan, mine, othersShare } from "./model.ts"
+import { shareEvenly } from "./people.ts"
 import { ACCOUNTS, MARKETS, MERCHANTS, canonical, fold, keywordCategory, thingIn, wordSet, wordsOf } from "./words.ts"
 
 const OUT_WORDS = wordSet(`${TAKING} out of ako`)
@@ -233,6 +234,44 @@ function movedBetween(words: string[], { hidden, today, savings }: Inside): Entr
   return [entry(true, move.from), entry(false, move.to)]
 }
 
+/** What of something is yours when `payer` had a share too: "dinner 1200 split with ana, ben paid" is for three. */
+function yourPart(draft: Draft, payer: string): number {
+  const others = draft.people ?? []
+  const each = Math.floor(draft.amount / (others.length + 1))
+  const named = others.length > 0 && others.every((p) => p.name && p.name !== payer && Math.abs(p.amount - each) <= 1)
+  return named ? draft.amount - shareEvenly(draft.amount, [...others.map((p) => p.name), payer]).reduce((n, p) => n + p.amount, 0) : mine(draft)
+}
+
+/**
+ * "dinner 1200 split 3 ana paid": what you had is spent, and as much is owed to her. They're entries of their own, so the
+ * dinner is in Food, nothing left your hand, and paying her back later settles it. Null when nobody paid for you, and unless
+ * it was `asked`, when the words could mean something else.
+ */
+function paidForYou(words: string[], context: Inside, asked = false): EntryReading[] | null {
+  const found = paidBy(words, context.people, isAmount)
+  if (!found) return null
+  const things = readPieces(found.rest, context) ?? [oneLine(found.rest.join(" "), context)]
+  const isBought = (r: Reading): r is EntryReading => r.kind === "entry" && isExpense(r.draft) && !isLoan(r.draft) && r.draft.goal === undefined && !(r.draft.people && r.draft.parts)
+  if (!things.every(isBought)) return null
+  const { name, sure } = found
+  const yours = things.map((r) => yourPart(r.draft, name))
+  const amount = yours.reduce((a, b) => a + b, 0)
+  if (yours.some((n) => n <= 0)) return null
+  if (!sure && !asked) {
+    // Somebody who owes you that much and "paid" is as likely to have paid you back, and a name Tally hasn't met may not be one.
+    const met = context.people.find((p) => p.name === name)
+    if (!met || met.balance >= amount) return null
+  }
+  const spent = things.map((r, i): EntryReading => {
+    const { people: _, ...draft } = r.draft
+    return { ...r, draft: { ...draft, amount: yours[i] } }
+  })
+  const note = `${things.map((r) => r.draft.note).join(" and ")}, ${name} paid`
+  return [...spent, { kind: "entry", date: things[0].date, draft: { amount, income: true, note, category: "income", people: [{ name, amount }] } }]
+}
+/** "ana paid", with nothing about what for: then it's about all of the line. */
+const onlyWhoPaid = (piece: string, { people }: Inside) => paidBy(["it", "1", ...piece.split(" ")], people, isAmount)?.rest.join(" ") === "it 1"
+
 /** "save 500 laptop, 300 japan": one saving for each goal. Null unless every piece names its own. */
 function forEachGoal(words: string[], context: Inside): EntryReading[] | null {
   if (!context.savings.goals.length || !SAVE_WORDS.has(fold(words[0] ?? ""))) return null
@@ -264,9 +303,13 @@ function paidAndSaved(words: string[], context: Inside): (EntryReading | LaterRe
  * same side, so "gifts 500, 10 kids" and "fish and chips 200" stay one.
  */
 function readPieces(words: string[], context: Inside, opened = false): (EntryReading | LaterReading)[] | null {
-  if (words.some((w) => w.includes(":"))) return null
-  const saved = movedBetween(words, context) ?? forEachGoal(words, context) ?? paidAndSaved(words, context)
-  if (saved) return saved
+  // "lunch 150, coffee 90 paid by ana": she paid for the coffee. Said by itself at the end, for both. A receipt is one thing.
+  const things = words.join(" ").split(/[,;]\s+/)
+  const receipt = words.some((w) => w.includes(":"))
+  const theirs = things.length < 2 || receipt || onlyWhoPaid(things.at(-1)!, context) ? paidForYou(words, context) : null
+  if (receipt) return theirs
+  const known = theirs ?? movedBetween(words, context) ?? forEachGoal(words, context) ?? paidAndSaved(words, context)
+  if (known) return known
   // Money that came in and loans say what they are in too many ways for a list, so the piece is read. Once: it's asked again.
   const heard = new Map<string, boolean>()
   const says = (p: string) => {
@@ -296,7 +339,8 @@ function readPieces(words: string[], context: Inside, opened = false): (EntryRea
     })
     // Each piece may name its own day: "lunch 150 kahapon, coffee 90".
     const bare = pieces.map((p) => {
-      const { words } = takeDate(p, context.today, isAmount, true)
+      const { words: dated } = takeDate(p, context.today, isAmount, true)
+      const words = paidBy(dated, context.people, isAmount)?.rest ?? dated
       const rest = sourceIn(words.join(" "), context.hidden)?.rest ?? ""
       // Savings paid a part in "laptop 45000, 30000 from savings". In "kuha sa ipon 2000, lunch 150" they paid for nothing here.
       const apart = isAmount(rest) && (onlyOut(words.map(fold)) || pieces.every((q) => q === p || (takeAmount(q, context.today)?.amount ?? 0) < worth(rest)!))
@@ -321,11 +365,14 @@ function readPieces(words: string[], context: Inside, opened = false): (EntryRea
     const sum = (list: string[][]) => list.reduce((n, p) => n + (takeAmount(p, context.today)?.amount ?? 0), 0)
     if (others.length && others.every(met) && !met(first) && sum(others) < sum([first]) && !isEarned(wordsOf(about(first)))) return null
     let { savings } = context
-    const readings = pieces.map((p) => {
+    const each = pieces.map((p) => {
+      const theirs = paidForYou(p, { ...context, savings })
+      if (theirs) return theirs
       const read = oneLine(p.join(" "), { ...context, savings })
       if (read.kind === "entry") savings = after(savings, read.draft)
-      return read
+      return [read]
     })
+    const readings = each.flat()
     if (!readings.every((r): r is EntryReading | LaterReading => r.kind === "entry" || r.kind === "later")) continue
     // "palengke 850 baboy 380 gulay 120 isda 350" is one receipt: the shop's total, and what it was for.
     if (others.length > 1 && sum(others) === sum([first]) && wordsOf(about(first)).some((w) => isShop(canonical(w)))) {
@@ -339,7 +386,8 @@ function readPieces(words: string[], context: Inside, opened = false): (EntryRea
     // "lunch 150, utang ni ana 500" is two things. "Dinner 1200, ana owes me 400" is her share, and the 300 of "lent ana 500,
     // ben 300" is lent as well: a new word after a loan may be a name. After "bayad utang ni ana 500" it's something bought.
     const lends = ({ draft: d }: EntryReading | LaterReading) => isLoan(d) && !(d.income && wordsOf(d.note).some((w) => PAID.has(w)))
-    if (pieces.every((p, i) => !i || !lends(readings[i - 1]) || says(p.join(" ")))) return readings
+    const before = (i: number) => each[i - 1][0] as EntryReading | LaterReading
+    if (pieces.every((p, i) => !i || !lends(before(i)) || says(p.join(" ")))) return readings
   }
   return null
 }
@@ -350,6 +398,14 @@ function readPieces(words: string[], context: Inside, opened = false): (EntryRea
  * there's only one thing in it, or when any of it is for a day ahead.
  */
 export const readMany = (text: string, context: Context): EntryReading[] | null => reading(text, context, several)
+
+/** The same line if somebody else paid, for when its words leave that open: "lunch 150 ana paid". Null when they don't. */
+export const readPaidBy = (text: string, context: Context): EntryReading[] | null =>
+  reading(text, context, (line, inside) => {
+    const { words, date } = takeDate(split(line), inside.today, isAmount, true)
+    const pair = date && date > inside.today ? null : paidForYou(words, inside, true)
+    return pair && pair.map((r) => ({ ...r, date: r.date ?? date }))
+  })
 
 function several(text: string, context: Inside): EntryReading[] | null {
   const { today } = context

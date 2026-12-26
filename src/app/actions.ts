@@ -8,6 +8,7 @@ import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
 import { goalNews, overdrew, refundOf } from "@/lib/goals"
 import { addEntries, editEntry, intoGoal, logMissing, newEntry, removeEntries, restoreEntries, withCheck, withGoal, withoutCheck, withoutGoal, withoutPlanned, withPlanned } from "@/lib/ledger"
 import { FIRST_GOAL, isLoan, isSaving, othersShare, type Data, type Entry, type SavingGoal } from "@/lib/model"
+import { payerOf } from "@/lib/describe"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/line/reading"
 import { peopleOf } from "@/lib/people"
@@ -125,7 +126,9 @@ export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: st
 export function saveMany(readings: Extract<Reading, { kind: "entry" }>[], day: string, skipped: number) {
   const entries = readings.map((r, i) => ({ ...make(r.draft, r.date ?? day), createdAt: Date.now() + i }))
   change((d) => addEntries(d, entries))
-  say(`Added ${entries.length} entries${skipped ? `, left out ${skipped}` : ""}.`, { label: "Undo", run: () => removeMany(entries) })
+  const payer = payerOf(entries)
+  const owed = payer && formatPeso(entries.at(-1)!.amount)
+  say(payer ? `Added. ${payer} paid, so you owe ${owed}.` : `Added ${entries.length} entries${skipped ? `, left out ${skipped}` : ""}.`, { label: "Undo", run: () => removeMany(entries) })
 }
 
 export function saveEdit(entry: Entry) {

@@ -5,10 +5,10 @@ process.env.TZ = "Asia/Manila"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { predictCategory, trainCategoryModel } from "../src/lib/classifier.ts"
-import { previewOf } from "../src/lib/describe.ts"
+import { payerOf, previewOf } from "../src/lib/describe.ts"
 import { CATEGORIES, mine, othersShare, type Entry } from "../src/lib/model.ts"
 import { MAX_AMOUNT, parseAmount } from "../src/lib/line/amounts.ts"
-import { maybeIncome, readLine, readLines, readMany } from "../src/lib/parse.ts"
+import { maybeIncome, readLine, readLines, readMany, readPaidBy } from "../src/lib/parse.ts"
 import type { Context, Draft, Reading } from "../src/lib/line/reading.ts"
 import { KNOWN } from "../src/lib/words.ts"
 
@@ -266,7 +266,7 @@ table("words that could go either way ask", {
   "ana sent 500": "Other 500 (ana sent) or in",
   "kuya bayad 500": "Other 500 (kuya bayad) or in",
   "bayad ni mama sa meralco 2000": "Bills 2000 (bayad ni mama sa meralco) or in",
-  "dinner 500 paid by ana": "Food 500 (dinner paid by ana) or in",
+  "dinner 500 paid by ana": "Food 500 (dinner) + from Ana 500",
   "regalo ni ninong 1000": "Shopping 1000 (regalo ni ninong) or in",
   "remittance 10000": "Other 10000 (remittance) or in",
   "pamasko 500": "Other 500 (pamasko) or in",
@@ -344,16 +344,16 @@ table("who lent whom is in the small words", {
   "nag-abono ako sa pamasahe ni ben 50": "to Ben 50",
   "abono sa lunch ni ana 200": "to Ana 200",
   "abono muna ni ana 200": "from Ana 200",
-  "abono ni carlo sa lunch 180": "from Carlo 180",
+  "abono ni carlo sa lunch 180": "Food 180 (lunch) + from Carlo 180",
   "abono ulit ni ana 200": "from Ana 200",
   "abono kanina ni ana 200": "from Ana 200",
   "abono para sakin ni ana 200": "from Ana 200",
-  "abono for lunch by ana 200": "from Ana 200",
+  "abono for lunch by ana 200": "Food 200 (lunch) + from Ana 200",
   "inabono ako ni ana 300": "from Ana 300",
   "inabonohan kami ni ana 1200": "from Ana 1200",
   "inabonohan tayo ni ben 900": "from Ben 900",
-  "inabonohan ako sa lunch ni ana 150": "from Ana 150",
-  "inabonohan yung lunch ko ni ana 200": "from Ana 200",
+  "inabonohan ako sa lunch ni ana 150": "Food 150 (lunch) + from Ana 150",
+  "inabonohan yung lunch ko ni ana 200": "Food 200 (lunch) + from Ana 200",
   "pahiram ulit ni ana 500": "from Ana 500",
   "lent to me by ana 500": "from Ana 500",
   "loan from ana 500": "from Ana 500",
@@ -1052,6 +1052,60 @@ table(
   },
   MET
 )
+const PAID_FOR = {
+  "dinner 1200 split 3 ana paid": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split 3 paid by ana": "Food 400 (dinner) + from Ana 400",
+  "ana paid dinner 1200 split 3": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split with ana, ben, ana paid": "Food 400 (dinner) + from Ana 400",
+  "dinner 1200 split with ana, ben paid": "Food 400 (dinner) + from Ben 400",
+  "dinner 1200 hati kami ni ana, si ana nagbayad": "Food 600 (dinner) + from Ana 600",
+  "lunch 150 ana paid for me": "Food 150 (lunch) + from Ana 150",
+  "ana paid for my lunch 150": "Food 150 (lunch) + from Ana 150",
+  "tita baby paid for my lunch 200": "Food 200 (lunch) + from Tita Baby 200",
+  "binayaran ni ana ang lunch ko 150": "Food 150 (lunch) + from Ana 150",
+  "si ana muna nagbayad ng dinner 400": "Food 400 (dinner) + from Ana 400",
+  "nagbayad si ana ng dinner 400": "Food 400 (dinner) + from Ana 400",
+  "utang ko kay ana lunch 150": "Food 150 (lunch) + from Ana 150",
+  "i owe ana 400 for dinner": "Food 400 (dinner) + from Ana 400",
+  "lunch 150, coffee 90 paid by ana": "Food 150 (lunch) + Food 90 (coffee) + from Ana 90",
+  "dinner 1200 split 3 ana paid, grab 200": "Food 400 (dinner) + from Ana 400 + Transport 200 (grab)",
+  "kahapon dinner 400 paid by ana": "Food 400 (dinner) 2026-12-09 + from Ana 400 2026-12-09",
+  "puregold 2000: food 1500, health 500 paid by ana": "Food 2000 (puregold) + from Ana 2000",
+}
+table("somebody else paid: your part is spent and owed to them, whether or not Tally knows them", PAID_FOR)
+table("the same with people it knows, also when they owe you", PAID_FOR, MET)
+table("paid says nothing about who, or it's money that came to you", {
+  "rent 5000 already paid": "Bills 5000 (rent already paid)",
+  "meralco 2300 fully paid": "Bills 2300 (meralco fully paid)",
+  "rent 8000 december paid": "Bills 8000 (rent december paid)",
+  "load 100 gcash paid": "Bills 100 (load gcash paid)",
+  "dinner 900 ana and ben paid": "Food 900 (dinner ana and ben paid)",
+  "ana paid me 500": "in 500 (ana paid me)",
+  "utang kay mama 500 pang lunch": "from Mama 500",
+  "i owe ana 500": "from Ana 500",
+  "nilibre ako ni ana dinner 400": "? It cost you nothing...",
+})
+table(
+  "with a friend who's settled it's clear, and one who owes you may have paid you back",
+  {
+    "lunch 150 ana paid": "Food 150 (lunch) + from Ana 150",
+    "lunch 150, coffee 90, ana paid": "Food 150 (lunch) + Food 90 (coffee) + from Ana 240",
+    "ana muna lunch 150": "Food 150 (lunch) + from Ana 150",
+  },
+  [{ name: "Ana", balance: 0 }]
+)
+
+test("when it isn't clear, somebody else having paid is offered and not assumed", () => {
+  const offer = (line: string, people?: People) => readPaidBy(line, context(people))?.map(says).join(" + ") ?? null
+  assert.equal(read("lunch 150 ana paid"), "Food 150 (lunch ana paid)")
+  assert.equal(offer("lunch 150 ana paid"), "Food 150 (lunch) + from Ana 150")
+  assert.equal(read("ana paid lunch 150", MET), "from Ana 150", "she owes you")
+  assert.equal(offer("ana paid lunch 150", MET), "Food 150 (lunch) + from Ana 150")
+  for (const line of ["rent 5000 already paid", "ana paid 500", "lunch 150", "grab 300 boss paid"]) assert.equal(offer(line), null, line)
+  const drafts = (line: string) => (readMany(line, context()) ?? []).map((r) => r.draft)
+  assert.deepEqual([payerOf(drafts("dinner 1200 split 3 ana paid")), payerOf(drafts("lunch 150, coffee 90")), payerOf(drafts("lunch 150, borrowed 500 from ana"))], ["Ana", null, null])
+})
+
 table("money that only moved is left out of a list, and one more thing is still logged", {
   "transfer to bpi 5000, lunch 150": "Food 150 (lunch)",
   "lunch 150, transfer to bpi 5000": "Food 150 (lunch)",

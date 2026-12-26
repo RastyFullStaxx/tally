@@ -27,7 +27,7 @@ const EXAMPLES: [title: string, lines: string[], says: string][] = [
   ["Another day", ["yesterday grab 120", "dentist next friday 1500"], "Start or end the line with the day. One still to come is kept with your bills until you log it."],
   ["Save for something", ["save 500 laptop", "laptop 45000 from savings"], "Set a goal in Budget, and its name in a line is enough. What savings pay for stays out of the month's budget."],
   ["Split a receipt", ["puregold 2000: food 1500, health 500"], "One line, several categories."],
-  ["Share a bill", ["dinner 1200 split 3", "dinner 1200 split with ana"], "Only your share counts. Tally remembers who owes the rest."],
+  ["Share a bill", ["dinner 1200 split 3", "dinner 1200 split with ana", "dinner 1200 split 3 ana paid"], "Only your share counts. Tally remembers who owes the rest, or who you owe when they paid."],
   ["Lend and borrow", ["ana borrowed 500", "borrowed 500 from mama"], "Neither spending nor income, and paid back the same way: ana paid 500."],
   ["Money back", ["refund 500 lazada"], "Comes off what you spent there."],
   ["Start from the truth", ["balance 12000"], "What you really have in hand. Tally counts from it and tells you what wasn't logged."],

@@ -57,6 +57,13 @@ export function amountOf(e: Line): { text: string; tone: "ink" | "mint" | "lime"
   return { text: formatPeso(mine(e)), tone: "ink" }
 }
 
+/** Who paid, when a line is your part of something and as much owed to them (see `paidBy`). */
+export function payerOf(drafts: readonly Draft[]): string | null {
+  const [owed, bought] = [drafts.at(-1), drafts.slice(0, -1)]
+  if (!owed || !bought.length || !isLoan(owed) || !owed.income || owed.people?.length !== 1 || !bought.every((d) => isExpense(d) && !isLoan(d))) return null
+  return bought.reduce((n, d) => n + mine(d), 0) === owed.amount && owed.note.endsWith(" paid") ? owed.people[0].name : null
+}
+
 /** What a line does when it's more than plain spending or income, or null. */
 function meaningOf(d: Draft, categories: Categories, savings: Pots): string | null {
   const pot = savings.goals.find((g) => g.goal.id === d.goal)

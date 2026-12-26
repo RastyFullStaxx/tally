@@ -5,6 +5,7 @@ import type { Entry, Share } from "../model.ts"
 import { capitalize } from "../format.ts"
 import { shareEvenly } from "../people.ts"
 import { ACCOUNTS, KNOWN, canonical, fold } from "../words.ts"
+import { isMonthName } from "./when.ts"
 
 export type Known = readonly { name: string; balance: number }[]
 type Moved = Pick<Entry, "amount" | "income" | "note" | "category" | "people">
@@ -310,6 +311,117 @@ export function readPeople({ amount, rest: typed, gap, plus }: { amount: number;
   return back || (RETURNED.has(verb) && plain.includes("kay")) ? move(false, named(paid + 1).slice(0, 1)) : null
 }
 
+/** Verbs for whoever paid a bill. "Ana muna" is Ana for now. */
+const PAYS = words("paid nagbayad bumayad")
+/** Small words around who paid and what for: "ana paid for my lunch", "si ana muna nagbayad ng dinner". */
+const FOR_IT = words("for ng sa para my our the ang yung na muna first ko natin namin")
+const AFTER_IT = new Set([...FOR_IT, ...ME, ...words("us it bill all lahat everything everyone samin amin now kami tayo back")])
+/** Said of a payment, and never who made it: "rent 5000 already paid". */
+const NOT_WHO = new Set([...ADVERBS, ...PAYERS, ...words("all half partly partially late cash online auto everyone everybody each company employer work balance total amount dues we who")])
+
+/**
+ * Who paid for something of yours, and the line without that: "dinner 1200 split 3 ana paid", "lunch 150 paid by ana", "ana
+ * paid for my lunch 150", "abono ni ana sa lunch 150", "i owe ana 400 for dinner". Not `sure` when it could mean something
+ * else: that she paid you, or a word that isn't a name. Null when nobody did, or when nothing says what was bought.
+ */
+export function paidBy(typed: string[], people: Known, isAmount: (word: string) => boolean): { name: string; rest: string[]; sure: boolean } | null {
+  const plain = typed.map((w) => fold(w).replace(/^[^\p{L}\p{N}/]+|[^\p{L}\p{N}/]+$/gu, ""))
+  const splits = plain.some((w) => /^(?:split|hati|kkb)$/.test(w))
+  const met = (i: number) => people.find((p) => p.name && ` ${plain.slice(i).join(" ")} `.startsWith(` ${fold(p.name)} `))
+  /** How many words the name at `i` takes, or 0, and whether it's surely somebody. */
+  const nameAt = (i: number): [size: number, sure: boolean] => {
+    const [w, next] = [plain[i] ?? "", plain[i + 1] ?? ""]
+    if (!w || NOT_NAME.has(w) || NOT_WHO.has(w) || PAYS.has(w)) return [0, false]
+    const known = met(i)
+    if (known) return [known.name.trim().split(/\s+/).length, true]
+    if (TITLES.has(w) && /^\p{L}+$/u.test(next) && !NOT_NAME.has(next) && !PAYS.has(next)) return [2, true]
+    if (PERSONS.has(w)) return [1, true]
+    return [/^\p{L}{2,}$/u.test(w) && !isNobody(w) && !isMonthName(w) ? 1 : 0, false]
+  }
+  const skip = (i: number, set: ReadonlySet<string>) => {
+    while (set.has(plain[i])) i++
+    return i
+  }
+  const whole = (rest: string[], name: string, sure: boolean) => {
+    // "Lunch ko" and "yung lunch" are lunch.
+    const kept = rest.filter((w) => !/^(?:ko|natin|namin|ang|yung|my|our|the)$/.test(fold(w)))
+    const said = kept.filter((w) => !isAmount(w)).join(" ")
+    return said && kept.some(isAmount) && !mentionsLoan(said) ? { name, rest: kept, sure } : null
+  }
+  const nameFrom = (i: number, size: number) => met(i)?.name ?? nameOf(typed.slice(i, i + size))
+  /** Whether these words name something that can be bought, and not only an amount or a debt. */
+  const buys = (rest: string[]) =>
+    rest.some((_, i) =>
+      [1, 2, 3].some((n) =>
+        KNOWN.has(
+          canonical(
+            rest
+              .slice(i, i + n)
+              .map(fold)
+              .join(" ")
+          )
+        )
+      )
+    )
+
+  // "paid by ana", "binayaran ni ana lunch ko".
+  const by = plain.findIndex((w, i) => (/^(?:paid|covered)$/.test(w) && plain[i + 1] === "by") || ((/^(?:binayaran|nabayaran)$/.test(w) || (splits && w === "bayad")) && plain[i + 1] === "ni"))
+  if (by >= 0) {
+    const [size] = nameAt(by + 2)
+    if (size) return whole([...typed.slice(0, by), ...typed.slice(skip(by + 2 + size, words("muna first na")))], nameFrom(by + 2, size), true)
+  }
+
+  // "i owe ana 400 for dinner", "utang ko kay ana lunch 150". "Pang lunch" is what borrowed money was for.
+  const owe = /^(?:i )?owe (?!me\b)/.exec(plain.join(" ")) ? plain.indexOf("owe") + 1 : /^(?:may )?utang ko (?:kay|kina) /.test(plain.join(" ")) ? plain.indexOf("ko") + 2 : -1
+  if (owe > 0 && !plain.some((w) => /^(?:pang|pambayad|pambili|pangbayad)$/.test(w))) {
+    const [size] = nameAt(owe)
+    const rest = typed.slice(owe + size).filter((w, i) => isAmount(w) || !FOR_IT.has(plain[owe + size + i]))
+    if (size && buys(rest)) return whole(rest, nameFrom(owe, size), true)
+  }
+
+  // "ana paid for my lunch 150", "si ana ang nagbayad ng dinner 400", "nagbayad si ana ng dinner 400", "ana muna dinner 400".
+  const verbFirst = PAYS.has(plain[0]) && plain[1] === "si"
+  const at = verbFirst ? 2 : plain[0] === "si" ? 1 : 0
+  const [size, known] = nameAt(at)
+  if (size) {
+    const after = at + size
+    const verb = verbFirst ? after - 1 : skip(after, words("ang muna na"))
+    const paid = verbFirst || PAYS.has(plain[verb]) ? verb + 1 : plain[after] === "muna" && known ? after + 1 : -1
+    const forMe = plain[paid] === "for" && ME.has(plain[paid + 1])
+    const from = paid < 0 ? -1 : forMe ? paid + 2 : skip(paid, FOR_IT)
+    const mine = forMe || plain.slice(paid, from).some((w) => /^(?:my|our|ko)$/.test(w))
+    if (from > 0 && !ME.has(plain[from]) && plain[from] !== "back" && (splits || buys(typed.slice(from)))) {
+      return whole(typed.slice(from), nameFrom(at, size), splits || mine || at > 0 || plain[after] === "muna")
+    }
+  }
+
+  // "dinner 1200 split 3 ana paid", "lunch 150 si ana muna", "dinner ana paid 400".
+  const verb = plain.findLastIndex((w, i) => PAYS.has(w) || (w === "muna" && i > 1))
+  if (verb > 1 && typed.slice(verb + 1).every((w, i) => AFTER_IT.has(plain[verb + 1 + i]) || (isAmount(w) && !typed.slice(0, verb).some(isAmount)))) {
+    let end = verb
+    while (end > 1 && /^(?:ang|muna|na)$/.test(plain[end - 1])) end--
+    for (const n of [3, 2, 1]) {
+      const from = end - n
+      const [size, known] = from < 1 ? [0, false] : nameAt(from)
+      const si = plain[from - 1] === "si"
+      if (size !== n || (plain[verb] === "muna" && !si && !known)) continue
+      if (AND.has(plain[from - 1])) return null // "ana and ben paid": two people, and nothing says how much each
+      const forMe = plain.slice(verb + 1).some((w) => ME.has(w) || w === "us")
+      return whole([...typed.slice(0, si ? from - 1 : from), ...typed.slice(verb + 1).filter(isAmount)], nameFrom(from, size), splits || si || forMe)
+    }
+  }
+
+  // "abono ni ana sa lunch 150", "inabonohan ako sa lunch ni ana 150": she advanced it. "Abono ko lunch ni ana" is the other way.
+  if (plain.some((w) => ABONO.has(w))) {
+    const moved = readPeople({ amount: 100, rest: typed.filter((w) => !isAmount(w)), gap: typed.findIndex(isAmount), plus: false }, "", people)
+    const name = moved && moved !== "maybe" && "people" in moved && moved.income && moved.people?.length === 1 ? moved.people[0].name : ""
+    const said = new Set([...ABONO, ...BY, ...SUBJECT, ...FOR_IT, ...AFTER_IT, ...SOFTENERS, ...fold(name).split(" "), "nag"])
+    const rest = typed.filter((_, i) => !said.has(plain[i]))
+    if (name && buys(rest)) return whole(rest, name, true)
+  }
+  return null
+}
+
 const COUNTS: Record<string, number> = { dalawa: 2, tatlo: 3, apat: 4, lima: 5, anim: 6, two: 2, three: 3, four: 4, five: 5, six: 6 }
 const SPLIT = "(?:^|\\s)(?:split|hati|kkb)(?: the| ang)?( bill)?( kami(?:ng)?| tayo(?:ng)?)?"
 const BY_COUNT = new RegExp(`${SPLIT}(?: by| sa| in| into)? (\\d{1,2}|${Object.keys(COUNTS).join("|")})(?: ways?)?(?=\\s|$)`, "i")
@@ -331,7 +443,7 @@ function takeNames(text: string, people: Known, led: boolean): { names: string[]
     if (/^[,&+/]$/.test(word) || AND.has(word)) joined = true
     else if (!ME.has(word)) {
       const met = people.find((p) => p.name && ` ${fold(list.slice(i).join(" "))} `.startsWith(` ${fold(p.name)} `))
-      if (!met && (!/^\p{L}[\p{L}.'’-]*$/u.test(word) || NOT_NAME.has(word) || word === "w" || (!joined && isThing(word)))) break
+      if (!met && (!/^\p{L}[\p{L}.'’-]*$/u.test(word) || NOT_NAME.has(word) || PAID.has(word) || word === "w" || (!joined && isThing(word)))) break
       const many = met ? met.name.trim().split(/\s+/).length : TITLES.has(word) && list[i + 1] && /^\p{L}/u.test(list[i + 1]) && !NOT_NAME.has(fold(list[i + 1])) ? 2 : 1
       names.push(met?.name ?? nameOf(list.slice(i, i + many)))
       joined = false

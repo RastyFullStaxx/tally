@@ -16,6 +16,7 @@ one thing worth knowing. It works offline, and everything stays on the phone.
 | `yesterday grab 120`, `lunch 150 kahapon`, `dec 20 gifts 900`, `3 days ago load 100` | Another day. One still to come, like `dentist dec 18 1500`, is kept with your bills and not counted as spent |
 | `puregold 2000: food 1500, health 500` | One receipt, several categories. `puregold 2000: medicine 500` leaves the rest as groceries |
 | `dinner 1200 split 3`, `dinner 1200 split with ana, ben`, `dinner 1200 ana owes 500` | A shared bill. Only your share counts, and Tally keeps who owes the rest |
+| `dinner 1200 split 3 ana paid`, `lunch 150 paid by ana`, `i owe ana 400 for dinner` | Somebody else paid. Your share is spent, and it's owed to them |
 | `ana borrowed 500`, `lent ana 500`, `ana owes me 500`, `utang ni ana 500` | Lent. Not spending |
 | `borrowed 500 from mama`, `utang kay mama 500` | Borrowed. Not income |
 | `ana paid 500`, `paid back mama 500` | Settles it |
