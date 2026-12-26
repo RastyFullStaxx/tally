@@ -9,7 +9,7 @@ that looks ahead to payday and answers questions, dated official figures, option
 and a reader that knows far more everyday English and Tagalog lines. The why is in ADRs 0009 to 0012, the rest in
 [architecture.md](architecture.md) and [DESIGN.md](../DESIGN.md).
 
-On the last commit before this note: 414 tests, lint, types, build, sizes and every browser flow in Chromium pass.
+On the last commit before this note: 419 tests, lint, types, build, sizes and every browser flow in Chromium pass.
 
 **`main` is production.** A push or merge there goes live on phones that hold real notebooks, so only the owner does it. The address
 never changes, because the data belongs to it.
