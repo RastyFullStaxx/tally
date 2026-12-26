@@ -35,6 +35,20 @@ export function setBudget(data: Data, month: string, amount: number, limits: Bud
   return { ...data, budget: budgets[Object.keys(budgets).reduce((a, b) => (b > a ? b : a))].amount, budgets }
 }
 
+/** Whether the notebook began in this month, more than a week into it: what came before was spent, and nobody wrote it down. */
+const beganLate = (first: string | null, month: string) => !!first && monthOf(first) === month && dayOf(first) > 7
+
+/**
+ * What a first budget comes to in the month it's set in, when that's when the notebook began: the part for the days from then
+ * on, to the nearest ₱100. A whole month's money for the last six days would make each of them look five times too rich, and
+ * leave something over on the 1st that nobody has. Null when the month gets all of it.
+ */
+export function firstShare(data: Data, month: string, amount: number, today: string): number | null {
+  const first = bookOf(data.entries).first ?? today
+  if (data.budgets || data.budget > 0 || month !== monthOf(today) || !beganLate(first, month)) return null
+  return Math.round((amount * (daysIn(month) - dayOf(first) + 1)) / daysIn(month) / 10000) * 10000
+}
+
 /** A month can pass on at most one month's budget, and an overspent one takes back at most half of the next. */
 export const MOST_BACK = 0.5
 
@@ -70,7 +84,10 @@ export function leftFrom(data: Data, month: string): number | null {
   const book = bookOf(data.entries)
   const before = shiftMonth(month, -1)
   const had = budgetFor(data, before)
-  return had && book.months.has(before) ? had.amount + carryInto(data, before) - monthBook(book, before).spent - keptFor(data, before, `${month}-01`) : null
+  if (!had || !book.months.has(before)) return null
+  const left = had.amount + carryInto(data, before) - monthBook(book, before).spent - keptFor(data, before, `${month}-01`)
+  // A first month that had a whole month's budget for its last days.
+  return left > 0 && beganLate(book.first, before) && had.amount === budgetFor(data, month)?.amount ? null : left
 }
 
 export type LimitRow = { category: string | null; limit: number; spent: number; left: number } // null: everything else
@@ -159,6 +176,8 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
   const available = row.amount + carried - kept
   const daysLeft = current ? days - day + 1 : 0
   const { bills } = m
+  // Even spending starts with the notebook.
+  const before = beganLate(book.first, month) ? Math.min(dayOf(book.first!), day) - 1 : 0
   const spentToday = current ? everyday(between(m.spends, today, today)) : 0
   const blank = current ? forgotten(data, today) : { days: day && available > m.spent ? blankDays(data, month) : 0, cost: 0 }
   const limits: LimitRow[] = []
@@ -190,7 +209,7 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
     daysLeft,
     due,
     perDay: daysLeft ? Math.floor((available - (m.spent - spentToday) - blank.cost - due) / daysLeft) : 0,
-    pace: Math.round(bills + (Math.max(0, available - bills - due) * day) / days),
+    pace: Math.round(bills + (Math.max(0, available - bills - due) * (day - before)) / (days - before)),
     blank,
     limits,
   }

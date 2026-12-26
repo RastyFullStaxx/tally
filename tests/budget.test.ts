@@ -4,7 +4,7 @@ process.env.TZ = "Asia/Manila"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { blankDays, bookOf, lastWritten, monthBook, spentOn } from "../src/lib/book.ts"
-import { budgetFor, budgetPlan, carryInto, leftFrom, setBudget } from "../src/lib/budget.ts"
+import { budgetFor, budgetPlan, carryInto, firstShare, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow } from "../src/lib/cash.ts"
 import { daysIn, pad, shiftDay } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
@@ -88,6 +88,25 @@ test("days nobody wrote down aren't money left over, unless you say they are", (
   assert.equal(carryInto(november(from(1, 18), { carry: { auto: true, months: { "2026-12": "carry" } } }), "2026-12"), 820000, "when you say so")
   const over = november(from(1, 18), { budget: 100000 })
   assert.deepEqual([leftFrom(over, "2026-12"), carryInto(over, "2026-12")], [-80000, -50000], "forgotten days only make it more over")
+})
+
+test("a first budget set late in the month gets the share of the days that are left", () => {
+  const began = (day: string) => book([entry(day, 300)])
+  const share = (data: Data, today = "2026-12-26") => firstShare(data, "2026-12", 2000000, today)
+  assert.equal(share(began("2026-12-26")), 390000, "6 days of 31")
+  assert.equal(share(book([])), 390000, "also before the first line")
+  assert.equal(share(began("2026-12-08")), 1550000)
+  assert.equal(share(began("2026-12-07")), null, "from the first week on it's a month")
+  assert.equal(share(began("2026-11-28")), null, "it began before this month")
+  assert.equal(share({ ...began("2026-12-26"), budget: 1000000 }), null, "it isn't the first one")
+  assert.equal(firstShare(began("2026-12-26"), "2027-01", 2000000, "2026-12-26"), null, "a month that hasn't begun gets all of it")
+  // The pace counts from the first line, so nobody is below it on their first day.
+  const set = setBudget(setBudget(began("2026-12-26"), "2026-12", 390000, undefined, 1), "2027-01", 2000000, undefined, 1)
+  assert.equal(budgetPlan(set, "2026-12", "2026-12-26")!.pace, 65000)
+  assert.deepEqual([budgetFor(set, "2026-12")?.amount, budgetFor(set, "2027-01")?.amount, leftFrom(set, "2027-01")], [390000, 2000000, 360000])
+  // Whoever had set a whole month's budget before: what's left of that was never there.
+  assert.equal(leftFrom({ ...began("2026-12-26"), budget: 2000000 }, "2027-01"), null)
+  assert.equal(leftFrom({ ...began("2026-12-26"), budget: 20000 }, "2027-01"), -10000, "over is over")
 })
 
 test("money a balance found missing went out on the days nobody wrote down", () => {
