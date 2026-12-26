@@ -104,7 +104,7 @@ const monthsAgo = (month: number, today: string) => (Number(today.slice(5, 7)) -
 const isSize = (phrase: string, rest: string) =>
   /^\d\/8$/.test(phrase) || (/^\d\/16$/.test(phrase) && /\b(?:bit|bolt|nut|screw|turnilyo|drill|pipe|tubo|hose|wrench|socket|plywood|bakal)s?\b/i.test(rest))
 /** Paid in turns: beside one of these, "4/6" is the fourth payment of six. */
-const TURNS = /\b(?:hulog|hulugan|installments?|loan|ggives|home credit|spaylater|billease|gloan|sloan)\b/i
+export const TURNS = /\b(?:hulog|hulugan|installments?|loan|ggives|home credit|spaylater|billease|gloan|sloan)\b/i
 const isTurn = (phrase: string, rest: string, today: string) => {
   const m = /^(\d{1,2})\/(\d{1,2})$/.exec(phrase)
   if (!m || Number(m[1]) > Number(m[2])) return false
@@ -132,16 +132,20 @@ function wholeDays(words: string[], isAmount: (word: string) => boolean): string
   return `${before}${space}${month}${from} ${upTo} ${other || month}${to}${after}`.split(" ")
 }
 
+const ONE_DAY = new RegExp(`^${DAY}$`)
+const WEEKDAY = new RegExp(`^\\(?${DAY}[).,]* (?=.*\\d)|(?<=\\d.*)[\\s,]+\\(?${DAY}[).]*$`, "gi")
 /**
  * The day that a line on its own says for the ones under it: "Dec 23", the first of "Dec 20-22", and the last there has been
  * of "November 2026" or "last week".
  */
 export function readHeading(line: string, today: string): string | null {
-  const text = line.replace(/[\s:–—-]+$/, "")
+  // "Dec 16 Wed" and "Tuesday, December 15" say the day twice.
+  const text = line.replace(/[\s:–—-]+$/, "").replace(WEEKDAY, "") || line
   const day = readDate(text, today, true)
   if (day) return day
   const said = fold(text)
   if (/^this (?:week|month)$/.test(said)) return today
+  if (ONE_DAY.test(said)) return dayOfWeek(said) === weekday(today) ? today : readDate(`last ${said}`, today)
   if (said === "last week") return shiftDay(today, -(weekday(today) || 7))
   if (said === "last month") return shiftDay(`${monthOf(today)}-01`, -1)
   const [, month = "", year = ""] = /^(\S+)( 20\d\d)?$/.exec(said) ?? []

@@ -181,6 +181,15 @@ test("a file never changes or clears what's here unless it's newer", () => {
   assert.deepEqual([r.data.goals, r.data.bills, r.data.quiet, r.data.aside], [[goal], { rent: "bill" }, ["2026-12-02"], 10])
 })
 
+test("a backup gives an entry back what an older version of the app left out of it", () => {
+  const whole = entry("a", 500, { goal: "trip", covered: 20000, own: "own:pets" })
+  const { goal, covered, own, ...less } = whole
+  const back = restoreBackup({ ...EMPTY, entries: [less, entry("b", 90)] }, file({ ...EMPTY, entries: [whole, entry("b", 90)] }))
+  assert.deepEqual([back.updated, back.data.entries.find((e) => e.id === "a")], [1, whole])
+  // Changed in place without a new time, neither is more than the other, so what's here stays.
+  assert.equal(restoreBackup({ ...EMPTY, entries: [{ ...less, note: "dinner" }] }, file({ ...EMPTY, entries: [whole] })).data.entries[0].note, "dinner")
+})
+
 test("a restore names every setting it changes", () => {
   const rent = { id: "r", name: "Rent", amount: 800000, category: "bills" as const, every: "month" as const, from: "2026-12-05", at: 1 }
   const here: Data = { entries: [entry("a", 100)], budget: 0, planned: [rent] }

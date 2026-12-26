@@ -18,7 +18,7 @@ const ABONO = words("abono inabono inabonohan nagabono")
 const PASABUY = words("pasabuy pinasabuy nagpasabuy")
 const BORROW = words("borrowed borrow hiram hiniram nakahiram nakautang nanghiram humiram utang inutang nangutang umutang")
 const RETURNED = words("returned sinoli sinauli isinoli isinauli binalik ibinalik nagsoli nagsauli nagbalik")
-export const PAID: ReadonlySet<string> = new Set([...RETURNED, ...words("paid pays return payment downpayment bayad binayad nagbayad bumayad binayaran nabayaran repaid sent gave")])
+export const PAID: ReadonlySet<string> = new Set([...RETURNED, ...words("paid pays return payment downpayment bayad binayad nagbayad bumayad binayaran nabayaran repaid sent gave ambag inambag")])
 /** Money given or sent. It never settles what you owe: a gift to someone isn't a payment. */
 const GIVEN = words("bigay binigay ibinigay nagbigay binigyan nabigyan padala pinadala ipinadala nagpadala pinadalhan napadalhan nagdeposit nagtransfer")
 /** Verbs about whoever got the money: "binayaran ako" is money to you, "binayaran si ana" is money to her. */
@@ -46,7 +46,9 @@ const TITLES = words("ate kuya tita tito aling mang lola lolo ninong ninang mana
 /** People even when Tally hasn't met them. */
 export const PERSONS: ReadonlySet<string> = new Set([
   ...TITLES,
-  ...words("mama papa mommy daddy mom dad nanay tatay inay itay kapatid pinsan kapitbahay asawa wife husband misis mister friend tropa jowa client customer boss amo he she they siya sila"),
+  ...words(
+    "mama papa mommy daddy mom dad nanay tatay inay itay anak bunso panganay pamangkin inaanak kapatid pinsan kapitbahay asawa wife husband misis mister friend tropa jowa client customer boss amo he she they siya sila"
+  ),
 ])
 const PAYERS = words("client customer boss amo")
 /** What money that came in is called: "gift from mama", "baon galing kay papa". Anything else from someone may have been bought. */
@@ -58,7 +60,7 @@ const GIFTS = words("gift regalo pamasko aguinaldo sustento remittance")
 const EITHER_WAY = words("pamasko aguinaldo sustento padala remittance")
 const ASKED = words("hingi nanghingi humingi hiningi")
 /** The act as a thing, which says nothing of whose it was. */
-const NOUNS = words("payment downpayment bayad padala bigay return")
+const NOUNS = words("payment downpayment bayad padala bigay return ambag")
 const ADVERBS = words("fully already just finally not hindi di")
 /** Small words that may follow a verb: "nagbayad na si ana", "abono ulit ni ana". */
 const SOFTENERS = words("na muna pala lang daw ng sa ulit uli din rin nga kasi naman kanina")
@@ -120,16 +122,17 @@ export function readPeople({ amount, rest: typed, gap, plus }: { amount: number;
     return people.find((p) => p.name && (fold(p.name) === text || text.startsWith(`${fold(p.name)} `)))
   }
   /** Where a name starts: after "to", "kay" or "ni" when there is one, else at the first word that could be one. */
-  const start = (from: number) => {
-    const lead = plain.findIndex((w, i) => i >= from && BEFORE_NAME.has(w) && plain[i + 1] !== undefined && !NOT_NAME.has(plain[i + 1]))
+  const start = (from: number, giving = false) => {
+    // "Lent ana 500 from gcash" says where it was, not who has it.
+    const lead = plain.findIndex((w, i) => i >= from && BEFORE_NAME.has(w) && !(giving && w === "from") && plain[i + 1] !== undefined && !NOT_NAME.has(plain[i + 1]))
     return lead >= 0 ? lead + 1 : plain.findIndex((w, i) => i >= from && !!clean(w) && !NOT_NAME.has(w))
   }
   /** How many words the name at `i` takes: a met one whole, and a title with the word after it. */
   const length = (i: number) => known(i)?.name.trim().split(/\s+/).length ?? (TITLES.has(plain[i]) && plain[i + 1] && !NOT_NAME.has(plain[i + 1]) && !isThing(plain[i + 1]) ? 2 : 1)
   /** The people named from this word on: one, or several joined by "and" or a comma. */
-  const named = (from: number): string[] => {
+  const named = (from: number, giving = false): string[] => {
     const names: string[] = []
-    for (let i = start(from); i >= 0 && i < plain.length;) {
+    for (let i = start(from, giving); i >= 0 && i < plain.length;) {
       const next = i + length(i)
       names.push(known(i)?.name ?? nameOf(rest.slice(i, next)))
       const joined = AND.has(plain[next]) || /^[&+]$/.test(rest[next] ?? "")
@@ -166,7 +169,7 @@ export function readPeople({ amount, rest: typed, gap, plus }: { amount: number;
     // "pinahiram ko si ana": you lent.
     const toMe = (ME.has(next) && !(next === "ako" && plain.includes("kay"))) || BY.has(next) || (SUBJECT.has(next) && DOER.has(plain[lent])) || /\bto me by\b/.test(plain.join(" "))
     const from = before(lent)
-    const names = toMe && from.length ? from : named(lent + 1)
+    const names = toMe && from.length ? from : named(lent + 1, !toMe)
     return move(toMe, names) ?? (!bare() && !from.length ? null : { hint: from.length ? `Lent to you? Like ${from[0].toLowerCase()} lent me 500` : "To whom? Like lent 500 to ana" })
   }
 
@@ -193,7 +196,9 @@ export function readPeople({ amount, rest: typed, gap, plus }: { amount: number;
   }
 
   const owes = find(OWES)
-  if (owes >= 0) return ME.has(plain[0]) && owes === 1 ? move(true, named(owes + 1)) : ME.has(plain[owes + 1]) ? move(false, before(owes)) : null
+  // "ana owes me 500", "ana owes 500 for lunch". "Ana owes ben 500" is between them.
+  const mine = ME.has(plain[owes + 1]) || !plain[owes + 1] || /^(?:for|para|pa|sa)$/.test(plain[owes + 1])
+  if (owes >= 0) return ME.has(plain[0]) && owes === 1 ? move(true, named(owes + 1)) : mine ? move(false, before(owes)) : null
 
   const paid = plain.findIndex((w) => PAID.has(w) || GIVEN.has(w))
   /** Whether what stands at `i` isn't a person, by itself or with the next word: "sss", "home credit", "sari sari". */
@@ -207,13 +212,15 @@ export function readPeople({ amount, rest: typed, gap, plus }: { amount: number;
     if (loaned >= 0 && plain[loaned + 1] === "to") return move(false, named(loaned + 1))
     // "from mama", "kay mama": you borrowed. "ana borrowed", "utang ni ana": she did.
     const source = plain.findIndex((w, i) => i > borrowed && (w === "from" || w === "kay") && !ME.has(plain[i + 1]))
-    if (source >= 0) return plain.some((w, i) => i > source && OWN.has(w)) ? null : move(true, named(source))
+    if (source >= 0) return OWN.has(plain[start(source)] ?? "") ? null : move(true, named(source))
     const who = before(borrowed)
     const by = plain.some((w, i) => i > borrowed && (BY.has(w) || SUBJECT.has(w) || (w === "ng" && PERSONS.has(plain[i + 1]))))
     // "sahod 15000 utang ni ana 500": the amount is the pay's, and the loan has its own.
     if (!who.length && by && gap <= borrowed && plain.some((w, i) => i > borrowed && /^\d{2,}$/.test(w))) return null
     const theirs = move(false, who.length ? who : by ? named(borrowed + 1) : [])
-    return theirs ?? (bare() ? { hint: plain[borrowed] === "utang" ? "Whose? Like utang ni ana 500, or utang kay mama 500" : "From whom? Like borrowed 500 from mama" } : null)
+    // "Utang ana 500" is about her, and doesn't say which way.
+    const either = plain[borrowed] === "utang" && (!!known(borrowed + 1) || PERSONS.has(plain[borrowed + 1]))
+    return theirs ?? (bare() || either ? { hint: plain[borrowed] === "utang" ? "Whose? Like utang ni ana 500, or utang kay mama 500" : "From whom? Like borrowed 500 from mama" } : null)
   }
 
   /** Money that came in from someone: it settles what they owe, and anything above that, or all of it, is income. */

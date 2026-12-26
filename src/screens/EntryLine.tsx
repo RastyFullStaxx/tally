@@ -93,9 +93,10 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   const savings = useMemo(() => savingsOf(data, today), [data, today])
   const context = { today, people, categories, savings, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
 
-  const many = text.trim() ? readMany(text, context) : null
+  const read = text.trim() ? readMany(text, context) : null
+  const many = read && read.length > 1 ? read : null
   // Several entries are each fine, even where the line read as one thing would ask for something else.
-  const reading = text.trim() ? (many?.[0] ?? readLine(text, context)) : null
+  const reading = text.trim() ? (read?.[0] ?? readLine(text, context)) : null
   const good = reading && reading.kind !== "hint" ? reading : null
   // A line with its amount that still can't be saved says why while it's typed. One without is only not finished.
   const why = reading?.kind === "hint" && text.split(/\s+/).some((w) => parseAmount(w) !== null) ? reading.text : null

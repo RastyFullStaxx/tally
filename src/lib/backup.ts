@@ -33,6 +33,12 @@ export type Restore = {
   deletedHere: Entry[] // entries in the file that were deleted here later; kept out unless asked for
 }
 
+/** Whether one version of a thing has all that's in another. */
+const holds = (more: unknown, less: unknown): boolean =>
+  less && typeof less === "object" ? !!more && typeof more === "object" && Object.entries(less).every(([k, v]) => holds((more as Record<string, unknown>)[k], v)) : more === less
+/** A later change to an entry, or the same one with what an older version of the app leaves out when it saves: its goal, its category. */
+const improves = (theirs: Entry, ours: Entry) => changedAt(theirs) > changedAt(ours) || (changedAt(theirs) === changedAt(ours) && holds(theirs, ours) && !holds(ours, theirs))
+
 /**
  * The file without what would replace something newer here, or remove it. A setting with no time on it is from before Tally
  * kept them, so nothing says it's newer than the one here. merge() can't tell either and picks one by its text, which is
@@ -46,6 +52,7 @@ function asAnAddition(here: Data, file: Data): Data {
     return theirs?.filter((x) => at(x) > (had.get(x.id) ?? -Infinity))
   }
   const at = (x: { at: number }) => x.at
+  const ours = new Map(here.entries.map((e) => [e.id, e]))
   // Something the file doesn't have isn't an answer to put back, however late it was cleared.
   const has = (d: Data, key: string) =>
     key.startsWith("bill:") ? Object.hasOwn(d.bills ?? {}, key.slice(5)) : key.startsWith("quiet:") ? !!d.quiet?.includes(key.slice(6)) : (d as unknown as Record<string, unknown>)[key] !== undefined
@@ -61,7 +68,7 @@ function asAnAddition(here: Data, file: Data): Data {
   const ids = new Set([here.entries, here.goals ?? [], here.planned ?? [], here.checks ?? [], here.categories ?? [], (here.unread ?? []) as { id: string }[]].flat().map((x: { id: string }) => x.id))
   return {
     ...file,
-    entries: fresh(file.entries, here.entries, changedAt)!,
+    entries: file.entries.filter((e) => !ours.has(e.id) || improves(e, ours.get(e.id)!)),
     planned: fresh(file.planned, here.planned, at),
     checks: fresh(file.checks, here.checks, at),
     categories: fresh(file.categories, here.categories, at),
@@ -121,7 +128,7 @@ export function restoreBackup(current: Data, file: unknown): Restore {
   return {
     data,
     added: data.entries.filter((e) => !here.has(e.id)).length,
-    updated: data.entries.filter((e) => here.has(e.id) && theirs.has(e.id) && changedAt(e) > changedAt(here.get(e.id)!)).length,
+    updated: data.entries.filter((e) => here.has(e.id) && theirs.has(e.id) && improves(e, here.get(e.id)!)).length,
     also: alsoBrings(current, data),
     skipped: Math.max(skipped, incoming.unread?.length ?? 0),
     unreadable: (data.unread?.length ?? 0) - (current.unread?.length ?? 0),

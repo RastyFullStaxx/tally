@@ -7,7 +7,7 @@ import { isExpense, isLoan, othersShare, type Entry, type ExpenseId, type Part }
 import { capitalize, formatPeso } from "./format.ts"
 import { NO_POTS, SAVE_WORDS, TAKING, WITHDRAW_WORDS, after, comesOut, hideGoals, moveIn, onlyOut, paidFrom, putInto, sourceIn, type Hidden, type Pots } from "./goal-line.ts"
 import { PAID, PERSONS, readPeople, takeSplit, type Known } from "./people-line.ts"
-import { isMonthName, readHeading, takeDate } from "./when.ts"
+import { TURNS, isMonthName, readDate, readHeading, takeDate } from "./when.ts"
 import { ACCOUNTS, KNOWN, MARKETS, MERCHANTS, UNCOUNTED, canonical, fold, wordsOf } from "./words.ts"
 
 export type Draft = Pick<Entry, "amount" | "income" | "note" | "category" | "own" | "parts" | "people" | "goal" | "covered">
@@ -143,11 +143,21 @@ function onlyFee(words: string[]): string[] | null {
 function nothingToLog(words: string[]): string | null {
   const text = words.join(" ")
   if (/\b(?:ni)?libre (?:ako|kami|tayo)\b|\blibre ni\b|\btreated (?:me|us)\b/.test(text) && !words.includes("ko") && words[0] !== "i") return "It cost you nothing, so there's nothing to log"
-  if (words[0] === "sukli" && !words.includes("kulang")) return "Change from what you paid, so there's nothing to log"
+  return words[0] === "sukli" && !words.includes("kulang") ? "Change from what you paid, so there's nothing to log" : null
+}
+
+/** How to write something taken back to the shop, or null. */
+function refundHint(words: string[]): string | null {
   // "Sinoli ni ana" is hers to settle, whatever else is named.
-  if (/\b(?:ni|si|kay)\b/.test(text)) return null
+  if (/\b(?:ni|si|kay)\b/.test(words.join(" "))) return null
   const shop = words.find((w) => MARKETS.has(canonical(w)) || KNOWN.get(canonical(w)) === "shopping")
   return shop && words.some((w) => GAVE_BACK.has(w)) && !words.some((w) => FEES.has(w)) ? `For money back, type refund: refund 500 ${shop}` : null
+}
+
+/** Why an amount is nothing to log, or null. */
+function stopOf({ rest, plus }: Pick<Found, "rest" | "plus">): string | null {
+  const words = wordsOf(noteOf(rest))
+  return plus ? null : (ownMoney(words) ?? nothingToLog(words))
 }
 
 /** The longest phrase Tally knows among these words, in the list's spelling. */
@@ -228,7 +238,10 @@ const split = (text: string) =>
       const counts = many && !isMonthName(wordsOf(of)[0]) && !line.slice(0, at + 1).endsWith(` ${many}`) && (worth(many) ?? 0) <= Math.max(9, countOf(thingIn(wordsOf(of))).most) * 100
       return counts ? all : `${digit}+`
     })
-    .replace(/(^|\s)(\d[\d,.]*) x ?(\d[\d,.]*)(?=\s|$)/gi, (all, before: string, a: string, b: string) => (timesOf(`${a}x${b}`) ? `${before}${a}x${b}` : all))
+    // How long an installment goes on isn't how many you paid today: "home credit 1250 x 12", "tv 2500x6 months".
+    .replace(/(^|\s)(\d[\d,.]*)( x ?|x)(\d[\d,.]*)(?=\s|$)( (?:mos?|months?|buwan)\b)?/gi, (all, before: string, a: string, _x: string, b: string, months = "", _at: number, line: string) =>
+      !timesOf(`${a}x${b}`) ? all : months || TURNS.test(line) ? `${before}${a} x ${b}${months}` : `${before}${a}x${b}`
+    )
     .split(/\s+/)
     .filter(Boolean)
     .map((w) => w.slice(0, 200))
@@ -291,6 +304,7 @@ function readParts(text: string, guess: Guess, today: string, categories: Catego
   const pieces = m[2]
     .split(/\s*(?:;|&|,(?!\d)|\s(?:and|at)\s)\s*/i)
     .filter(Boolean)
+    .flatMap((p) => runs(p, today, (one) => saysWhat(one) || !!namedCategory(about(one.split(" ")), categories)))
     .map((label) => {
       const found = takeAmount(label.split(/\s+/), today)
       return found ? { note: noteOf(found.rest), amount: found.amount } : { note: label.trim(), amount: 0 }
@@ -473,7 +487,7 @@ function readWords(words: string[], context: Inside): Reading {
   if (misread(words, amount)) return hint(missingAmountHint(line))
   const note = noteOf(found.rest)
   const lower = wordsOf(note)
-  const stop = found.plus ? null : (ownMoney(lower) ?? nothingToLog(lower))
+  const stop = stopOf(found) ?? (found.plus ? null : refundHint(lower))
   if (stop) return hint(stop)
 
   if (lower.includes("paluwagan")) {
@@ -659,6 +673,17 @@ export function pricesIn(note: string, today: string): string[] {
     .map((w) => w.replace(/[,;]$/, ""))
 }
 
+/** The words with a day that follows a price held to it: "lunch 120 dec 15 coffee 90". */
+function withDays(words: string[], today: string): string[] {
+  const out: string[] = []
+  for (let i = 0; i < words.length; i++) {
+    const n = isAmount(words[i]) ? [3, 2, 1].find((n) => i + n < words.length - 1 && readDate(words.slice(i + 1, i + 1 + n).join(" "), today, true)) : 0
+    out.push(words.slice(i, i + 1 + (n ?? 0)).join(HELD))
+    i += n ?? 0
+  }
+  return out
+}
+const SPLIT_BY = new RegExp(`${HELD}(?:split|hati|kkb)${HELD}.*$`, "i")
 const hasWord = (piece: string[]) => piece.some((w) => /\p{L}/u.test(w) && !w.includes(HELD))
 /** Whether a price's words say what it was for: something on the word list, a fee or another cost, money for someone, or savings. */
 function saysWhat(piece: string): boolean {
@@ -680,13 +705,14 @@ const OFF = /^(?:(?:senior|pwd) )?(?:voucher|discount|less|tawad)\b/i
 /**
  * "lunch 150 coffee 90" cut after each price, "150 lunch 90 coffee" before each. The words as one piece when it isn't that,
  * or when a number has nothing of its own: "shopee 599 voucher 50", "meralco 210 kwh 2300". In a longer list one word in three
- * may be new to Tally: "ulam 80 kanin 15 zzqx 20".
+ * may be new to Tally: "ulam 80 kanin 15 zzqx 20". A day right after a price is that one's, unless the line `opened` with one.
  */
-function runs(piece: string, today: string, says: (piece: string) => boolean): string[] {
-  const words = piece
+function runs(piece: string, today: string, says: (piece: string) => boolean, opened = false): string[] {
+  const typed = piece
     .replace(/(\d\S*) (each|ea|apiece|(?:split|hati|kkb)(?: (?:by|sa|in|into))? \d{1,2}(?: ways?)?)(?= |$)/gi, (_, n: string, said: string) => `${n} ${said}`.replaceAll(" ", HELD))
     .split(" ")
     .filter((w) => !/^(?:₱|php|pesos?|\+)$/i.test(w)) // "+ coffee 90" would read as money in
+  const words = opened ? typed : withDays(typed, today)
   const price = prices(words, today)
   const out: string[][] = [[]]
   const last = !!price.at(-1)
@@ -698,10 +724,18 @@ function runs(piece: string, today: string, says: (piece: string) => boolean): s
   })
   if (out.length < 2) return [piece]
   // One price in each, and something it was for: "350 pen 20" says neither. A split belongs to what came before it.
-  const cut = out.map((p) => p.join(" ").replaceAll(HELD, " "))
+  // "dinner 900 drinks 300 split 3" splits all of it.
+  const [split, ...others] = out.map((p) => (last ? (SPLIT_BY.exec(p.at(-1)!)?.[0] ?? "") : "")).reverse()
+  const cut = out.map((p, i) => `${p.join(" ")}${split && i < out.length - 1 && !others.some(Boolean) ? split : ""}`.replaceAll(HELD, " "))
   if (out.some((p) => prices(p, today).filter(Boolean).length !== 1 || /^(?:split|hati|kkb)$/i.test(p[0]))) return [piece]
   if (cut.filter((p) => !OFF.test(p) && !says(p)).length * 3 > out.length) return [piece]
-  const whole = cut.reduce<string[]>((all, p) => (all.length && OFF.test(p) ? [...all.slice(0, -1), `${all.at(-1)} ${p}`] : [...all, p]), [])
+  // What came off is from the price before it, or from the first when it's more than that: "lazada 899 shipping 38 less 100".
+  const worthOf = (p: string) => takeAmount(p.split(" "), today)?.amount ?? 0
+  const whole = cut.reduce<string[]>((all, p) => {
+    if (!all.length || !OFF.test(p)) return [...all, p]
+    const from = worthOf(p) > worthOf(all.at(-1)!) ? 0 : all.length - 1
+    return all.map((one, i) => (i === from ? `${one} ${p}` : one))
+  }, [])
   return whole.length > 1 ? whole : [piece]
 }
 
@@ -740,13 +774,27 @@ function forEachGoal(words: string[], context: Inside): EntryReading[] | null {
   return pieces.length > 1 && new Set(readings.map((r) => r.draft.goal)).size === pieces.length ? readings : null
 }
 
+/** "sahod 18000, rent 8000, save 2000 laptop": what's put aside from the pay is one more thing, and not all of it. */
+function paidAndSaved(words: string[], context: Inside): (EntryReading | LaterReading)[] | null {
+  const at = words.findIndex((w, i) => i > 0 && SAVE_WORDS.has(fold(w)))
+  if (at < 0 || comesOut(wordsOf(words.join(" ")))) return null
+  const [came, kept] = [words.slice(0, at), words.slice(at)].map((part) => {
+    const said = part.join(" ").replace(/[,;]$/, "").split(" ")
+    return readPieces(said, context) ?? [oneLine(said.join(" "), context)]
+  })
+  const isRead = (r: Reading): r is EntryReading | LaterReading => r.kind === "entry" || r.kind === "later"
+  if (!came.every(isRead) || !kept.every(isRead) || kept[0].draft.category !== "savings") return null
+  const [{ draft: pay }] = came
+  return pay.income && pay.category === "income" && !pay.people && !pricesIn(`- ${pay.note}`, context.today).length ? [...came, ...kept] : null
+}
+
 /**
  * The things a line says when it's several, each read by itself. Null unless every piece is words with a price, all on the
  * same side, so "gifts 500, 10 kids" and "fish and chips 200" stay one.
  */
-function readPieces(words: string[], context: Inside): (EntryReading | LaterReading)[] | null {
+function readPieces(words: string[], context: Inside, opened = false): (EntryReading | LaterReading)[] | null {
   if (words.some((w) => w.includes(":"))) return null
-  const saved = movedBetween(words, context) ?? forEachGoal(words, context)
+  const saved = movedBetween(words, context) ?? forEachGoal(words, context) ?? paidAndSaved(words, context)
   if (saved) return saved
   // Money that came in and loans say what they are in too many ways for a list, so the piece is read. Once: it's asked again.
   const heard = new Map<string, boolean>()
@@ -766,10 +814,15 @@ function readPieces(words: string[], context: Inside): (EntryReading | LaterRead
       // "shopee 599, less voucher 50, grab 180": the voucher is part of the first.
       .replace(/[,;] (?=(?:less(?: [a-z]+){0,2}|(?:senior |pwd )?(?:voucher|discount|tawad)) \S*\d)/gi, " ")
       .split(between)
-      .flatMap((p) => runs(onlyFee(p.split(" "))?.join(" ") ?? p, context.today, says))
+      .flatMap((p) => runs(onlyFee(p.split(" "))?.join(" ") ?? p, context.today, says, opened))
       .map((p) => eachPrice(p.split(" ")))
     const total = all.find(isTotal)
-    const pieces = all.filter((p) => !isTotal(p))
+    const priced = all.filter((p) => !isTotal(p))
+    // "transfer to bpi 5000, lunch 150": your own money moved, and a lunch.
+    const pieces = priced.filter((p) => {
+      const found = takeAmount(p, context.today)
+      return !found || !stopOf(found)
+    })
     // Each piece may name its own day: "lunch 150 kahapon, coffee 90".
     const bare = pieces.map((p) => {
       const { words } = takeDate(p, context.today, isAmount, true)
@@ -789,10 +842,13 @@ function readPieces(words: string[], context: Inside): (EntryReading | LaterRead
     // 300 shoes" it goes on with the saving.
     const isPrice = (p: string[], i: number) => bare.slice(0, i).every(priceLast) && worth(p[0])! > countOf(thingIn(wordsOf(p.slice(1).join(" ")))).most * 100
     const either = (p: string[], i: number) => priceLast(p) || (prices(p, context.today).filter(Boolean).length === 1 && says(p.join(" ")) && (isAmount(p[0]) ? isPrice(p, i) : between !== JOINED))
-    if (pieces.length < 2 || !(bare.every(priceFirst) || bare.every(either))) continue
-    // "dinner 1200, ana 400": a share of the dinner, not something else bought.
+    if (priced.length < 2 || !pieces.length || !(bare.every(priceFirst) || bare.every(either))) continue
+    if (priced.some((p, i) => i && PAYING.test(about(p)))) return null
+    // "dinner 1200, ana 400": a share of the dinner, not something else bought. In "sahod 18000, mama 3000" she was given it.
     const met = (p: string[]) => context.people.some((k) => k.name && fold(k.name) === about(p))
-    if (pieces.some((p, i) => met(p) || (i && PAYING.test(about(p))))) return null
+    const [first, ...others] = pieces
+    const sum = (list: string[][]) => list.reduce((n, p) => n + (takeAmount(p, context.today)?.amount ?? 0), 0)
+    if (others.length && others.every(met) && !met(first) && sum(others) < sum([first]) && !isEarned(wordsOf(about(first)))) return null
     let { savings } = context
     const readings = pieces.map((p) => {
       const read = oneLine(p.join(" "), { ...context, savings })
@@ -800,6 +856,13 @@ function readPieces(words: string[], context: Inside): (EntryReading | LaterRead
       return read
     })
     if (!readings.every((r): r is EntryReading | LaterReading => r.kind === "entry" || r.kind === "later")) continue
+    // "palengke 850 baboy 380 gulay 120 isda 350" is one receipt: the shop's total, and what it was for.
+    if (others.length > 1 && sum(others) === sum([first]) && wordsOf(about(first)).some((w) => isShop(canonical(w)))) {
+      const plain = (p: string[]) => p.join(" ").replace(/[()]/g, "")
+      const receipt = oneLine(`${plain(first)}: ${others.map(plain).join(", ")}`, context)
+      // All in one category, the line as one entry keeps what was bought in its note.
+      return receipt.kind === "entry" && receipt.draft.parts ? [receipt] : null
+    }
     // A total only says again what the others come to. One that doesn't add up is for the line to show.
     if (total && !total.some((w) => worth(w) === readings.reduce((n, r) => n + r.draft.amount, 0))) return null
     // "lunch 150, utang ni ana 500" is two things. "Dinner 1200, ana owes me 400" is her share, and the 300 of "lent ana 500,
@@ -812,15 +875,17 @@ function readPieces(words: string[], context: Inside): (EntryReading | LaterRead
 
 /**
  * Several entries typed on one line: "lunch 150, coffee 90", "jeep 13 tricycle 20". A date at either end is for all of
- * them, and one inside a piece is for that piece. Null when it's one entry, or when any of it is for a day ahead.
+ * them, and one inside a piece is for that piece. One entry when the rest is nothing to log, or a receipt's parts. Null when
+ * there's only one thing in it, or when any of it is for a day ahead.
  */
 export const readMany = (text: string, context: Context): EntryReading[] | null => reading(text, context, several)
 
 function several(text: string, context: Inside): EntryReading[] | null {
   const { today } = context
-  const { words, date, said, period } = takeDate(split(text), today, isAmount, true)
+  const typed = split(text)
+  const { words, date, said, period } = takeDate(typed, today, isAmount, true)
   if (date && date > today && !period) return null
-  const pieces = readPieces(words, context)
+  const pieces = readPieces(words, context, !!date && words[0] !== typed[0])
   if (!pieces?.every((r): r is EntryReading => r.kind === "entry")) return null
   if (!period) return pieces.map((r) => ({ ...r, date: r.date ?? date }))
   // The days of a trip are for all of it: "dec 3 to 5 hotel 6000, food 2000". Others are only about the thing beside them, as in

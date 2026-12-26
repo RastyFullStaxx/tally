@@ -106,7 +106,10 @@ export function firstGoal(goals: readonly SavingGoal[] | undefined): Goal | unde
 export function withGoal(data: Data, goal: SavingGoal): Data {
   const others = goal.rest ? (data.goals ?? []).map(({ rest, ...g }) => (rest && g.id !== goal.id ? { ...g, at: stamp(goal.at, g.at) } : { ...g, ...(rest ? { rest } : {}) })) : data.goals
   const goals = placed(data, others, goal)
-  return { ...data, goals, goal: firstGoal(goals), stamps: touch(data, "goal", goal.at) }
+  // The first goal is written a second time for older versions, and its time is when that changed.
+  const first = firstGoal(goals)
+  const changed = first?.name !== data.goal?.name || first?.amount !== data.goal?.amount
+  return { ...data, goals, goal: first, ...(changed ? { stamps: touch(data, "goal", goal.at) } : {}) }
 }
 
 /** Money moved out of a goal and left in savings for none: a line out and a line in, so it can be seen and undone. */

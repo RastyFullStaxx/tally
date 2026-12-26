@@ -374,6 +374,10 @@ test("a heading that's a period says when the lines under it were", () => {
     ["This week", today],
     ["last month -", "2026-11-30"],
     ["Last week:", "2026-12-20"],
+    ["Dec 16 Wed", "2026-12-16"],
+    ["Dec 14 (Mon)", "2026-12-14"],
+    ["Tuesday, December 15", "2026-12-15"],
+    ["Monday", "2026-12-21"],
   ])
     assert.deepEqual(dates(heading), [date, "2026-12-03"], heading)
   // What's under a month still to come hasn't been spent.

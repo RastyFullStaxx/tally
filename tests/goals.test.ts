@@ -570,6 +570,29 @@ test("something savings will pay for later is written down when it happens", () 
   assert.deepEqual(read, { kind: "hint", text: "20 December hasn't come yet. Write it down when it does" })
 })
 
+test("a goal pays for the thing it's named after, and money moves between goals in any order of words", () => {
+  const savings = pots({ Tablet: 20000, "Japan trip": 10000 })
+  const goal = (name: string) => savings.goals.find((g) => g.goal.name === name)!.goal.id
+  const [tablet, japan] = [goal("Tablet"), goal("Japan trip")]
+  const read = (line: string) =>
+    (readMany(line, { today: TODAY, savings }) ?? [readLine(line, { today: TODAY, savings })]).map((r) =>
+      r.kind === "entry" ? [r.draft.category === "savings" ? (r.draft.income ? "out" : "in") : "bought", r.draft.amount / 100, r.draft.goal, r.draft.covered && r.draft.covered / 100] : r
+    )
+  for (const line of ["tablet 45000 from tablet savings", "tablet 45000 from tablet fund", "tablet 45000, 20000 from tablet fund"])
+    assert.deepEqual(read(line), [["bought", 45000, tablet, 20000]], line)
+  assert.deepEqual(read("flight 8000 from japan trip, hotel 9000 from japan trip"), [["bought", 8000, japan, undefined], ["bought", 9000, japan, 2000]]) // prettier-ignore
+  for (const line of ["transfer 500 tablet to japan", "transfer 500 to japan from tablet", "transfer 500 from tablet to japan", "move 500 tablet to japan trip"])
+    assert.deepEqual(read(line), [["out", 500, tablet, undefined], ["in", 500, japan, undefined]], line) // prettier-ignore
+  assert.deepEqual(read("kuha 500 sa tablet"), [["out", 500, tablet, undefined]])
+  assert.deepEqual(read("sahod 18000, save 2000 tablet, 1000 japan"), [[...read("sahod 18000")[0] as unknown[]], ["in", 2000, tablet, undefined], ["in", 1000, japan, undefined]]) // prettier-ignore
+})
+
+test("changing another goal doesn't make the first one newer than it is", () => {
+  const data = withGoal(book([], [LAPTOP, TRIP], { goal: { name: "Laptop", amount: 4500000 } }), { ...TRIP, amount: 1200000, at: 50 })
+  assert.equal(data.stamps?.goal, undefined)
+  assert.equal(withGoal(data, { ...LAPTOP, amount: 5000000, at: 60 }).stamps?.goal, 60)
+})
+
 test("pasted lines each use what the ones before them left", () => {
   const paste = (text: string) => readLines(text, { today: TODAY, savings: pots({ Laptop: 40000 }) }).readings.map((r) => r.draft.covered)
   assert.deepEqual(paste("laptop 30000 from savings\nlaptop bag 20000 from savings"), [undefined, 1000000])

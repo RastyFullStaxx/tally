@@ -1020,6 +1020,82 @@ const dates = [
 ]
 const names = ["ana", "ben", "carlo", "mama", "tita baby", "ate"]
 
+const MET: People = [
+  { name: "Ana", balance: 50000 },
+  { name: "Ben", balance: 30000 },
+  { name: "Mama", balance: -100000 },
+]
+table(
+  "someone you know in a list was given money, unless it's their share of what was bought",
+  {
+    "lunch 150, mama 1000": "Food 150 (lunch) + Other 1000 (mama)",
+    "sahod 18000, rent 8000, mama 3000, save 2000": "in 18000 (sahod) + Bills 8000 (rent) + Other 3000 (mama) + to savings 2000",
+    "dinner 1200, ana 400": "Food 1200 (dinner ana 400)",
+    "dinner 1200, ana 400, ben 400": "Food 1200 (dinner ana 400, ben 400)",
+    "grab 300 ambag ni ana 150": "Transport 300 (grab) + from Ana 150",
+  },
+  MET
+)
+table(
+  "where the money was or went next doesn't change who it's with",
+  {
+    "utang kay mama 1000 gcash": "from Mama 1000",
+    "borrowed 500 from ana via gcash": "from Ana 500",
+    "hiram kay mama 5000 pambayad sa bank": "from Mama 5000",
+    "lent ana 500 from gcash": "to Ana 500",
+    "ana owes 500": "to Ana 500",
+    "ana owes 500 for lunch": "to Ana 500",
+    "utang ana 500": "? Whose?...",
+    "allowance ng anak 500": "Other 500 (allowance ng anak)",
+  },
+  MET
+)
+table("money that only moved is left out of a list, and one more thing is still logged", {
+  "transfer to bpi 5000, lunch 150": "Food 150 (lunch)",
+  "lunch 150, transfer to bpi 5000": "Food 150 (lunch)",
+  "withdraw 2000 atm, lunch 150": "Food 150 (lunch)",
+  "cash in 1000, load 100, grab 90": "Bills 100 (load) + Transport 90 (grab)",
+  "sukli 50, lunch 150": "Food 150 (lunch)",
+  "returned shoes 1200, grab 90": "? For money back...",
+})
+table("a shop's total and what was bought there are one receipt", {
+  "palengke 850 baboy 380 gulay 120 isda 350": "Groceries 850 (palengke baboy 380 gulay 120 isda 350)",
+  "sm 3500 damit 2000 grocery 1500": "Shopping 3500 (sm)",
+  "jollibee 350 (chickenjoy 199, burger 151)": "Food 350 (jollibee (chickenjoy 199, burger 151))",
+  "lunch 150 coffee 90 grab 60": "Food 150 (lunch) + Food 90 (coffee) + Transport 60 (grab)",
+})
+table("how long an installment goes on isn't how many were paid", {
+  "home credit 1250 x 12": "Bills 1250 (home credit x 12)",
+  "motor hulog 3200x36 months": "Bills 3200 (motor hulog x 36 months)",
+  "jeep 13 x 5 days": "Transport 65 (jeep days)",
+})
+table("what's put aside from the pay isn't all of it", {
+  "salary 25000 save 5000 laptop": "in 25000 (salary) + to savings 5000 (laptop)",
+  "+18000 sahod save 2000": "in 18000 (sahod) + to savings 2000",
+  "sahod 18000 rent 8000 save 2000": "in 18000 (sahod) + Bills 8000 (rent) + to savings 2000",
+  "transfer 1000 savings to gcash": "from savings 1000 (gcash)",
+})
+table("a day after a price is that one's, and one that opens the line is for the rest", {
+  "lunch 120 dec 8 coffee 90 dec 9": "Food 120 (lunch) 2026-12-08 + Food 90 (coffee) 2026-12-09",
+  "grab 180 yesterday dinner 250 today": "Transport 180 (grab) 2026-12-09 + Food 250 (dinner) 2026-12-10",
+  "lunch 120 kahapon coffee 90": "Food 120 (lunch) 2026-12-09 + Food 90 (coffee)",
+  "dec 8 lunch 120 dec 9 coffee 90": "Food 120 (lunch) 2026-12-08 + Food 90 (coffee) 2026-12-09",
+})
+table("a split at the end is for all of it, and a discount comes off what it could", {
+  "dinner 900 drinks 300 split 3": "Food 900 (dinner), others 600 + Leisure 300 (drinks), others 200",
+  "lazada 899 shipping 38 less 100": "Shopping 899 (lazada less 100) + Shopping 38 (shipping)",
+})
+
+test("a receipt's parts need no commas", () => {
+  for (const line of ["puregold 2000: food 1500 health 500", "puregold: food 1500 health 500", "puregold 2000: food 1500, health 500"]) {
+    const r = readLine(line, context())
+    assert.ok(r.kind === "entry" && r.draft.amount === 200000, line)
+    assert.deepEqual([r.draft.category, r.draft.parts], ["food", [{ category: "health", amount: 50000 }]], line)
+  }
+  const [r] = readMany("sm 3500 damit 2000 grocery 1500", context())!
+  assert.deepEqual(r.draft.parts, [{ category: "groceries", amount: 150000, note: "grocery" }])
+})
+
 test("no line at all breaks it, or gives an amount that wasn't typed", () => {
   const next = random(20261210)
   const pick = <T>(list: readonly T[]) => list[next(list.length)]
