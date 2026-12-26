@@ -142,6 +142,6 @@ export function rows(all: readonly { name: string; amount: number }[], most: num
 /** Bills that are easy to stop. */
 export const SUBSCRIPTION =
   /\b(netflix|spotify|youtube|icloud|disney|hbo|prime|viu|vivamax|crunchyroll|apple music|apple tv|microsoft|figma|grammarly|chatgpt|claude|canva|adobe|capcut|xbox|playstation|notion|dropbox|google one|gym)\b/i
-/** Lending apps, which have rules of their own. A home loan or a loan from SSS doesn't fall under those. */
-export const LENDING_APP = /\b(gloan|sloan|billease|tala|cashalo|juanhand|digido|mocamoca)\b/i
+/** Lending and pay-later apps, which have rules of their own. A home loan or a loan from SSS doesn't fall under those. */
+export const LENDING_APP = /\b(gloan|ggives|sloan|\w*paylater|billease|atome|tala|cashalo|juanhand|digido|mocamoca)\b/i
 export const CREDIT_CARD = /\bcredit card\b/i

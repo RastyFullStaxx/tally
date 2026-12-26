@@ -20,7 +20,7 @@ import { addEntries, newEntry } from "../src/lib/ledger.ts"
 import { outOfGoal } from "../src/lib/changes.ts"
 import { canAfford } from "../src/lib/advice/afford.ts"
 import { questions } from "../src/lib/advice/ask.ts"
-import { restOfToday } from "../src/lib/advice/saving.ts"
+import { inHand, restOfToday } from "../src/lib/advice/saving.ts"
 import type { Action, Line } from "../src/lib/advice/card.ts"
 import { advise, LIMITS, shortlist, verdict } from "../src/lib/advice/rules.ts"
 import { factsOf } from "../src/lib/advice/facts.ts"
@@ -379,7 +379,7 @@ test("whatever the notebook, what's said about money lasting adds up and never c
     const [next, then] = f.pay?.coming ?? []
     if (then && /after that\.$|more than one pay/.test(answer.detail)) {
       const due = sum(dueBetween(comingBills(data, today), today, shiftDay(then, -1)).flatMap((d) => (d.date >= next ? [d.hand] : [])))
-      const leaves = cash.amount + (f.pay!.usual ?? f.pay!.last.amount) - ahead.need - due - (f.basics ?? 0) * daysBetween(next, then)
+      const leaves = (cash.known ? cash.amount : inHand(f)!) + (f.pay!.usual ?? f.pay!.last.amount) - ahead.need - due - (f.basics ?? 0) * daysBetween(next, then)
       if (/after that/.test(answer.detail)) assert.ok(price <= Math.max(leaves, 20000, f.forecast.rate || f.basics || 0), answer.detail)
       else assert.ok(price > leaves, answer.detail)
       seen.add(/after that/.test(answer.detail) ? "fits after pay" : "more than one pay")

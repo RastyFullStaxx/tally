@@ -22,7 +22,7 @@ import { cashShort } from "./safety.ts"
 const paydaysTo = ({ pay }: Facts, date: string): number | null => (pay?.next ? pay.coming.filter((d) => d <= date).length : null)
 
 /** What's in hand, or without a balance what's left of the pay that just came, for someone who earns more than they spend. */
-function inHand({ cash, pay, window, data, today }: Facts): number | null {
+export function inHand({ cash, pay, window, data, today }: Facts): number | null {
   if (cash.known) return cash.amount
   return pay && window && window.income > window.spent && pay.sinceDays <= (pay.gap ?? 30) ? cashSince(data, pay.last.date, today) : null
 }

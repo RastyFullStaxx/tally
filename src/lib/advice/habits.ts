@@ -1,6 +1,7 @@
 // Worth knowing, nothing urgent: what's changed, what comes back, who owes whom. All of it against your own past, never
 // against other people's, and never about a meal.
 import { installmentPaid } from "../bills.ts"
+import { aMonth } from "../bills-ahead.ts"
 import { between, total, type Spend } from "../book.ts"
 import { dayOf, daysBetween, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
 import { MOST_DAYS } from "../forecast.ts"
@@ -11,7 +12,7 @@ import { median } from "../needs.ts"
 import type { Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
 import type { Line, Rule } from "./card.ts"
-import { days, down, isChoice, label, line, list, nameOf, short, stop, SUBSCRIPTION } from "./card.ts"
+import { days, down, isChoice, label, LENDING_APP, line, list, nameOf, short, stop, SUBSCRIPTION } from "./card.ts"
 import type { Reply } from "./ask.ts"
 import { againstUsual, fullMonths, isStale, risen, topItems, type Facts } from "./facts.ts"
 import { shortfall } from "./saving.ts"
@@ -132,6 +133,25 @@ export const priceRise: Rule = (f) => {
     reason: `${formatPeso(bill.change.to)}, where it was ${formatPeso(bill.change.from)}. ${SUBSCRIPTION.test(bill.name) ? "Check if the plan still suits you." : "The next one is counted at the new price."}`,
     action: { label: "See the payments", do: { type: "search", text: bill.key } },
     why: [["Over a year", `${pesos(more * PER_YEAR[bill.every])} more`]],
+  }
+}
+
+/** What several lending apps take together. Each is small by itself, so nobody adds them up until a new one doesn't fit. */
+export const loanApps: Rule = (f) => {
+  const apps = aMonth(f.bills.filter((b) => LENDING_APP.test(b.name))).sort((a, b) => b.amount - a.amount)
+  const all = total(apps)
+  const share = f.usual && f.usual.income > 0 ? all / f.usual.income : 0
+  if (!apps.length || (apps.length < 2 && share < 0.15) || all < 50000) return null
+  const names = apps.map((a) => short(a.bill.name, 14))
+  return {
+    id: `loan-apps:${f.month}`,
+    group: "look",
+    figure: all,
+    headline: `${pesos(all)} a month goes to loan apps`,
+    reason: `${share >= 0.05 ? `That's ${Math.round(share * 100)}% of what comes in. ` : ""}Each one that ends frees its part, so a new one is worth holding off.`,
+    action: { label: "What do I still owe?", do: { type: "ask", id: "owing" } },
+    why: apps.map((a, i): Line => [names[i], `${pesos(a.amount)} a month`]),
+    fact: "smallLoan",
   }
 }
 

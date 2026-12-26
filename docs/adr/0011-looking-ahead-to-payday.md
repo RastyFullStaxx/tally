@@ -62,6 +62,10 @@ three months of steady entries behind them, and worst where it matters most:
 - **Yes, tight, or no.** No means the money isn't there: past the budget, or cash that bills and needs take before pay comes,
   whatever the budget says. When only the days after get thinner, the answer is yes, with what's left a day. "With room to spare"
   is only said when no warning would show up once it's logged, and with four in five days written down. Something dearer never gets a better answer than something cheaper.
+  Blank days take their share here as they do on Today. Without a budget or a typed balance it goes by what's left of the last pay, for
+  someone who earns more than they spend.
+- **Lending and pay-later apps are added up.** Each is small by itself. Two of them, or one that takes 15% of what comes in, get a card with
+  what they take together, and "What do I still owe?" names them while nobody has said when they end. No app is recommended or judged.
   "It fits better after pay" is only said of what the next pay can take once the bills and needs up to the payday after it are off
   it, or of no more than a day's spending. In the first week nobody knows what a day needs, so the answer goes by the days so far:
   when a day is left with less than those took, it says how much, and when it's less than a quarter of that, it's a no.

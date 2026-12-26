@@ -9,7 +9,7 @@ import { formatPesoWhole as pesos } from "../format.ts"
 import type { TipVote } from "../model.ts"
 import { days, up, type Card, type Rule } from "./card.ts"
 import type { Facts } from "./facts.ts"
-import { aboveUsual, bigDay, calmer, firstWeek, gaps, habit, lentBefore, limitsKept, overIncome, owedToYou, priceRise, renews, surprises, youOwe } from "./habits.ts"
+import { aboveUsual, bigDay, calmer, firstWeek, gaps, habit, lentBefore, limitsKept, loanApps, overIncome, owedToYou, priceRise, renews, surprises, youOwe } from "./habits.ts"
 import { billsDue, budgetHeading, budgetOver, budgetTooLow, cashPace, cashShort, firstBills, limitReached, noBudget } from "./safety.ts"
 import { bigBill, cushion, goals, goalsShort, keptTight, paidOff, payday, thirteenth } from "./saving.ts"
 
@@ -34,6 +34,7 @@ const RULES: [kind: string, topic: Card["topic"], rule: Rule][] = [
   ["budget-too-low", "budget", budgetTooLow],
   ["kept-tight", "saving", keptTight],
   ["goals-short", "saving", goalsShort],
+  ["loan-apps", "bills", loanApps],
   ["price-rise", "bills", priceRise],
   ["renews", "bills", renews],
   ["over-income", "budget", overIncome],
@@ -58,7 +59,7 @@ export const isSafety = (kind: string) => SAFETY.has(kind)
  * What stays true for weeks. These take turns, three days each, and rest in between: a card that has been read ten times is
  * wallpaper, and it hides the next one.
  */
-const SLOW = new Set(["first-bills", "no-budget", "over-income", "owed", "you-owe", "surprises", "cushion", "habit", "goal"])
+const SLOW = new Set(["first-bills", "loan-apps", "no-budget", "over-income", "owed", "you-owe", "surprises", "cushion", "habit", "goal"])
 const TURN = 3
 const LEAST_TURNS = 3
 const DAY = 86_400_000

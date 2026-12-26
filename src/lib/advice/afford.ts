@@ -5,12 +5,12 @@ import { total } from "../book.ts"
 import { budgetPlan } from "../budget.ts"
 import { daysBetween, monthName, shiftDay, shiftMonth } from "../dates.ts"
 import { MOST_DAYS } from "../forecast.ts"
-import { formatPesoWhole as pesos } from "../format.ts"
+import { capitalize, formatPesoWhole as pesos } from "../format.ts"
 import { addEntries, newEntry } from "../ledger.ts"
 import { days, dueRow, keptApart, payWaits, row, rows, short, thenDue, untilPay, type Line } from "./card.ts"
 import { factsOf, isStale, type Facts } from "./facts.ts"
 import { budgetHeading, budgetOver, cashPace, cashShort, isOff } from "./safety.ts"
-import { nextGoal } from "./saving.ts"
+import { inHand, nextGoal } from "./saving.ts"
 
 export type Answer = {
   verdict: "yes" | "tight" | "no" | "unknown"
@@ -28,11 +28,11 @@ function nextMonth(f: Facts, usual: number): { afterBills: number; room: number 
 }
 
 /** What's there once pay has come, less the bills and needs up to the pay after it. 0 when nobody knows when that is. */
-function afterPay({ data, today, pay, ahead, cash, basics }: Facts): number {
+function afterPay({ data, today, pay, ahead, basics }: Facts, have: number): number {
   const [next, then] = pay?.coming ?? []
   if (!then) return 0
   const due = dueBetween(comingBills(data, today), today, shiftDay(then, -1)).filter((d) => d.date >= next)
-  return cash.amount - ahead.need + (pay!.usual ?? pay!.last.amount) - due.reduce((n, d) => n + d.hand, 0) - (basics ?? 0) * daysBetween(next, then)
+  return have - ahead.need + (pay!.usual ?? pay!.last.amount) - due.reduce((n, d) => n + d.hand, 0) - (basics ?? 0) * daysBetween(next, then)
 }
 
 /**
@@ -52,7 +52,11 @@ const warnsAfter = (price: number, f: Facts): boolean =>
  * only the days after get thinner, the answer is yes, with what's left a day. Something dearer never gets a better answer.
  */
 export function canAfford(price: number, f: Facts): Answer {
-  const { plan, cash, ahead, forecast } = f
+  const { plan, ahead, forecast } = f
+  // Without a budget or a balance there's still the last pay, for someone who earns more than they spend.
+  const ofPay = plan || f.cash.known ? 0 : (inHand(f) ?? 0)
+  const cash = ofPay > 0 ? { known: true, amount: ofPay } : f.cash
+  const hand = ofPay > 0 ? "what's left of your pay" : "what's in hand"
   if (!plan && !cash.known) return { verdict: "unknown", headline: "Tally can't tell yet", detail: "Set a budget, or type balance and what you have in hand.", sums: [] }
   if (isOff(f)) return { verdict: "unknown", headline: "The count is below zero, so it can't tell", detail: "Type balance and what you have in hand, then ask again.", sums: [["In hand by the log", pesos(cash.amount)]] } // prettier-ignore
   // A usual day is what you mostly spend; a bare one is needs only.
@@ -63,7 +67,8 @@ export function canAfford(price: number, f: Facts): Answer {
 
   // Two limits, each over its own days: the budget to the month's end, the cash to the next payday. The budget's days are
   // the ones the forecast counts on, so December's cost more.
-  const budget = plan && { left: plan.left, due: plan.due, likely: forecast.likely, after: 0, days: Math.max(1, f.daysAfter), last: !f.daysAfter, usual: rate * (1 + forecast.warm) }
+  const blank = plan?.blank.cost ?? 0 // what days nobody wrote down likely took, as Today counts it
+  const budget = plan && { left: plan.left - blank, due: plan.due, likely: forecast.likely, after: 0, days: Math.max(1, f.daysAfter), last: !f.daysAfter, usual: rate * (1 + forecast.warm) }
   // Without a payday nothing says that money comes before the bills right after those days, so what's left covers them too.
   // When needs leave too little for that (`missed`), the answer is about those bills.
   const { after } = ahead
@@ -93,7 +98,8 @@ export function canAfford(price: number, f: Facts): Answer {
   const one = after.length === 1
   const kept = side.after ? ` ${keptApart(after)}.` : ""
 
-  const sums: Line[] = [[side === budget ? `Left in ${month}'s budget` : "In hand", pesos(left)]]
+  const sums: Line[] = [[side === budget ? `Left in ${month}'s budget` : ofPay > 0 ? "Left of your last pay" : "In hand", pesos(side === budget ? left + blank : left)]]
+  if (side === budget) sums.push(...row("Blank days, likely", -blank))
   sums.push(...row(side === budget ? "Bills still to come" : `Bills ${until ? `until ${until}` : "ahead"}`, likely - due), ...row("Likely bills", -likely))
   if (side.after) sums.push(...rows(after.map(dueRow), 2).map(([name, amount]): Line => [name, `-${amount}`]))
   sums.push(["This", `-${pesos(price)}`])
@@ -155,7 +161,7 @@ export function canAfford(price: number, f: Facts): Answer {
   if (side === budget && room + price < 0)
     return {
       verdict: "no",
-      headline: plan!.left > 0 ? `Bills take what's left of ${month}'s budget` : `${month}'s budget is used up already`,
+      headline: plan!.left > 0 ? `${blank ? "Bills and blank days take" : "Bills take"} what's left${blank ? "" : ` of ${month}'s budget`}` : `${month}'s budget is used up already`,
       detail: `With this it would be ${pesos(-room)} past it${due ? ", bills to come included" : ""}.${price <= needs ? ` A day still takes about ${pesos(needs)} for needs.` : ""}`,
       sums,
     }
@@ -166,7 +172,7 @@ export function canAfford(price: number, f: Facts): Answer {
   const detail = () => {
     const wait = side === pocket && until && `${payWaits(f) ?? `Pay usually comes around ${until}`}. It fits better after that.`
     // A lunch or a load does, whatever that pay is for.
-    if (wait && price <= Math.max(rate, 20000, afterPay(f))) return wait
+    if (wait && price <= Math.max(rate, 20000, afterPay(f, cash.amount))) return wait
     if (weeks >= 2 && weeks <= 52 && price > rate * 3) return `Setting aside ${pesos(price / weeks)} a week gets you there in ${weeks} weeks.`
     if (side === budget) {
       const next = nextMonth(f, rate)
@@ -177,7 +183,7 @@ export function canAfford(price: number, f: Facts): Answer {
       return `${price > next.afterBills ? "It's more than a month's budget can take" : `${name}'s usual days leave no room for it either`}, so it's something to save up for.`
     }
     if (wait) return "It's more than one pay leaves after bills and needs, so it's something to save up for."
-    return "What's in hand is needed for the days ahead."
+    return `${capitalize(hand)} is needed for the days ahead.`
   }
-  return { verdict: "no", headline: side === pocket ? "Not from what's in hand" : `Not in ${month}`, detail: detail(), sums }
+  return { verdict: "no", headline: side === pocket ? `Not from ${hand}` : `Not in ${month}`, detail: detail(), sums }
 }

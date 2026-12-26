@@ -741,6 +741,42 @@ test("what the next pay will be short of isn't free on this payday", () => {
   assert.match(tight.headline, /^Keep ₱[\d,]+ of this pay for after 30 Dec$/)
 })
 
+test("lending apps are added up, and what's owed to them isn't left out", () => {
+  const life = (extra: Partial<Data> = {}) =>
+    book([...daily("2026-09-01", "2026-12-21", 210), ...payOn([15, 30], 9500, "2026-12-21", "2026-09-01")], {
+      planned: [bill("GLoan", 1850, "2027-01-07"), bill("SPayLater", 1240, "2027-01-16")],
+      ...extra,
+    })
+  const card = advise(factsOf(life(), "2026-12-21")).find((c) => c.kind === "loan-apps")!
+  assert.deepEqual([card.headline, card.reason], ["₱3,090 a month goes to loan apps", "That's 16% of what comes in. Each one that ends frees its part, so a new one is worth holding off."])
+  assert.equal(answer(life(), "2026-12-21", "owing")!.headline, "₱3,090 a month to 2 loan apps")
+  // With an end set it's an installment like any other.
+  const ends = life({ planned: [bill("GLoan", 1850, "2027-01-07", { times: 6 }), bill("SPayLater", 1240, "2027-01-16", { times: 3 })] })
+  assert.equal(answer(ends, "2026-12-21", "owing")!.headline, "₱14,820 in all")
+  assert.equal(kind(life({ planned: [bill("SSS loan", 1200, "2027-01-07"), bill("Rent", 5000, "2027-01-02")] }), "2026-12-21", "loan-apps"), undefined)
+})
+
+test("without a budget or a balance, the last pay says what can be afforded", () => {
+  const student = (pesos: number) => {
+    const entries = [
+      ...daily("2026-10-05", "2026-12-08", 100),
+      ...["2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"].map((d) => pay(d, 1500, "allowance")),
+    ]
+    return afford(pesos, book(entries), "2026-12-08")
+  }
+  assert.equal(student(200).verdict, "yes")
+  assert.equal(student(2000).headline, "Not from what's left of your pay")
+  assert.equal(student(200).sums[0][0], "Left of your last pay")
+})
+
+test("blank days take their share in what can be afforded too, as they do on Today", () => {
+  const life = daily("2026-10-01", "2026-12-14", 500)
+  const data = book(life, { budget: 1700000 })
+  const [name, cost] = afford(500, data, "2026-12-22").sums[1]
+  assert.equal(name, "Blank days, likely")
+  assert.match(cost, /^-₱3,\d00$/)
+})
+
 test("the first weeks have something true to say, and nothing they can't know", () => {
   const began = "2026-12-04"
   const life = (to: string, extra: Partial<Data> = {}) =>
