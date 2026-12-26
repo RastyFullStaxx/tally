@@ -68,7 +68,6 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
   const all = comingBills(data, today)
   const coming = dueThisMonth(all, today)
   const plan = budgetPlan(data, monthOf(today), today, total(coming))
-  if (!plan) return { main: `spent in ${month}`, amount: pesos(book.months.get(monthOf(today))?.spent ?? 0), detail: "Set a budget to see what's safe each day" }
   const spent = everyday(day)
   const needs = dayOfNeeds(
     data,
@@ -80,6 +79,11 @@ export function dayLine(data: Data, date: string, today: string): DayLine {
     )
   )
   const hand = inHand(data, book, today, all, needs, spent)
+  // Without a budget the money itself is the limit, once it's been typed.
+  if (!plan)
+    return hand
+      ? { main: "left for today", amount: pesos(roundDown(Math.max(0, hand.each - spent))), detail: hand.says }
+      : { main: `spent in ${month}`, amount: pesos(book.months.get(monthOf(today))?.spent ?? 0), detail: "Set a budget to see what's safe each day" }
   if (plan.left < 0) {
     // The month has nothing left to share out, and the day still has to be lived. One of your own light days is a figure to
     // hold to that isn't zero.

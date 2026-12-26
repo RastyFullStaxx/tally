@@ -22,6 +22,7 @@ one thing worth knowing. It works offline, and everything stays on the phone.
 | `ana paid 500`, `paid back mama 500`                                                           | Settles it                                                                                                   |
 | `refund 500 lazada`                                                                            | Comes off what you spent there                                                                               |
 | `balance 12000`, `savings balance 30000`                                                       | What you really have. Tally counts from it and shows what wasn't logged                                      |
+| `budget 20000`, `food budget 5000`, `budget january 18000`                                     | Opens the budget with it filled in, to check and save                                                        |
 
 Pasting several lines adds them all. The chips under the line are what you log most: tap one, fix the amount, save. A wrong category is one tap
 on its chip, and the next guess is better for it.

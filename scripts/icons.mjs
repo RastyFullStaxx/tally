@@ -38,7 +38,8 @@ const MORE = {
   QuestionIcon: "question-line",
   PhoneIcon: "cellphone-line",
   TargetIcon: "target-line",
-  ShareIcon: "share-3-line",
+  // Drawn here: it has to look like the button in Safari it tells you to look for.
+  ShareIcon: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3m-4 4 4-4 4 4M8 10H6v11h12V10h-2"/>',
   AddSquareIcon: "add-square-line",
   ThumbUpIcon: "thumb-up-2-line",
   ThumbDownIcon: "thumb-down-2-line",
@@ -54,6 +55,10 @@ import { icon } from "@/components/icon"
 
 `
   for (const [name, id] of Object.entries(icons)) {
+    if (id.startsWith("<")) {
+      out += `export const ${name} = icon(${JSON.stringify(id)})\n`
+      continue
+    }
     const { svg, width, height } = JSON.parse(execSync(`npx --yes better-icons get mingcute:${id} --json`, { encoding: "utf8" }))
     if (width !== 24 || height !== 24) throw new Error(`${id} is ${width}x${height}; the icons assume a 24x24 grid`)
     out += `export const ${name} = icon(${JSON.stringify(svg.replace(/^<svg[^>]*>|<\/svg>$/g, ""))})\n`

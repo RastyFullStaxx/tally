@@ -1,5 +1,7 @@
 // What the words around an amount say about the money: that it came in, that it only changed pockets, or that there's
 // nothing to log at all.
+import type { Categories } from "../categories.ts"
+import { monthOf, shiftMonth } from "../dates.ts"
 import { ACCOUNTS, KNOWN, MARKETS, MERCHANTS, canonical, fold, listed, wordSet, wordsOf } from "../words.ts"
 import { type Found, isAmount, noteOf, parseAmount } from "./amounts.ts"
 import { SAVE_WORDS, WITHDRAW_WORDS } from "./goal-line.ts"
@@ -135,6 +137,27 @@ export function readBalance(words: string[]): Reading | null {
   if (amounts.length > 1 && amounts.length === places.size) return { kind: "balance", of, amount: amounts.reduce((n, x) => n + x, 0) }
   if (other.length) return { kind: "hint", text: ONE_BALANCE }
   return { kind: "balance", of, amount: value }
+}
+
+const BUDGET_WORDS = wordSet("budget badyet limit")
+const MONTHS = "january february march april may june july august september october november december".split(" ")
+const BUDGET_FILLER = wordSet(`my ko the is ay a to at sa for this next per every monthly month set ${MONTHS.join(" ")}`)
+/**
+ * "budget 20000", "my budget is 20k", "food budget 5000": what this month may take, or one category in it. Null when the line
+ * names anything else, like "budget meal 150", or an amount no month could live on.
+ */
+export function readBudget(words: string[], today: string, categories: Categories): Reading | null {
+  const plain = wordsOf(words.join(" "))
+  if (!plain.some((w) => BUDGET_WORDS.has(w))) return null
+  const amount = words.map(parseAmount).find((n) => n !== null)
+  if (!amount || amount < 50000) return null
+  const about = plain.filter((w) => !BUDGET_WORDS.has(w) && !BUDGET_FILLER.has(w) && !isAmount(w)).join(" ")
+  const category = about && categories.shown.find((c) => wordsOf(c.name).join(" ") === about || c.key === about)
+  if (about ? !category : plain.includes("limit")) return null
+  // Only the month after this one can be planned ahead.
+  const next = shiftMonth(monthOf(today), 1)
+  const month = plain.includes("next") || plain.includes(MONTHS[Number(next.slice(5)) - 1]) ? next : monthOf(today)
+  return { kind: "budget", month, ...(category ? { limits: { [category.key]: amount } } : { amount }) }
 }
 
 /** A ride right after a job is as often what it cost as where it was earned: "raket grab 150". Interest from a bank came in, or was charged. */

@@ -32,7 +32,9 @@ const says = (r: Reading): string =>
     ? `? ${r.text}`
     : r.kind === "balance"
       ? `${r.of} is ${r.amount / 100}`
-      : `${r.kind === "later" ? "later " : ""}${draft(r.draft)}${r.date ? ` ${r.date}` : ""}${r.kind === "entry" && r.maybeIn ? " or in" : ""}`
+      : r.kind === "budget"
+        ? `${r.month} budget ${r.amount ? r.amount / 100 : JSON.stringify(r.limits)}`
+        : `${r.kind === "later" ? "later " : ""}${draft(r.draft)}${r.date ? ` ${r.date}` : ""}${r.kind === "entry" && r.maybeIn ? " or in" : ""}`
 /** The line as the app reads it: as several entries when it is several. */
 const read = (text: string, people?: People, on?: string) => (readMany(text, context(people, on)) ?? [readLine(text, context(people, on))]).map(says).join(" + ")
 
@@ -1286,6 +1288,23 @@ test("no line at all breaks it, or gives an amount that wasn't typed", () => {
       assert.doesNotMatch(previewOf(r.draft, today) ?? "", /NaN|undefined/, line)
     }
   }
+})
+
+table("a line about the budget opens it, and one about food that's called budget is food", {
+  "budget 20000": "2026-12 budget 20000",
+  "my budget is 20k": "2026-12 budget 20000",
+  "monthly budget 20,000": "2026-12 budget 20000",
+  "badyet ko 15000": "2026-12 budget 15000",
+  "budget december 20000": "2026-12 budget 20000",
+  "budget next month 20000": "2027-01 budget 20000",
+  "budget for january 18000": "2027-01 budget 18000",
+  "food budget 5000": '2026-12 budget {"food":500000}',
+  "budget for groceries 6000": '2026-12 budget {"groceries":600000}',
+  "limit shopping 3000": '2026-12 budget {"shopping":300000}',
+  "budget meal 150": "Food 150 (budget meal)",
+  "budget food 120": "Food 120 (budget food)",
+  "budget airline 2500": "...",
+  "speed limit fine 1000": "...",
 })
 
 test("things and prices alone are always spending, today", () => {

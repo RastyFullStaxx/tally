@@ -15,7 +15,7 @@ export type GoalDraft = Pick<SavingGoal, "name" | "amount" | "by" | "each" | "ag
 
 export type Action =
   | { type: "budget"; amount?: number; limits?: BudgetRow["limits"] } // the budget sheet, filled in
-  | { type: "bills" }
+  | { type: "bills"; add?: boolean }
   | { type: "stop"; key: string } // a subscription you no longer pay
   | { type: "goals"; id?: string; goal?: GoalDraft } // a goal, or the form for one, filled in
   | { type: "loosen"; id: string; amount: number } // moves money out of a goal, and leaves it in savings for none

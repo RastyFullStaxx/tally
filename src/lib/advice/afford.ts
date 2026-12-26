@@ -3,6 +3,7 @@ import { comingBills, dueBetween, dueIn } from "../bills.ts"
 import { total } from "../book.ts"
 import { budgetPlan } from "../budget.ts"
 import { daysBetween, monthName, shiftDay, shiftMonth } from "../dates.ts"
+import { MOST_DAYS } from "../forecast.ts"
 import { formatPesoWhole as pesos } from "../format.ts"
 import { addEntries, newEntry } from "../ledger.ts"
 import { days, dueRow, keptApart, payWaits, row, rows, short, thenDue, untilPay, type Line } from "./card.ts"
@@ -73,6 +74,8 @@ export function canAfford(price: number, f: Facts): Answer {
   // In the first week a day takes what the days so far did, or half of what there is for each when nothing is logged. Something
   // dearer than such a day that leaves next to nothing for the others isn't affordable.
   const early = f.basics === null
+  // Days nobody wrote down can only have taken from what's left, so with some missing there's no "room to spare".
+  const gappy = forecast.trust === "none" || f.complete.share < MOST_DAYS
   const soFar = (x: Side) => rate || (x.left - x.due) / x.days / 2
   const thin = (x: Side) => early && !x.last && price > soFar(x) && (x.left - x.due - price) / x.days < soFar(x) / 4
   // Cash that won't cover needs until pay comes isn't there, whatever the budget says.
@@ -96,7 +99,7 @@ export function canAfford(price: number, f: Facts): Answer {
   if (room >= 0) sums.push(lastDay ? ["Leaves, for today", pesos(room)] : [`Leaves, for ${days(side.days)}`, `${pesos(each)} a day`])
   if ((broke || (missed && !gone)) && needs) sums.push(["A day of needs", pesos(needs)])
   else if (early) sums.push(...row("A day so far", rate))
-  else if (usual && forecast.trust !== "none") sums.push([side === budget && forecast.warm ? "A usual December day" : "Your usual day", pesos(usual)])
+  else if (usual && !gappy) sums.push([side === budget && forecast.warm ? "A usual December day" : "Your usual day", pesos(usual)])
 
   const goal = nextGoal(f)
   if (goal?.pace) {
@@ -119,7 +122,7 @@ export function canAfford(price: number, f: Facts): Answer {
         detail: `That's for ${days(side.days)}.${kept} ${rate ? `So far a day took about ${pesos(rate)}.` : "It's too early to know what a day takes."}`,
         sums,
       }
-    if (early || (forecast.trust === "none" && each >= usual))
+    if (early || (gappy && each >= usual))
       return {
         verdict: "tight",
         headline: "Yes, going by what's left",

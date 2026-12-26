@@ -19,6 +19,7 @@ import {
   isEarned,
   onlyFee,
   readBalance,
+  readBudget,
   refundFor,
   refundHint,
   reimbursed,
@@ -49,7 +50,7 @@ function reading<T extends Reading>(text: string, context: Context, read: (text:
   if (!readings || hidden.text === text) return readings
   return readings.map((r) => {
     if (r.kind === "hint") return { ...r, text: show(r.text) }
-    if (r.kind === "balance") return r
+    if (r.kind === "balance" || r.kind === "budget") return r
     const { note, parts, people: shares } = r.draft
     const named = (name: string) => (show(name) === name ? name : capitalize(show(name)))
     return {
@@ -109,7 +110,7 @@ function readWords(words: string[], context: Inside): Reading {
   const entry = (draft: Draft): EntryReading => ({ kind: "entry", draft, date: null })
   const hint = (text: string): Reading => ({ kind: "hint", text })
 
-  const real = readBalance(words)
+  const real = readBalance(words) ?? readBudget(words, today, categories)
   if (real) return real
 
   const move = moveIn(line, hidden)

@@ -1,6 +1,7 @@
 // Stopping a bill. Apart from `bills.ts`, which Today needs, because only the Bills sheet and a card's button do it.
 import { foundBills, type Bill } from "./bills.ts"
-import { withBill, withoutPlanned, withPlanned } from "./ledger.ts"
+import { withoutPlanned, withPlanned } from "./ledger.ts"
+import { withBill } from "./changes.ts"
 import type { Data } from "./model.ts"
 
 /**

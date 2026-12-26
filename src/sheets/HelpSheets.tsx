@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/Button"
 import { count } from "@/lib/format"
 import type { Data } from "@/lib/model"
 import { Frame } from "@/sheets/Frame"
-import { halfTyped } from "@/store/device"
-import { startLine, writeLine } from "@/store/ui"
+import { halfTyped, isInstalled, isIPhone } from "@/store/device"
+import { openSheet, startLine, writeLine } from "@/store/ui"
 
 /** Something to type. Tapping it tries it out on the line; nothing is saved until return. */
 const Try = ({ children }: { children: string }) => (
@@ -31,24 +31,28 @@ const EXAMPLES: [title: string, lines: string[], says: string][] = [
   ["Share a bill", ["dinner 1200 split 3", "dinner 1200 split with ana", "dinner 1200 split 3 ana paid"], "Only your share counts. Tally remembers who owes the rest, or who you owe when they paid."],
   ["Lend and borrow", ["ana borrowed 500", "borrowed 500 from mama"], "Neither spending nor income, and paid back the same way: ana paid 500."],
   ["Money back", ["refund 500 lazada"], "Comes off what you spent there."],
+  ["Set a budget", ["budget 20000", "food budget 5000"], "Opens the month's budget with it filled in, to check and save."],
   ["Start from the truth", ["balance 12000"], "What you really have in hand. Tally counts from it and tells you what wasn't logged."],
 ]
 
 /** How to write a line. The `first` time there's only what a first line needs, with the way in at the end of it. */
 export function HelpSheet({ first }: { first?: boolean }) {
   const [all, setAll] = useState(!first)
+  const write = () => (writeLine(halfTyped()?.text ?? ""), startLine())
+  // What's typed in a tab stays in the tab, so the way to the home screen comes before the first line.
+  const install = first && isIPhone() && !isInstalled()
   return (
     <Frame
       title="How to use Tally"
       tall={all}
       foot={
         <>
-          <Button full size="large" onClick={() => (writeLine(halfTyped()?.text ?? ""), startLine())}>
-            Start writing
+          <Button full size="large" onClick={install ? () => openSheet({ kind: "install" }) : write}>
+            {install ? "Put it on your home screen" : "Start writing"}
           </Button>
-          {!all && (
-            <Button full kind="plain" onClick={() => setAll(true)}>
-              More ways to write
+          {(install || !all) && (
+            <Button full kind="plain" onClick={install ? write : () => setAll(true)}>
+              {install ? "Try it here first" : "More ways to write"}
             </Button>
           )}
         </>
@@ -105,7 +109,8 @@ export function InstallSheet({ data }: { data: Data }) {
       )}
       <ol className="space-y-3">
         <Step n={1}>
-          Tap <ShareIcon className="inline size-5 align-[-4px] text-gold" /> <b>Share</b> in Safari. It may be inside the <b>•••</b> button.
+          In Safari, tap <ShareIcon className="inline size-5 align-[-4px] text-gold" /> <b>Share</b>. It may be inside the <b>•••</b> button. Opened from a chat? Choose <b>Open in Safari</b> in its
+          menu first.
         </Step>
         <Step n={2}>
           Scroll down and tap <AddSquareIcon className="inline size-5 align-[-4px] text-gold" /> <b>Add to Home Screen</b>.
@@ -114,7 +119,9 @@ export function InstallSheet({ data }: { data: Data }) {
           Keep <b>Open as Web App</b> on, tap <b>Add</b>, then open Tally from its icon.
         </Step>
       </ol>
-      <p className="mt-4 text-small text-muted">From then on, always use the icon. It keeps its own notebook, apart from this tab, and works without internet.</p>
+      <p className="mt-4 text-small text-muted">
+        From then on, always use the icon. It keeps its own notebook, apart from this page, and works without internet. If you already have the icon, your entries are there.
+      </p>
     </Frame>
   )
 }

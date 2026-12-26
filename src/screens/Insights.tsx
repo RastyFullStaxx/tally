@@ -19,7 +19,7 @@ import { budgetPlan } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } from "@/lib/dates"
 import { formatPesoWhole as pesos } from "@/lib/format"
-import { withoutVote, withVote } from "@/lib/ledger"
+import { withoutVote, withVote } from "@/lib/changes"
 import type { Data } from "@/lib/model"
 import { halfTyped } from "@/store/device"
 import { change, useCategories } from "@/store/notebook"
@@ -88,6 +88,12 @@ function Lead({ pose, over, headline, detail }: { pose: Pose; over: boolean; hea
   )
 }
 
+/** The day of this month the notebook begins, or the 1st. */
+const begins = (data: Data, month: string) => {
+  const { first } = bookOf(data.entries)
+  return first && monthOf(first) === month ? dayOf(first) : 1
+}
+
 /** This month: where it's heading in one sentence, then what to do about it. */
 function Now({ data, facts }: { data: Data; facts: Facts }) {
   const { now, plan, forecast, today, month } = facts
@@ -110,7 +116,7 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
       {/* Asked standing in a shop, so it's on the first screen. */}
       <AskTally facts={facts} />
       <Card>
-        <PaceChart month={month} daily={now.daily} day={dayOf(today)} budget={plan?.available ?? null} forecast={forecast} />
+        <PaceChart month={month} daily={now.daily} day={dayOf(today)} budget={plan?.available ?? null} forecast={said.ahead ? forecast : null} from={begins(data, month)} />
         <InOut month={now} going />
       </Card>
       {(top.length > 1 || more.length > 0) && <AdviceCards top={top.slice(1)} more={more} today={today} votes={data.votes} onVote={vote} />}
@@ -144,7 +150,7 @@ function Then({ data, month, today }: { data: Data; month: MonthBook; today: str
         }
       />
       <Card>
-        <PaceChart month={month.key} daily={month.daily} day={month.days} budget={plan?.available ?? null} forecast={null} />
+        <PaceChart month={month.key} daily={month.daily} day={month.days} budget={plan?.available ?? null} forecast={null} from={begins(data, month.key)} />
         <InOut month={month} going={blank > 0} />
       </Card>
     </>

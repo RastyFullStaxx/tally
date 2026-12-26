@@ -5,7 +5,8 @@ import type { Action } from "@/lib/advice/rules"
 import { billsOf } from "@/lib/bills"
 import { localDate, monthOf } from "@/lib/dates"
 import { formatPeso } from "@/lib/format"
-import { addEntries, editEntry, outOfGoal } from "@/lib/ledger"
+import { addEntries, editEntry } from "@/lib/ledger"
+import { outOfGoal } from "@/lib/changes"
 import { markLoans, oldLoans } from "@/lib/tidy"
 import { change, currentData } from "@/store/notebook"
 import { askTally, openSheet, say, undo, writeLine } from "@/store/ui"
@@ -53,6 +54,8 @@ export function act(action: Action) {
       const bill = billsOf(currentData(), localDate()).find((b) => b.key === action.key)
       return bill && dropBill(bill)
     }
+    case "bills":
+      return openSheet({ kind: "bills", add: action.add })
     default:
       return openSheet({ kind: action.type })
   }

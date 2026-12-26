@@ -203,6 +203,8 @@ function runway(f: Facts): Reply | null {
 function without(f: Facts): Reply | null {
   // The first of a weekly shop isn't one: the same thing came again.
   const again = (s: Spend) => f.book.spends.some((o) => o.item === s.item && o.date > s.date && daysBetween(s.date, o.date) <= 28 && o.amount * 2 >= s.amount)
+  // In the first four weeks everything is new, so nothing can be called a one-off yet.
+  if (!f.window) return null
   const big = f.odd.filter((s) => s.date.startsWith(f.month) && !again(s)).sort((a, b) => b.amount - a.amount)[0]
   if (!big || big.amount < 100000) return null
   const rest = f.now.spent - big.amount

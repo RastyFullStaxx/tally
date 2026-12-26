@@ -136,6 +136,7 @@ export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: st
   // A message about the line before would read as one about this line.
   hush()
   if (reading.kind === "later") return keep(reading)
+  if (reading.kind === "budget") return openSheet(reading)
   if (reading.kind === "balance") {
     const check = { id: crypto.randomUUID(), of: reading.of, date: localDate(), at: Date.now(), amount: reading.amount }
     const missed = reading.of === "cash" ? unwritten(currentData(), check) : null

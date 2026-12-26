@@ -316,6 +316,19 @@ await flow("others of the same name move along to the new category, back in the 
   assert.equal(await groceries(), 0)
 })
 
+await flow("a budget typed in the line opens its sheet, and nothing is logged", null, async (page) => {
+  await line(page).fill("budget 20000")
+  await page.getByText("Opens December's budget at ₱20,000").waitFor()
+  await line(page).press("Enter")
+  await sheet(page).getByRole("heading", { name: "December's budget" }).waitFor()
+  assert.equal(await sheet(page).getByLabel("Budget for the month in pesos").inputValue(), "20,000")
+  await sheet(page).getByRole("button", { name: "Save", exact: true }).click()
+  await sheet(page).waitFor({ state: "detached" })
+  await type(page, "food budget 5000")
+  assert.equal(await sheet(page).getByLabel("Limit for Food").inputValue(), "5,000")
+  assert.equal((await stored(page)).entries.length, 0)
+})
+
 await flow("money back for a purchase is a line of its own", null, async (page) => {
   await type(page, "uniqlo jacket 1990")
   await page.getByRole("listitem").getByText("uniqlo jacket").click()

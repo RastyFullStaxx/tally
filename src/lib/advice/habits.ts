@@ -258,6 +258,28 @@ export const surprises: Rule = (f) => {
   }
 }
 
+/** What the first seven days came to: the first thing the notebook knows that its owner may not. */
+export const firstWeek: Rule = (f) => {
+  const { first } = f.book
+  const since = first ? daysBetween(first, f.today) : 0
+  if (!first || since < 7 || since > 9 || f.complete.share < 0.7) return null
+  const week = between(f.book.spends, first, shiftDay(first, 6))
+  const all = total(week)
+  const by = new Map<string, number>()
+  for (const s of week) by.set(s.category, (by.get(s.category) ?? 0) + s.amount)
+  const top = [...by].sort((a, b) => b[1] - a[1])
+  if (all < 50000 || top.length < 2) return null
+  return {
+    id: `first-week:${first}`,
+    group: "look",
+    figure: all,
+    headline: `Your first week came to ${pesos(all)}`,
+    reason: `${short(nameOf(f, top[0][0]))} took the most, ${pesos(top[0][1])}, then ${label(f, top[1][0])}.`,
+    action: { label: "See the days", do: { type: "calendar" } },
+    why: [...top.slice(0, 4).map(([c, sum]): Line => [nameOf(f, c), pesos(sum)]), ...(f.pace ? [["A day, bills apart", `about ${pesos(f.pace)}`] as Line] : [])],
+  }
+}
+
 export const gaps: Rule = (f) => {
   const missing = f.complete.days - f.complete.logged
   if (f.complete.days < 14 || (f.complete.share >= 0.6 && !isStale(f))) return null

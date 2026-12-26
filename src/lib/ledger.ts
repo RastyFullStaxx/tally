@@ -1,9 +1,7 @@
 // Changing the notebook. Every change is a pure function from one `Data` to the next, stamped with the time, so two
 // copies of the notebook (another tab, a backup, one day another phone) can always be merged without losing anything.
-import { localDate } from "./dates.ts"
-import { restOf, savingsOf } from "./goals.ts"
 import type { Draft } from "./line/reading.ts"
-import { FIRST_GOAL, unknownInEntry, unknownInItem, type BillDecision, type Carry, type Check, type Data, type Entry, type Goal, type PlannedBill, type SavingGoal, type TipVote } from "./model.ts"
+import { FIRST_GOAL, unknownInEntry, unknownInItem, type Check, type Data, type Entry, type Goal, type PlannedBill, type SavingGoal } from "./model.ts"
 
 /** The time of a change, always later than the change it replaces: a phone with a slow clock still gets the last word. */
 export const stamp = (now: number, before = 0) => Math.max(now, before + 1)
@@ -52,19 +50,7 @@ export function restoreEntries(data: Data, removed: readonly Entry[], now: numbe
   return { ...data, entries: [...data.entries, ...back], deleted }
 }
 
-const touch = (data: Data, key: string, now: number) => ({ ...data.stamps, [key]: stamp(now, data.stamps?.[key]) })
-
-export const withAside = (data: Data, aside: number | undefined, now: number): Data => ({ ...data, aside, stamps: touch(data, "aside", now) })
-export const withMuted = (data: Data, muted: string[], now: number): Data => ({ ...data, muted, stamps: touch(data, "muted", now) })
-export const withCarry = (data: Data, carry: Carry, now: number): Data => ({ ...data, carry, stamps: touch(data, "carry", now) })
-
-/** Sets or clears your answer on one detected bill. */
-export function withBill(data: Data, item: string, decision: BillDecision | null, now: number): Data {
-  const bills = { ...data.bills }
-  if (decision) bills[item] = decision
-  else delete bills[item]
-  return { ...data, bills, stamps: touch(data, `bill:${item}`, now) }
-}
+export const touch = (data: Data, key: string, now: number) => ({ ...data.stamps, [key]: stamp(now, data.stamps?.[key]) })
 
 /** The newest thing known about an item with this id: its last version, or its removal. */
 export const known = <T extends { id: string; at: number }>(data: Data, list: readonly T[] | undefined, id: string) => Math.max(list?.find((x) => x.id === id)?.at ?? 0, data.deleted?.[id] ?? 0)
@@ -97,37 +83,8 @@ export function withGoal(data: Data, goal: SavingGoal): Data {
   return { ...data, goals, goal: first, ...(changed ? { stamps: touch(data, "goal", goal.at) } : {}) }
 }
 
-/** Money moved out of a goal and left in savings for none: a line out and a line in, so it can be seen and undone. */
-export const outOfGoal = (goal: string, amount: number, date: string, [out, back]: [string, string], now: number): Entry[] => [
-  newEntry({ amount, income: true, note: "", category: "savings", goal }, date, out, now),
-  newEntry({ amount, income: false, note: "", category: "savings" }, date, back, now + 1),
-]
-
-/** Gives savings to a goal, whatever they were for before. */
-export function intoGoal(data: Data, ids: readonly string[], goal: string, now: number): Data {
-  if (!ids.length) return data
-  const moved = new Set(ids)
-  return { ...data, entries: data.entries.map((e) => (moved.has(e.id) ? { ...e, goal, updatedAt: stamp(now, changedAt(e)) } : e)) }
-}
-
 /** Opens the id of a savings balance that was written down when a goal was removed, so an undo can find it. */
 export const SAVINGS_KEPT = "kept:"
-/**
- * Removes a goal. What was put aside for it stays in savings, for no goal or for the one that takes the rest. What was there
- * before Tally is written on the goal only, so it moves to the one that takes the rest. Without one, what savings come to is
- * written down as a balance, or that money would vanish with the goal. A balance you typed has it already.
- */
-export function withoutGoal(data: Data, id: string, now: number): Data {
-  const gone = data.goals?.find((g) => g.id === id)
-  const rest = restOf((data.goals ?? []).filter((g) => g.id !== id))
-  const today = localDate(new Date(now))
-  if (gone?.start && !rest && !data.checks?.some((c) => c.of === "savings"))
-    data = withCheck(data, { id: `${SAVINGS_KEPT}${id}`, of: "savings", date: today, amount: Math.max(0, savingsOf(data, today).total), at: now })
-  if (gone?.start && rest) data = withGoal(data, { ...rest, start: (rest.start ?? 0) + gone.start, at: now })
-  const goals = (data.goals ?? []).filter((g) => g.id !== id)
-  return { ...data, goals, goal: firstGoal(goals), deleted: { ...data.deleted, [id]: stamp(now, known(data, data.goals, id)) }, stamps: touch(data, "goal", now) }
-}
-
 /**
  * Puts entries whose own category is gone back in the built-in one it was like. Another phone can file one there before it
  * hears that the category was removed. It counts as an edit, so every copy ends up agreeing.
@@ -170,12 +127,3 @@ export const withoutCheck = (data: Data, id: string, now: number): Data => ({
 export const withQuiet = (data: Data, date: string, now: number): Data =>
   data.quiet?.includes(date) ? data : { ...data, quiet: [...(data.quiet ?? []), date].sort(), stamps: touch(data, `quiet:${date}`, now) }
 export const withoutQuiet = (data: Data, date: string, now: number): Data => ({ ...data, quiet: (data.quiet ?? []).filter((d) => d !== date), stamps: touch(data, `quiet:${date}`, now) })
-
-/** Keeps one vote per tip (the latest) and the last 200 in all. */
-export const withVote = (data: Data, vote: TipVote): Data => ({ ...data, votes: placed(data, data.votes, vote).slice(-200) })
-/** Takes a vote back. It's marked like any other removal, or the second copy would put it back a moment later. */
-export const withoutVote = (data: Data, id: string, now: number): Data => ({
-  ...data,
-  votes: (data.votes ?? []).filter((v) => v.id !== id),
-  deleted: { ...data.deleted, [id]: stamp(now, known(data, data.votes, id)) },
-})

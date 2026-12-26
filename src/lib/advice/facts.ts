@@ -9,7 +9,7 @@ import { completeness, forecastMonth, type Completeness, type Forecast } from ".
 import { dayInMonth, dayOf, daysBetween, monthOf, shiftDay, shiftMonth } from "../dates.ts"
 import { savingsOf, type Savings } from "../goals.ts"
 import type { Data, Entry } from "../model.ts"
-import { basicsIn, dayOfNeeds, median, unusual } from "../needs.ts"
+import { basicsIn, dayOfNeeds, everydaysOf, median, MONTH, unusual } from "../needs.ts"
 import { aheadOf, nextAfter, paysOf, type Ahead } from "../pay.ts"
 import { peopleOf, type Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
@@ -53,6 +53,7 @@ export type Facts = {
   usual: Usual | null
   lastMonth: { key: string; spent: number } | null // the last full month and what it cost
   basics: number | null // what a day of needs costs, bills and one-offs apart
+  pace: number | null // what a day costs, bills apart, over the last 4 weeks or since the first line, from a week on
   window: Window | null // the last 90 days, once there are 28
   pay: Pay | null
 }
@@ -112,6 +113,13 @@ function payFacts(book: Book, today: string): Pay | null {
 export function costOf(entries: readonly Entry[]) {
   const lent = new Set(oldLoans(entries).map((e) => e.id))
   return { lent, cost: (spends: readonly Spend[]) => total(spends.filter((s) => !lent.has(s.id))) }
+}
+
+/** What a day costs, bills apart and one-offs included. Null before there's a week to go by, or with half of it missing. */
+export function paceOf(data: Data, today: string, bills: readonly Bill[]): number | null {
+  const { spent, logged } = everydaysOf(data, today, bills)
+  const [days, kept] = [spent.slice(-MONTH), logged.slice(-MONTH).filter(Boolean).length]
+  return days.length < 7 || kept * 2 < days.length ? null : Math.round(days.reduce((n, x) => n + x, 0) / kept)
 }
 
 export function factsOf(data: Data, today: string): Facts {
@@ -175,6 +183,7 @@ export function factsOf(data: Data, today: string): Facts {
     usual,
     lastMonth: full[0] ? { key: full[0].key, spent: cost(full[0].spends) } : null,
     basics,
+    pace: paceOf(data, today, bills),
     window,
     pay,
   }

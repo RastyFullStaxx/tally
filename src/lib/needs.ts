@@ -43,7 +43,8 @@ export function everydaysOf(data: Data, today: string, bills: readonly Bill[]): 
     const before = seen.get(s.item)
     const isNew = !before || (before.at === at ? before.isNew : at - before.at > MONTH)
     spent[at] += s.amount
-    if (isNew || s.amount < 0) fresh.push({ at, amount: s.amount, spend: s })
+    // In the first four weeks there are to look at everything is new, and the first big shop is most likely a weekly one.
+    if ((isNew && !(s.base === "groceries" && at < MONTH)) || s.amount < 0) fresh.push({ at, amount: s.amount, spend: s })
     seen.set(s.item, { at, isNew })
   }
   return { start, spent, logged, fresh }

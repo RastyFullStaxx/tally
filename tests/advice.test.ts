@@ -11,11 +11,12 @@ import { advise, LIMITS, runsOut, shortlist, verdict, type Card } from "../src/l
 import { billsOf, dueIn } from "../src/lib/bills.ts"
 import { bookOf, daysKept, type Money } from "../src/lib/book.ts"
 import { payLine, type GoalDraft } from "../src/lib/advice/card.ts"
-import { setBudget } from "../src/lib/budget.ts"
+import { setBudget } from "../src/lib/set-budget.ts"
 import { dayInMonth, monthOf, pad, shiftDay } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
 import { savingsOf } from "../src/lib/goals.ts"
-import { addEntries, outOfGoal } from "../src/lib/ledger.ts"
+import { addEntries } from "../src/lib/ledger.ts"
+import { outOfGoal } from "../src/lib/changes.ts"
 import { readLine } from "../src/lib/parse.ts"
 import { markLoans } from "../src/lib/tidy.ts"
 import type { Data, Entry, PlannedBill, SavingGoal } from "../src/lib/model.ts"
@@ -714,6 +715,47 @@ test("money that just came in gets a share moved first, and never twice", () => 
   assert.ok(line.kind === "entry" && line.draft.category === "savings" && line.draft.amount === 75000, said.text)
   const saved = { ...data, entries: [...data.entries, entry("2026-12-16", 750, "", { category: "savings" })] }
   assert.equal(kind(saved, "2026-12-16", "payday"), undefined)
+})
+
+test("the first weeks have something true to say, and nothing they can't know", () => {
+  const began = "2026-12-04"
+  const life = (to: string, extra: Partial<Data> = {}) =>
+    book([...daily(began, to, 300), ...daily(began, to, 60, "jeep", { category: "transport" }), entry("2026-12-05", 2400, "puregold", { category: "groceries" })], { budget: 2000000, ...extra })
+  // What a week came to, once it's over, for three days.
+  assert.equal(kind(life("2026-12-10"), "2026-12-10", "first-week"), undefined)
+  const week = kind(life("2026-12-11"), "2026-12-11", "first-week")!
+  assert.deepEqual([week.headline, week.reason], ["Your first week came to ₱4,920", "Groceries took the most, ₱2,400, then food."])
+  assert.equal(kind(life("2026-12-14"), "2026-12-14", "first-week"), undefined)
+  // Nobody has told Tally about a rent, so "under" would be a promise.
+  const said = verdict(factsOf(life("2026-12-12"), "2026-12-12"))
+  assert.match(said.headline, /^₱5,640 of ₱20,000 so far$/)
+  assert.match(said.detail, /bills apart\. Rent or power Tally hasn't seen would come on top\.$/)
+  assert.ok(!said.ahead, "the chart draws no end either")
+  assert.equal(kind(life("2026-12-12"), "2026-12-12", "first-bills")?.action?.label, "Add a bill")
+  const rent = { planned: [bill("Rent", 6500, "2026-12-28")] }
+  assert.match(verdict(factsOf(life("2026-12-12", rent), "2026-12-12")).headline, /^Heading for/)
+  assert.equal(kind(life("2026-12-12", rent), "2026-12-12", "first-bills"), undefined)
+  // The first weekly shop isn't a one-off to think away.
+  assert.equal(answer(life("2026-12-12"), "2026-12-12", "without"), undefined)
+  // Without a budget the days so far say what one would come to.
+  const start = kind(life("2026-12-16", { budget: 0 }), "2026-12-16", "no-budget")!
+  assert.equal(start.reason, "Your days come to about ₱545, so a month is about ₱17,000. Bills come on top.")
+  assert.deepEqual(start.action!.do, { type: "budget", amount: 1700000 })
+})
+
+test("without a budget, what's in hand says what's left for a day", () => {
+  const data = book([entry("2026-12-10", 100)])
+  assert.match(dayLine(data, "2026-12-10", "2026-12-10").main, /spent in December/)
+  const known = dayLine({ ...data, ...inHand("2026-12-09", 5000) }, "2026-12-10", "2026-12-10")
+  assert.equal(known.main, "left for today")
+  assert.match(known.detail ?? "", /^₱5,000 in hand|₱4,900/)
+})
+
+test("with days missing there's never room to spare", () => {
+  const all = daily("2026-10-01", "2026-12-15", 300)
+  const gappy = all.filter((e, i) => e.date < "2026-11-10" || i % 3 !== 0)
+  assert.match(afford(1500, book(all, { budget: 2500000 }), "2026-12-15").headline, /room to spare/)
+  assert.equal(afford(1500, book(gappy, { budget: 2500000 }), "2026-12-15").headline, "Yes, going by what's left")
 })
 
 test("a day's average goes by the days there are", () => {

@@ -6,13 +6,16 @@ import { PlusIcon } from "@/components/icons-more"
 import { Button, IconButton } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { BigPeso, PesoField } from "@/components/ui/Field"
-import { costOf, fullMonths } from "@/lib/advice/facts"
+import { up } from "@/lib/advice/card"
+import { costOf, fullMonths, paceOf } from "@/lib/advice/facts"
+import { billsOf } from "@/lib/bills"
 import { bookOf, spentOn } from "@/lib/book"
-import { budgetFor, carryInto, firstShare, setBudget } from "@/lib/budget"
+import { budgetFor, carryInto } from "@/lib/budget"
+import { firstShare, setBudget } from "@/lib/set-budget"
 import { dayOf, daysIn, monthName, monthOf, shiftMonth } from "@/lib/dates"
 import { keptFor } from "@/lib/goals"
 import { count, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { withCarry } from "@/lib/ledger"
+import { withCarry } from "@/lib/changes"
 import type { BudgetRow, Data } from "@/lib/model"
 import { median } from "@/lib/needs"
 import { parseAmount } from "@/lib/line/amounts"
@@ -62,6 +65,10 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
     const { cost } = costOf(data.entries)
     return full.length >= 1 ? { spent: median(full.map((m) => cost(m.spends))), by: (c: string) => median(full.map((m) => spentOn(m, c))) } : null
   }, [data.entries, today])
+
+  // Before there's a whole month, a week of days says what one comes to, bills apart.
+  const pace = useMemo(() => (usual ? null : paceOf(data, today, billsOf(data, today))), [usual, data, today])
+  const start = usual ? round(usual.spent) : pace && up(pace * daysIn(month), 500)
 
   const total = parseAmount(text)
   // A first budget set late in the month the notebook began: is the amount for a month, or for the days that are left?
@@ -116,11 +123,12 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
       <form id={form} onSubmit={save}>
         {!now && <p className="text-center text-small text-muted">What you plan to spend in a month. Savings don't count against it.</p>}
         <BigPeso label="Budget for the month in pesos" value={text} onText={setText} />
-        {(usual || !text) && (
+        {(start || !text) && (
           <p className="mt-2.5 flex flex-wrap justify-center gap-2 money">
-            {usual ? (
-              <Button kind="soft" size="small" onClick={() => setText(textOf(round(usual.spent)))}>
-                Your usual month: {pesos(round(usual.spent))}
+            {start ? (
+              <Button kind="soft" size="small" onClick={() => setText(textOf(start))}>
+                {usual ? "Your usual month" : "Your days so far"}: {pesos(start)}
+                {!usual && ", bills apart"}
               </Button>
             ) : (
               STARTS.map((n) => (

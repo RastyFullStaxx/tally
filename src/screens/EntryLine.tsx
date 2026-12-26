@@ -6,7 +6,7 @@ import { DownIcon, ReturnIcon } from "@/components/icons"
 import { keyOf } from "@/lib/categories"
 import { predictCategory, trainCategoryModel } from "@/lib/classifier"
 import { cx } from "@/lib/cx"
-import { dayLabel, fullDate, longDate, monthShort } from "@/lib/dates"
+import { dayLabel, fullDate, longDate, monthName, monthShort } from "@/lib/dates"
 import { amountOf, labelOf, payerOf, previewOf } from "@/lib/describe"
 import { formatPeso } from "@/lib/format"
 import { isExpense, isLoan, isSaving, type Entry } from "@/lib/model"
@@ -46,6 +46,14 @@ function Preview({
         Sets your {reading.of === "cash" ? "cash in hand" : "savings"} to {formatPeso(reading.amount)}
       </p>
     )
+  if (reading.kind === "budget") {
+    const [limit] = Object.entries(reading.limits ?? {})
+    return (
+      <p className="truncate text-small text-muted">
+        Opens {monthName(`${reading.month}-01`)}'s budget{limit ? `, ${categories.get(limit[0]).name} at ${formatPeso(limit[1]!)}` : ` at ${formatPeso(reading.amount!)}`}
+      </p>
+    )
+  }
   const { draft } = reading
   const on = reading.date ?? date
   const amount = amountOf(draft)
@@ -148,7 +156,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
     event.preventDefault()
     if (!reading) return input.current?.focus()
     if (reading.kind === "hint") return setHint(reading.text)
-    const amount = many ? Math.max(...many.map((r) => r.draft.amount)) : reading.kind === "balance" ? reading.amount : reading.draft.amount
+    const amount = many ? Math.max(...many.map((r) => r.draft.amount)) : reading.kind === "balance" ? reading.amount : reading.kind === "budget" ? 0 : reading.draft.amount
     // A very large amount is usually a typo: the first return asks, the second saves.
     if (amount > BIG_AMOUNT && confirmed !== text) {
       setConfirmed(text)

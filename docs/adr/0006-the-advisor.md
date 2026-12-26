@@ -17,7 +17,8 @@ had told the app.
 - **A fixed order of importance** (`advice/rules.ts`): facts that are wrong, running out of cash, bills, the budget, money that just arrived,
   then habits. Your answers can quiet everything except the safety ones.
 - **Three cards at most**, each with one figure, one reason and one button. The sums wait behind "Why?".
-- **Nothing is said about days nobody logged.** Below half the days logged there's no forecast; below four in five there's no range.
+- **Nothing is said about days nobody logged.** Below half the days logged there's no forecast; below four in five there's no range
+  and no "room to spare". With no bill known in the first two months there's no "heading for" either, because a rent would come on top.
 - **A forecast has a range.** Its width comes from how much your weeks differ and how far past forecasts were off. Drawing past days
   at random gave an "80%" range that held the truth less than half the time, so it isn't used.
 - **Bills are found by their dates.** One due date is fitted per rhythm, and every payment has to sit close to it. Of a bill by its name

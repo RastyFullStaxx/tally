@@ -1,6 +1,6 @@
 // What reading a line gives, and what it goes by.
 import type { Categories } from "../categories.ts"
-import type { Entry } from "../model.ts"
+import type { BudgetRow, Entry } from "../model.ts"
 import type { Hidden, Pots } from "./goal-line.ts"
 import type { Known } from "./people-line.ts"
 
@@ -11,6 +11,7 @@ export type Reading =
   | { kind: "entry"; draft: Draft; date: string | null; maybeIn?: true }
   | { kind: "later"; draft: Draft; date: string } // spending on a day that hasn't come yet: kept as a bill, not counted as spent
   | { kind: "balance"; of: "cash" | "savings"; amount: number }
+  | ({ kind: "budget"; month: string } & Partial<BudgetRow>) // a month's budget, or a limit in it, to check and save in its sheet
   | { kind: "hint"; text: string } // why it can't be saved yet, and what to type instead
 
 export type EntryReading = Extract<Reading, { kind: "entry" }>
