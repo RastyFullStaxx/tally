@@ -1,8 +1,9 @@
 // What a piece of advice is, and the small words every rule uses to write one.
-import { capitalize, formatPesoWhole as pesos, roundDown } from "../format.ts"
+import { formatPesoWhole as pesos, roundDown } from "../format.ts"
 import type { Bill, Due } from "../bills.ts"
 import { shiftDay, shortDate } from "../dates.ts"
 import { goalNamed } from "../goals.ts"
+import { itemName } from "../items.ts"
 import { othersShare, type BudgetRow, type Entry, type SavingGoal } from "../model.ts"
 import type { Facts } from "./facts.ts"
 import type { FactId } from "./sources.ts"
@@ -79,7 +80,10 @@ export function payLine(bill: Bill, entries: readonly Entry[], day = "") {
   return line(bill.name.toLowerCase(), shared ? bill.whole! : bill.amount, [day, shared, from].filter(Boolean).join(" "))
 }
 /** Names in a card stay short: a note can be a whole sentence. */
-export const short = (name: string, most = 18) => capitalize(name.length > most ? `${name.slice(0, most - 1).trimEnd()}…` : name)
+export const short = (name: string, most = 18) => {
+  const whole = itemName(name)
+  return whole.length > most ? `${whole.slice(0, most - 1).trimEnd()}…` : whole
+}
 /** Ends a sentence, also one that ends in a shortened name. */
 export const stop = (text: string) => (text.endsWith("…") ? text : `${text}.`)
 export const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`

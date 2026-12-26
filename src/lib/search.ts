@@ -5,6 +5,7 @@ import { between, bookOf } from "./book.ts"
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { dayInMonth, dayOf, daysBetween, isRealDay, monthName, monthOf, shiftDay, shiftMonth, shortDate, weekday } from "./dates.ts"
 import { capitalize, count, formatPeso } from "./format.ts"
+import { itemName } from "./items.ts"
 import { fromSavings, isLoan, isRefund, isSaving, mine, spending, type Entry, type SavingGoal } from "./model.ts"
 import { parseAmount } from "./parse.ts"
 import { isShared, peopleOf } from "./people.ts"
@@ -831,7 +832,10 @@ export function suggest(entries: readonly Entry[], text: string, today: string, 
     const recent = between(bookOf(entries).spends, shiftDay(today, -89), today).filter((s) => s.amount > 0)
     const items = tally([recent.reverse()]).filter(([item, n]) => n > 1 && finds(index, item, [], today))
     const used = [...index.used].sort((a, b) => b[1] - a[1])
-    return [...items.slice(0, MOST).map(([item, n]) => ({ id: `item:${item}`, label: capitalize(item), detail: times(n), text: item })), ...used.slice(0, 4).map(([id, n]) => category(id, n))]
+    const most = items.slice(0, MOST).map(([item, n]): Suggestion => ({ id: `item:${item}`, label: itemName(item), detail: times(n), text: item }))
+    // A category called like something you log a lot would be there twice.
+    const others = used.map(([id, n]) => category(id, n)).filter((c) => !most.some((m) => m.label === c.label))
+    return [...most, ...others.slice(0, 4)]
   }
 
   // The longest end of the text that could be something: "month" in "last month" isn't looked at alone.
@@ -842,7 +846,7 @@ export function suggest(entries: readonly Entry[], text: string, today: string, 
       const id = token ? tokenId(token) : `item:${item}`
       const left = [rest, item].filter(Boolean).join(" ")
       if (kept.has(id) || !finds(index, left, token ? [token] : [], today)) continue
-      kept.set(id, { id, label: token ? tokenLabel(token, categories) : capitalize(item!), ...(uses && { detail: times(uses) }), ...(token && { token }), ...(left && { text: left }) })
+      kept.set(id, { id, label: token ? tokenLabel(token, categories) : itemName(item!), ...(uses && { detail: times(uses) }), ...(token && { token }), ...(left && { text: left }) })
       if (kept.size === MOST) break
     }
     if (kept.size) return [...kept.values()]

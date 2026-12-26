@@ -3,7 +3,7 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { itemKeys } from "../src/lib/items.ts"
+import { itemKeys, itemName } from "../src/lib/items.ts"
 import { isExpenseId } from "../src/lib/model.ts"
 import { ALIASES, KNOWN, MARKETS, MERCHANTS, PLACES, SPELLINGS, THINGS, alsoCalled, canonical, fold, squash, wordsOf } from "../src/lib/words.ts"
 
@@ -122,4 +122,21 @@ test("places name the item, and things don't", () => {
   assert.equal(item("dog food sako"), "dog food sako")
   assert.deepEqual([item("mcdo"), item("mcdonalds"), item("7/11 snack"), item("711")], ["mcdonalds", "mcdonalds", "7-eleven", "7-eleven"], "one place, however it's spelled")
   assert.equal(item("sm gifts for family"), "sm gifts for family", "a mall sells everything, so it names nothing")
+})
+
+test("a name is shown the way people write it, and one typed another way stays as it was", () => {
+  const names = {
+    grab: "Grab",
+    mrt: "MRT",
+    "sm gifts for family": "SM gifts for family",
+    "mang inasal": "Mang Inasal",
+    mcdonalds: "McDonald's",
+    "7-eleven": "7-Eleven",
+    "s&r": "S&R",
+    "phone plan": "Phone plan",
+    "iphone case": "iPhone case",
+    "Sm Mall": "Sm Mall",
+    "": "",
+  }
+  for (const [item, name] of Object.entries(names)) assert.equal(itemName(item), name)
 })

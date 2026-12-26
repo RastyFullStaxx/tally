@@ -4,10 +4,9 @@
 import { between, bookOf, total, type Book, type Spend } from "./book.ts"
 import { keyOf } from "./categories.ts"
 import { dayInMonth, dayNumber, dayOf, daysBetween, daysIn, fromDayNumber, monthOf, shiftDay, shiftMonth } from "./dates.ts"
-import { capitalize } from "./format.ts"
 import { goalNamed, savingsOf } from "./goals.ts"
 import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "./model.ts"
-import { itemKeys, nameWords } from "./items.ts"
+import { itemKeys, itemName, nameWords } from "./items.ts"
 import { isMonthName } from "./when.ts"
 import { MARKETS, alsoCalled, fold, wordsOf } from "./words.ts"
 
@@ -361,7 +360,7 @@ function readBill(item: string, all: readonly Payment[], today: string, answered
   }
   const bill: Bill = {
     key: item,
-    name: capitalize(item),
+    name: itemName(item),
     // After a new price the last payment says more than the ones before it.
     amount: price,
     ...(whole > price ? { whole } : {}),

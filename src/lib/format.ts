@@ -19,6 +19,16 @@ export const roundDown = (centavos: number) => {
   return Math.floor(centavos / step) * step
 }
 
-export const capitalize = (text: string) => text.slice(0, 1).toUpperCase() + text.slice(1)
+/** Names that aren't written like a word. Only in small letters are they changed: one you typed another way stays yours. */
+const SPELLED = new Map(
+  "sm SM,mrt MRT,lrt LRT,pnr PNR,kfc KFC,bdo BDO,bpi BPI,sss SSS,gsis GSIS,nbi NBI,lto LTO,bir BIR,pldt PLDT,nlex NLEX,slex SLEX,sctex SCTEX,edsa EDSA,atm ATM,tv TV,s&r S&R,gcash GCash,mcdonalds McDonald's,mcdo McDo,7-eleven 7-Eleven,iphone iPhone,ipad iPad"
+    .split(",")
+    .map((x) => x.split(" ") as [string, string])
+)
+/** How a name or a sentence starts: "grab" is Grab, "mrt" is MRT. */
+export const capitalize = (text: string) => {
+  const spelled = text.replace(/[\p{L}\d&'-]+/gu, (w) => SPELLED.get(w) ?? w)
+  return /^i[A-Z]/.test(spelled) ? spelled : spelled.slice(0, 1).toUpperCase() + spelled.slice(1)
+}
 /** "1 entry", "12 entries". */
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`

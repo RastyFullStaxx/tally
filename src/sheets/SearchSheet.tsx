@@ -231,7 +231,7 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
                       entry={hit.entry}
                       onOpen={() => open(hit)}
                       lead={
-                        <span className="w-12 shrink-0 text-small text-faint money">
+                        <span className="w-13 shrink-0 text-small whitespace-nowrap text-faint money">
                           {month ? dayLabel(hit.entry.date) : shortDate(hit.entry.date)}
                           {!month && hit.entry.date.slice(0, 4) !== today.slice(0, 4) && <span className="block">{hit.entry.date.slice(0, 4)}</span>}
                         </span>

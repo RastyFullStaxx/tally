@@ -4,6 +4,7 @@ process.env.TZ = "Asia/Manila"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { bookOf, spentOn } from "../src/lib/book.ts"
+import { categoriesOf } from "../src/lib/categories.ts"
 import { dayInMonth, shiftDay } from "../src/lib/dates.ts"
 import { CATEGORIES, EXPENSES, type CategoryId, type Entry } from "../src/lib/model.ts"
 import { readQuery, search, suggest, type Token } from "../src/lib/search.ts"
@@ -518,6 +519,12 @@ test("with nothing typed, what you log most is offered, then the categories you 
     { id: "category:food", label: "Food", detail: "4 times", token: category("food") },
     { id: "category:income", label: "Income", detail: "1 time", token: category("income") },
   ])
+})
+
+test("a category called like something you log a lot is offered once", () => {
+  const categories = categoriesOf([{ id: "own:coffee", name: "Coffee", like: "food", art: "coffee", at: 1 }])
+  const coffees = ["2026-12-01", "2026-12-02", "2026-12-03"].map((d) => entry(d, 120, "coffee", "food", { own: "own:coffee" }))
+  assert.deepEqual(suggest([...coffees, entry("2026-12-04", 13, "jeep", "transport")], "", today, categories).map((s) => s.label), ["Coffee", "Transport"]) // prettier-ignore
 })
 
 test("what's typed is offered as a filter", () => {
