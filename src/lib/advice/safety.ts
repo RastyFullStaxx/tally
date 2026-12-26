@@ -6,7 +6,7 @@ import { billWord, dueBetween, installmentPaid, type Due } from "../bills.ts"
 import { capitalize, formatPesoWhole as pesos, roundDown } from "../format.ts"
 import { MOST_DAYS } from "../forecast.ts"
 import type { Card, Line, Rule } from "./card.ts"
-import { billRows, CREDIT_CARD, days, down, isChoice, label, LENDING_APP, list, nameOf, payLine, row, seeDue, short, stop, up } from "./card.ts"
+import { billRows, CREDIT_CARD, days, down, isChoice, label, LENDING_APP, list, nameOf, payLine, payWaits, row, seeDue, short, stop, untilPay, up } from "./card.ts"
 import { againstUsual, fullMonths, risen, type Facts } from "./facts.ts"
 
 /** Whether the cash counted from the last balance typed can't be right. */
@@ -50,7 +50,8 @@ export const cashShort: Rule = (f) => {
   if (gap < 5000) return null
   const have = Math.max(0, cash.amount)
   // Without a payday the days looked at end somewhere, and that's no date to live towards: then it's said how far it goes.
-  const until = shortDate(ahead.payday ?? shiftDay(ahead.end, 1))
+  const until = untilPay(f)
+  const waits = payWaits(f)
   // The first bills it can't pay: one that's bigger than what's in hand, or the ones that are together.
   let owed = 0
   const beyond = ahead.due.findIndex((d) => (owed += d.amount) > have)
@@ -70,7 +71,7 @@ export const cashShort: Rule = (f) => {
           : have < f.basics
             ? `${pesos(have)} won't cover a day of needs`
             : `${pesos(have)} lasts until about ${shortDate(day)}`,
-    reason: `${ahead.due.length ? "Bills and needs" : "Needs"} come to about ${pesos(ahead.need)} ${ahead.payday ? `until pay on ${until}` : `over the next ${days(ahead.days)}`}. Hold everything else.`,
+    reason: `${ahead.due.length ? "Bills and needs" : "Needs"} come to about ${pesos(ahead.need)} ${waits ? `and ${waits[0].toLowerCase()}${waits.slice(1)}` : ahead.payday ? `until pay on ${until}` : `over the next ${days(ahead.days)}`}. Hold everything else.`,
     action: helps ? { label: `Ask ${short(helps.name, 12)}`, do: { type: "person", key: helps.key } } : seeDue(f),
     why: [
       ["In hand", pesos(cash.amount)],
@@ -225,6 +226,15 @@ function cause(f: Facts, gap: number, bare = false): Cause | null {
     }
   const compared = againstUsual(f).sort((a, b) => b.spent - b.usual - (a.spent - a.usual))
   const above = compared.find((c) => c.category !== "other" && c.spent - c.usual >= 50000)
+  // Rent paid on the 30th for the month after isn't what this one costs.
+  const next = shiftMonth(f.month, 1)
+  const early = above && f.categories.get(above.category).base === "bills" && f.bills.find((b) => b.every === "month" && b.last && monthOf(b.last) === f.month && monthOf(b.due) > next)
+  if (early)
+    return {
+      category: "bills",
+      headline: `It has ${monthName(next)}'s ${early.name.length > 16 ? "bill" : early.name.toLowerCase()} in it`,
+      reason: `You paid it early, on ${shortDate(early.last!)}. That's ${pesos(early.amount)} less to pay in ${monthName(next)}.`,
+    }
   if (above) {
     const choice = isChoice(f, above.category)
     // A need only gets named when it explains most of it. Then a choice that's up is the more useful thing to say.

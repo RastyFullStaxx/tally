@@ -59,7 +59,7 @@ const usualFrom = (days: Days, at: number, day: number) => (isSteady(days, at) ?
  * - **It leans on the last 4 weeks**, as if they were 14 more days of this month, so a payday splurge on the 1st doesn't
  *   set the pace. Only when half of those days are logged: a gap isn't a day without spending.
  */
-function rateOn(days: Days, at: number, day: number): number {
+function rateOn(days: Days, at: number, day: number, most = Infinity): number {
   const { spent, fresh } = days
   const first = Math.max(0, at - day + 1)
   const from = at - MONTH
@@ -69,7 +69,7 @@ function rateOn(days: Days, at: number, day: number): number {
   const ongoing = (a: number, b: number) => sum(spent.slice(a, b)) - oneOffs.reduce((n, f) => (f.at >= a && f.at < b ? n + f.amount : n), 0)
   const month = ongoing(first, at + 1)
   const gone = at - first + 1
-  return Math.max(0, steady ? (month + (LEAN * ongoing(from, at)) / MONTH) / (gone + LEAN) : month / gone)
+  return Math.max(0, steady ? (month + LEAN * Math.min(most, ongoing(from, at) / MONTH)) / (gone + LEAN) : month / gone)
 }
 
 /** The most something new can cost on a day and still count as everyday, going by the days before it. */
@@ -119,13 +119,26 @@ function everydayIn(days: Days, month: string): number | null {
   return mean(days.spent.slice(first, end))
 }
 
+/** A December's everyday spending a day, and the middle of the three months before it. Null without those. */
+function decemberOf(days: Days, month: string): { then: number; before: number } | null {
+  const then = everydayIn(days, month)
+  const before = [1, 2, 3].map((k) => everydayIn(days, shiftMonth(month, -k))).filter((n): n is number => !!n)
+  return then === null || !before.length ? null : { then, before: middle(before) }
+}
 /** What December adds to everyday spending: what it added for you last year, halfway to what it adds for most people. */
-function december(days: Days, today: string): number {
-  if (!monthOf(today).endsWith("-12")) return 0
-  const last = shiftMonth(monthOf(today), -12)
-  const then = everydayIn(days, last)
-  const before = [1, 2, 3].map((k) => everydayIn(days, shiftMonth(last, -k))).filter((n): n is number => !!n)
-  return then === null || !before.length ? DECEMBER : Math.min(0.6, Math.max(0, (then / middle(before) - 1 + DECEMBER) / 2))
+function december(days: Days, month: string): number {
+  if (!month.endsWith("-12")) return 0
+  const last = decemberOf(days, shiftMonth(month, -12))
+  return last ? Math.min(0.6, Math.max(0, (last.then / last.before - 1 + DECEMBER) / 2)) : DECEMBER
+}
+/**
+ * The most the last 4 weeks say about a day of this month. In January they still have December's days in them, so when that
+ * went over the months before it, those are what a day goes back to. A month with one more Saturday in it can differ by a
+ * tenth, so less than what December adds for most people says nothing.
+ */
+function mostADay(days: Days, month: string): number {
+  const last = month.endsWith("-01") ? decemberOf(days, shiftMonth(month, -1)) : null
+  return last && last.then > last.before * (1 + DECEMBER) ? last.before : Infinity
 }
 
 /** The forecast for today's month. `bills` are the ones from `billsOf`. */
@@ -139,12 +152,12 @@ export function forecastMonth(data: Data, today: string, bills: readonly Bill[])
   const coming = dueThisMonth(comingBills(data, today), today)
   const due = total(coming)
   const likely = total(coming.filter((d) => !d.bill.sure))
-  const rate = rateOn(days, at, day)
+  const rate = rateOn(days, at, day, mostADay(days, month))
   const left = daysIn(month) - day
 
   // What's still to come can't go below zero and has a long upper tail, so its range is log-normal around the middle.
   const rest = rate * left
-  const warm = december(days, today)
+  const warm = december(days, month)
   const more = rest + due
   const variance = (rest > 0 ? rest ** 2 * (strayMonths(days, today) + noise(days, at, rate) / left) : 0) + (0.1 * due) ** 2
   const reach = more > 0 ? Math.exp(1.28 * Math.sqrt(Math.log(1 + variance / more ** 2))) : 1

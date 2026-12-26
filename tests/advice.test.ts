@@ -5,7 +5,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { canAfford } from "../src/lib/advice/afford.ts"
 import { questions } from "../src/lib/advice/ask.ts"
-import { factsOf, paysOf } from "../src/lib/advice/facts.ts"
+import { factsOf } from "../src/lib/advice/facts.ts"
+import { paysOf } from "../src/lib/pay.ts"
 import { advise, LIMITS, runsOut, shortlist, verdict, type Card } from "../src/lib/advice/rules.ts"
 import { billsOf, dueIn } from "../src/lib/bills.ts"
 import { bookOf, daysKept, type Money } from "../src/lib/book.ts"
@@ -42,7 +43,10 @@ const book = (entries: Entry[], extra: Partial<Data> = {}): Data => ({ entries, 
 const cards = (data: Data, today: string) => advise(factsOf(data, today), data.votes)
 const kind = (data: Data, today: string, k: string): Card | undefined => cards(data, today).find((c) => c.kind === k)
 const answer = (data: Data, today: string, id: string) => questions(factsOf(data, today)).find((q) => q.id === id)?.reply
-const paydays = (incomes: Money[], today: string) => paysOf(incomes, today).rhythm
+const paydays = (incomes: Money[], today: string) => {
+  const { rhythm } = paysOf(incomes, today)
+  return rhythm && { gap: rhythm.gap, next: rhythm.next }
+}
 const afford = (pesos: number, data: Data, today: string) => canAfford(pesos * 100, factsOf(data, today))
 /** A balance typed at the end of that day. */
 const inHand = (date: string, pesos: number): Partial<Data> => ({ checks: [{ id: "c", of: "cash", date, at: 1e15, amount: pesos * 100 }] })
@@ -130,7 +134,7 @@ test("cash that won't last gives the day it runs out, only once you've said what
   const told = { ...base, checks: [{ id: "c", of: "cash" as const, date: "2026-12-10", at: 1e15, amount: 200000 }] }
   assert.equal(runsOut(factsOf(told, "2026-12-10")), "2026-12-17", "2,000 at 300 a day lasts six days after today")
   const open = kind(told, "2026-12-10", "cash-short")!
-  assert.deepEqual([open.headline, open.reason], ["₱2,000 lasts until about 17 Dec", "Needs come to about ₱6,300 over the next 21 days. Hold everything else."], "nobody knows when pay comes")
+  assert.deepEqual([open.headline, open.reason], ["₱2,000 lasts until about 17 Dec", "Needs come to about ₱3,900 over the next 13 days. Hold everything else."], "nobody knows when pay comes")
   assert.equal(kind({ ...told, checks: [{ ...told.checks[0], amount: 10000 }] }, "2026-12-10", "cash-short")!.headline, "₱100 won't cover a day of needs")
   // Nobody holds less than nothing: the count is wrong, and nothing is worked out from it.
   const off = { ...told, checks: [{ ...told.checks[0], amount: -510000 }] }
@@ -355,7 +359,7 @@ test("with no payday known, the bills right after the days looked at count too",
   const short = says(8800, rent)
   assert.equal(short.ask, "Will it last until 3 Jan?", "that's no payday")
   assert.deepEqual(short.lasts, ["Yes until 3 Jan, but not for Rent on 5 Jan", "Needs of about ₱460 a day leave ₱2,820 by then, and it takes ₱6,500. Tally can't tell yet when pay comes."])
-  assert.deepEqual([...short.save, short.free], ["Not today, it's needed for the days ahead", "Bills and needs until 3 Jan and Rent on 5 Jan come to about ₱12,480.", "-₱3,680"])
+  assert.deepEqual([...short.save, short.free], ["Not today, it's needed for the days ahead", "About ₱12,480 goes to bills and needs until 3 Jan and Rent on 5 Jan.", "-₱3,680"])
   assert.deepEqual([short.can.verdict, short.can.headline, short.can.detail], ["tight", "Yes, but then comes Rent on 5 Jan", "Needs until then leave about ₱2,320, and it takes ₱6,500."])
   const enough = says(20000, rent)
   assert.deepEqual(enough.lasts, ["Yes, ₱960 a day until 3 Jan", "Your needs come to about ₱460 a day, bills apart. Rent on 5 Jan is kept apart too. Tally can't tell yet when pay comes."])
@@ -374,16 +378,73 @@ test("a bill right after an unknown payday is in every answer about a price, and
   assert.deepEqual([said(short, today, 300), said(short, today, 1000), said(short, today, 5000)], [then("₱5,600"), then("₱4,900"), then("₱900")])
   assert.equal(said(short, today, 6000)[0], "no", "₱2,500 is less than those days need")
   assert.deepEqual(afford(1000, short, today).sums, [["In hand", "₱8,500"], ["This", "-₱1,000"], ["Leaves, for 13 days", "₱577 a day"], ["A day of needs", "₱200"], ["Rent, 5 Jan", "₱6,500"]]) // prettier-ignore
-  // ₱18,000 less a chair and the rent leaves ₱4,500 for 25 days, and a usual one takes about ₱270.
+  // ₱18,000 less a chair and the rent leaves ₱2,500 for 13 days, and a usual one takes about ₱270.
   const january = "2027-01-06"
   const chair = book([...daily("2026-09-01", january, 130), ...fun("2026-09-01", january, 400, 3)], { planned: [bill("Rent", 4500, "2027-02-01")], ...inHand(january, 18000) })
-  assert.deepEqual(said(chair, january, 9000), ["tight", "Yes, but the rest gets tight", "It works if the next 25 days stay near ₱180. Rent on 1 Feb is kept apart."])
+  assert.deepEqual(said(chair, january, 11000), ["tight", "Yes, but the rest gets tight", "It works if the next 13 days stay near ₱192. Rent on 1 Feb is kept apart."])
   assert.deepEqual(said(chair, january, 3000), ["yes", "Yes, with room to spare", "Your usual days still fit after it. Rent on 1 Feb is kept apart."])
-  assert.deepEqual(afford(9000, chair, january).sums.slice(1, 4), [["Rent, 1 Feb", "-₱4,500"], ["This", "-₱9,000"], ["Leaves, for 25 days", "₱180 a day"]]) // prettier-ignore
+  assert.deepEqual(afford(11000, chair, january).sums.slice(1, 4), [["Rent, 1 Feb", "-₱4,500"], ["This", "-₱11,000"], ["Leaves, for 13 days", "₱192 a day"]]) // prettier-ignore
   // In the first week too, when nobody knows what a day needs.
   const first = book(daily("2026-12-17", today, 250), { planned: [bill("Rent", 6500, "2027-01-05")], ...inHand(today, 9000) })
   assert.deepEqual(said(first, today, 3000), ["tight", "Yes, but then comes Rent on 5 Jan", "This leaves ₱6,000 for it and the days until then, and it takes ₱6,500."])
   assert.deepEqual(said(first, today, 150), ["tight", "Yes, but it leaves ₱181 a day", "That's for 13 days. Rent on 5 Jan is kept apart. So far a day took about ₱250."])
+})
+
+test("without a payday it's two weeks on every day, so the 1st doesn't turn a yes into a no", () => {
+  const spent = daily("2026-07-01", "2026-09-30", 650)
+  const jobs = [pay("2026-07-09", 9000, "logo job"), pay("2026-08-20", 21000, "website"), pay("2026-09-12", 14000, "poster job")]
+  const data = book([...spent, ...jobs], inHand("2026-09-30", 13500))
+  for (const today of ["2026-09-30", "2026-10-01"]) {
+    const f = factsOf(data, today)
+    assert.deepEqual([f.ahead.payday, f.ahead.days], [null, 13])
+    assert.match(answer(data, today, "lasts")!.headline, /^Yes/, today)
+    assert.equal(kind(data, today, "cash-short"), undefined, today)
+  }
+})
+
+test("on payday morning pay is due today, and it pays what's due today", () => {
+  const data = book(
+    [...daily("2026-07-01", "2026-11-29", 300), ...payOn([15, 30], 9000, "2026-11-29"), ...["2026-08-30", "2026-09-30", "2026-10-30"].map((d) => entry(d, 4500, "rent", { category: "bills" }))],
+    inHand("2026-11-29", 700)
+  )
+  const [eve, morning, late] = ["2026-11-29", "2026-11-30", "2026-12-02"]
+  assert.deepEqual([kind(data, eve, "cash-short"), kind(data, morning, "cash-short")], [undefined, undefined])
+  assert.match(answer(data, morning, "lasts")!.detail, /^Pay is due today\./)
+  assert.match(afford(5000, data, morning).detail, /^Pay is due today\./)
+  assert.match(answer(data, eve, "lasts")!.detail, /^Pay usually comes tomorrow\./)
+  // Two days on it hasn't come, and the rent waits for money that isn't there.
+  assert.equal(kind(data, late, "cash-short")!.reason, "Bills and needs come to about ₱4,500 and pay was due on 30 Nov. Hold everything else.")
+})
+
+test("the smaller of what's in hand and the budget is the one to go by", () => {
+  const data = (hand: number, budget: number) => book([...daily("2026-09-01", "2026-12-09", 300), ...payOn([15, 30], 9000, "2026-12-09")], { budget: budget * 100, ...inHand("2026-12-10", hand) })
+  const today = "2026-12-10"
+  const said = (d: Data) => [dayLine(d, today, today).amount, dayLine(d, today, today).detail, answer(d, today, "lasts")?.headline, answer(d, today, "lasts")?.detail]
+  assert.deepEqual(said(data(20000, 11000)), ["₱370", "₱8,300 left in December", "Yes, until 15 Dec", "It could take ₱4,000 a day, and December's budget ₱370."])
+  assert.deepEqual(said(data(1000, 40000)).slice(0, 2), ["₱200", "₱1,000 in hand until 15 Dec"])
+  assert.equal(said(data(1000, 40000))[2], "Not even on needs alone")
+})
+
+test("what's left of today's needs isn't free, and a year isn't made of December's gifts", () => {
+  const today = "2026-12-29"
+  const eve = book([...daily("2026-09-01", "2026-12-28", 300), ...payOn([15, 30], 9000, today)], inHand(today, 350))
+  assert.match(answer(eve, today, "save")!.headline, /^Not today/)
+  const gifts = ["2026-12-05", "2026-12-08", "2026-12-12", "2026-12-15", "2026-12-18", "2026-12-20", "2026-12-23"].map((d) => entry(d, 800, "gifts", { category: "shopping" }))
+  assert.equal(kind(book([...daily("2026-09-01", today, 300), ...gifts]), today, "habit"), undefined)
+  const shopee = gifts.map((g) => ({ ...g, id: `x${g.id}`, note: "shopee" }))
+  assert.ok(kind(book([...daily("2026-09-01", today, 300), ...shopee]), today, "habit"))
+})
+
+test("the first of a weekly shop isn't a one-off, and rent paid early belongs to the next month", () => {
+  const today = "2026-12-20"
+  const shops = ["2026-12-03", "2026-12-10", "2026-12-17"].map((d) => entry(d, 2500, "groceries", { category: "groceries" }))
+  const days = daily("2026-11-01", today, 150)
+  assert.equal(answer(book([...days, ...shops]), today, "without"), undefined)
+  assert.match(answer(book([...days, shops[0]]), today, "without")!.headline, /without Groceries$/)
+  const rent = ["2026-08-02", "2026-09-02", "2026-10-02", "2026-10-30"].map((d) => entry(d, 6500, "rent", { category: "bills" }))
+  const paid = book([...daily("2026-07-01", "2026-10-30", 300), ...rent], { budget: 1700000 })
+  const card = kind(paid, "2026-10-30", "budget-over")!
+  assert.deepEqual([card.headline, card.reason], ["It has November's rent in it", "You paid it early, on 30 Oct. That's ₱6,500 less to pay in November."])
 })
 
 test("a bill whose goal holds the money isn't warned about, and is logged from there", () => {
@@ -404,11 +465,11 @@ test("a bill whose goal holds the money isn't warned about, and is logged from t
   assert.deepEqual(says(15000), [undefined, "₱10,000 left in December", "tuition 15000 from savings", ["Set aside for it already", "Yes, in its goal"]])
   assert.deepEqual(says(7000), [
     "₱9,000 has to last until 30 Dec",
-    "₱108 past it. ₱10,000 left in December, ₱8,000 of it for bills",
+    "₱170 past it. ₱9,000 in hand until 30 Dec, ₱8,000 of it for bills",
     "tuition 15000 from savings",
     ["Set aside for it already", "Yes, your daily amount leaves room"],
   ])
-  assert.deepEqual(says(0).slice(0, 2), ["₱9,000 won't cover Tuition, ₱15,000", "₱10,000 left in December, and ₱15,000 of bills to come"])
+  assert.deepEqual(says(0).slice(0, 2), ["₱9,000 won't cover Tuition, ₱15,000", "₱9,000 in hand, and ₱15,000 of bills to come"])
   assert.equal(says(15000, "For school")[2], "tuition 15000 from for school")
 })
 
@@ -834,14 +895,14 @@ test("can I afford it: a no when needs aren't covered, and no more yes than the 
     ["and without one", book(until("2026-12-20", 200, ...fun), inHand("2026-12-20", 1700)), "2026-12-20", 100, "no", "Not from what's in hand", /around 30 Dec/],
     ["pay comes tomorrow", book(until("2026-12-29", 300), inHand("2026-12-29", 600)), "2026-12-29", 350, "tight", "Yes, but the rest gets tight", /^It leaves ₱250 until pay comes tomorrow\.$/],
     ["one day in three logged", book([...some, ...paid.filter((e) => e.date <= dec)], inHand(dec, 3500)), dec, 1500, "tight", "Yes, going by what's left", /about ₱154 a day for 13 days/],
-    ["the first day with a balance", book([entry("2026-12-01", 450)], inHand("2026-12-01", 4550)), "2026-12-01", 150, "tight", "Yes, but it leaves ₱147 a day", /^That's for 30 days\. So far a day took about ₱450\.$/],
+    ["the first day with a balance", book([entry("2026-12-01", 450)], inHand("2026-12-01", 4550)), "2026-12-01", 150, "tight", "Yes, but it leaves ₱338 a day", /^That's for 13 days\. So far a day took about ₱450\.$/],
     ["and more than there is", book([entry("2026-12-01", 450)], inHand("2026-12-01", 4550)), "2026-12-01", 5000, "no", "Not from what's in hand", /needed for the days ahead/],
     ["the first day", book([pay("2026-12-01", 5000, "allowance")], { budget: 1000000 }), "2026-12-01", 9900, "no", "Not in December", /fit January's budget better/],
     ["and something small then", book([pay("2026-12-01", 5000, "allowance")], { budget: 1000000 }), "2026-12-01", 150, "tight", "Yes, going by what's left", /about ₱328 a day for 30 days/],
-    ["a lunch on the first day", book([entry("2026-12-10", 150)], inHand("2026-12-10", 4550)), "2026-12-10", 150, "tight", "Yes, going by what's left", /about ₱210 a day for 21 days/],
-    ["half of what's there", book([entry("2026-12-10", 150)], inHand("2026-12-10", 4550)), "2026-12-10", 2500, "tight", "Yes, but it leaves ₱98 a day", /So far a day took about ₱150\.$/],
-    ["nearly all of it", book([entry("2026-12-10", 150)], inHand("2026-12-10", 4550)), "2026-12-10", 4000, "no", "Not from what's in hand", /needed for the days ahead/],
-    ["a lunch with next to nothing in hand", book([entry("2026-12-10", 150)], inHand("2026-12-10", 200)), "2026-12-10", 150, "tight", "Yes, but it leaves ₱2 a day", /^That's for 21 days/],
+    ["a lunch on the first day", book([entry("2026-12-10", 150)], inHand("2026-12-10", 4550)), "2026-12-10", 150, "tight", "Yes, going by what's left", /about ₱338 a day for 13 days/],
+    ["half of what's there", book([entry("2026-12-10", 150)], inHand("2026-12-10", 4550)), "2026-12-10", 3000, "tight", "Yes, but it leaves ₱119 a day", /So far a day took about ₱150\.$/],
+    ["nearly all of it", book([entry("2026-12-10", 150)], inHand("2026-12-10", 4550)), "2026-12-10", 4300, "no", "Not from what's in hand", /needed for the days ahead/],
+    ["a lunch with next to nothing in hand", book([entry("2026-12-10", 150)], inHand("2026-12-10", 200)), "2026-12-10", 150, "tight", "Yes, but it leaves ₱4 a day", /^That's for 13 days/],
     ["the last day of a first week", book(daily("2026-12-28", "2026-12-31", 200), { budget: 200000 }), "2026-12-31", 1150, "tight", "Yes, going by what's left", /about ₱50 for the rest of today/],
     ["December runs higher", book(until(dec, 300), { budget: 1000000 }), dec, 700, "tight", "Yes, but the rest gets tight", /near ₱300/],
     ["more than any month has", book(until(dec, 300), { budget: 1200000 }), dec, 12500, "no", "Not in December", /more than a month's budget can take/],
@@ -862,7 +923,7 @@ test("can I afford it: a no when needs aren't covered, and no more yes than the 
     // Needs take more than the pay does. A day's spending can wait for it, and a week's doesn't fit after it either.
     ["with nothing left of any pay", book(until("2026-12-26", 600), { planned: [bill("Rent", 3000, "2027-01-01")], ...inHand("2026-12-26", 2000) }), "2026-12-26", 4000, "no", "Not from what's in hand", /^It's more than one pay leaves/],
     ["and a day's spending", book(until("2026-12-26", 600), { planned: [bill("Rent", 3000, "2027-01-01")], ...inHand("2026-12-26", 2000) }), "2026-12-26", 600, "no", "Not from what's in hand", /It fits better after that/],
-    ["nothing left but the bills", book(until(dec, 300), { budget: 1000000, planned: [bill("Rent", 6000, "2026-12-28")] }), dec, 100, "no", "December's budget is used up already", /₱900 past it, bills to come included/],
+    ["nothing left but the bills", book(until(dec, 300), { budget: 1000000, planned: [bill("Rent", 6000, "2026-12-28")] }), dec, 100, "no", "Bills take what's left of December's budget", /₱900 past it, bills to come included/],
   ] // prettier-ignore
   for (const [what, data, today, price, verdict, headline, detail] of cases) {
     const said = afford(price, data, today)

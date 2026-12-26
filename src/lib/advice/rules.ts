@@ -87,7 +87,7 @@ export function advise(f: Facts, votes: readonly TipVote[] = [], now = 0): Card[
  * asks to put money aside: none next to money running out, because several asks get none of them done.
  */
 export function shortlist(cards: readonly Card[], today = "1970-01-01"): { top: Card[]; more: Card[] } {
-  const broke = cards.some((c) => c.kind === "cash-short")
+  const broke = cards.some((c) => c.kind === "cash-short" || c.kind === "cash-pace")
   const saver = broke ? undefined : cards.find((c) => c.saves)
   const slow = cards.filter((c) => SLOW.has(c.kind))
   // Without a budget there's little else to say, so that one fills an empty screen.

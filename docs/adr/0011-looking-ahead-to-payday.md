@@ -15,8 +15,8 @@ three months of steady entries behind them, and worst where it matters most:
 
 ## Decision
 
-- **The horizon is the next payday** (`paydays` in `advice/facts.ts`), found from the dates pay came on, or two weeks when it
-  has no rhythm. Bills and needs are counted up to there, across the month's end and however far off it is. Pay that lands later is
+- **The horizon is the next payday** (`pay.ts`), found from the dates pay came on, or the same two weeks on every day
+  when it has no rhythm. Bills and needs are counted up to there, across the month's end and however far off it is. Pay that lands later is
   never counted as help. A 13th month pay, a gift or a small reward every week doesn't move it: pay is what comes back and brings
   the money. Without a rhythm the end of those two weeks is never called payday, and nothing is said to be needed until then.
   The bills of the two weeks after it are kept for as well before anything is called safe to put aside or spare, and before "Can I
@@ -25,12 +25,19 @@ three months of steady entries behind them, and worst where it matters most:
 - **No amount to hold to is less than needs take.** When what's left a day is, the card says that needs alone take more, in
   place of a daily amount that means skipping meals. "Can I afford it?" says both figures. Today says that an amount still
   works by the same day of needs (`needs.ts`), and neither gives one before that's known.
+- **Today and the advisor share one horizon.** With a typed balance, Today shows the budget's share of a day or what's in hand
+  shared by the days until pay, whichever is less, and it says which. "Will it last" and the payday card give the smaller one too.
+- **On payday morning pay is due today,** and it pays the bills that are due from then on, as the day before said. When it's late,
+  that's said, and those bills are short again. What today's needs still take isn't free either.
+- **A count below zero is wrong, not poor.** Nobody holds less than nothing, so it asks for the real balance and works nothing out
+  from that one.
 - **A likely bill counts.** One that has been seen once or twice is kept for like the sure ones, and dropped five days after its
   date. Today, the budget, the forecast, "will it last" and "can I afford it" all go by one list (`comingBills` in `bills.ts`), and
   it's called likely wherever it's named. Until a bill is known, the first two months get one figure and no range.
 - **Your share is for the budget, the whole bill is for the cash.** Rent that's split leaves your hand whole before the others pay
   you back.
-- **December runs higher:** 15% more on the days left, or halfway to what your own last December added [1].
+- **December runs higher:** 15% more on the days left, or halfway to what your own last December added [1]. In January a day goes
+  back to what it cost before, when December took it over that by more than the same 15%.
 - **The biggest one-off is named before any category,** and a category below its usual is never blamed. Inside a category it's
   what rose that is named, not what's big every month: a yearly insurance, and not the rent. Needs are described, never
   questioned, and you say which categories are needs.
@@ -39,7 +46,7 @@ three months of steady entries behind them, and worst where it matters most:
   price. What else you buy from the same shop is spending like any other.
 - **One-offs aren't basics.** A hospital bill doesn't raise what a day of needs costs.
 - **One ask to put money aside at a time,** named after the goal or the bill it's for, at most half of what's free, and none next to
-  money running out [2][3]. What a payday has to cover comes first for someone over budget or owing.
+  money running out, also at your usual pace [2][3]. What a payday has to cover comes first for someone over budget or owing.
 - **A limit gets followed up,** and so does what you owe, as plain facts.
 - **"Under budget" needs most days logged.** Forgotten days can only add spending, so "over" doesn't. In the same way "it lasts",
   "safe to put aside" and "yes, with room to spare" need half of them, and the warnings don't.

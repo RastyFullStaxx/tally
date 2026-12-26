@@ -2,6 +2,7 @@
 // of what's free once bills and needs until the next pay are covered.
 import { between, total } from "../book.ts"
 import { billWord, type Bill } from "../bills.ts"
+import { everyday } from "../budget.ts"
 import { cashSince } from "../cash.ts"
 import { daysBetween, fullDate, longDate, monthName, monthOf, shortDate } from "../dates.ts"
 import { ENOUGH_DAYS } from "../forecast.ts"
@@ -11,8 +12,9 @@ import { CADENCES } from "../model.ts"
 import { median } from "../needs.ts"
 import { wordsOf } from "../words.ts"
 import type { Action, Line, Rule } from "./card.ts"
-import { days, down, dueRow, line, row, rows, seeDue, short, up } from "./card.ts"
-import { fullMonths, SALARY, type Facts } from "./facts.ts"
+import { budgetDay, days, down, dueRow, line, row, rows, seeDue, short, untilPay, up } from "./card.ts"
+import { SALARY } from "../pay.ts"
+import { fullMonths, type Facts } from "./facts.ts"
 import { cashShort } from "./safety.ts"
 
 /** How many paydays there still are up to a date, or null when nobody knows when pay comes. */
@@ -24,15 +26,22 @@ function inHand({ cash, pay, window, data, today }: Facts): number | null {
   return pay && window && window.income > window.spent && pay.sinceDays <= (pay.gap ?? 30) ? cashSince(data, pay.last.date, today) : null
 }
 
+/** What the days until pay take when they go on as they do: your usual pace, and never less than needs. */
+export const dayCost = (f: Facts) => Math.max(f.basics ?? 0, f.forecast.rate)
+/** What's left of today's needs. Before lunch, the money for it isn't free. */
+export const restOfToday = (f: Facts) => Math.max(0, (f.basics ?? 0) - everyday(between(f.book.spends, f.today, f.today)))
+/** The least that's worth asking to put aside. */
+export const LEAST = 5000
+
 /**
- * What's free today once bills and needs until the next payday are covered, and without a payday the bills right after the
+ * What's free today once bills and the days until the next payday are covered, and without a payday the bills right after the
  * days looked at too. Null when the notebook can't say: before it's known what a day of needs costs, and with half of the
  * days missing, unless even the needs that were logged are too much.
  */
 export function spare(f: Facts): number | null {
   const have = inHand(f)
   if (have === null || f.basics === null) return null
-  const free = have - f.ahead.need - total(f.ahead.after)
+  const free = have - f.ahead.dueTotal - dayCost(f) * f.ahead.days - restOfToday(f) - total(f.ahead.after)
   return free > 0 && f.complete.share < ENOUGH_DAYS ? null : free
 }
 
@@ -143,8 +152,8 @@ export const payday: Rule = (f) => {
   if (!pay || !justPaid(f)) return null
   const came = total(between(f.book.incomes, pay.last.date, pay.last.date))
   const free = spare(f)
-  const until = ahead.payday && shortDate(ahead.payday)
-  if (isTight(f) || (free !== null && free < 10000)) {
+  const until = ahead.payday && untilPay(f)
+  if (isTight(f) || (free !== null && free < LEAST * 2)) {
     // The cash warning says this better.
     if (cashShort(f)) return null
     const have = f.cash.known ? f.cash.amount : cashSince(f.data, pay.last.date, f.today)
@@ -152,6 +161,9 @@ export const payday: Rule = (f) => {
     const each = roundDown(left / (ahead.days + 1))
     const due = `${pesos(ahead.dueTotal)} of ${billWord(ahead.dueTotal, ahead.likely)} come before ${until}`
     if (!until || (each <= 0 && (f.cash.known || !ahead.dueTotal))) return null
+    // The smaller of the two is the one to go by.
+    const budget = budgetDay(f)
+    const limit = budget !== null && budget < each && (budget ? `the budget is the limit: ${pesos(budget)} a day.` : `the budget has nothing left for ${monthName(f.month)}.`)
     return {
       id: `payday:${pay.last.id}`,
       group: "look",
@@ -160,8 +172,12 @@ export const payday: Rule = (f) => {
         left < 0
           ? `${due}, more than what's left of this pay.`
           : !ahead.dueTotal
-            ? `Spread out, that's about ${pesos(each)} a day.`
-            : `${due}. After those, ${f.cash.known ? "what's in hand" : "what's left of this pay"} is ${each > 0 ? `about ${pesos(each)} a day` : `${pesos(left)} until then`}.`,
+            ? limit
+              ? `That lasts, and ${limit}`
+              : `Spread out, that's about ${pesos(each)} a day.`
+            : limit
+              ? `${due}. After those, ${limit}`
+              : `${due}. After those, ${f.cash.known ? "what's in hand" : "what's left of this pay"} is ${each > 0 ? `about ${pesos(each)} a day` : `${pesos(left)} until then`}.`,
       action: seeDue(f),
       why: [
         ["Came in", `${pesos(came)} on ${shortDate(pay.last.date)}`],
@@ -184,7 +200,7 @@ export const payday: Rule = (f) => {
   const part = !goal || goal.need <= goal.put ? 0 : pay.coming.length && !next.length ? goal.left : (goal.need - goal.put) / (1 + next.filter((d) => monthOf(d) === f.month).length)
   const wish = aside ? (came * aside) / 100 : extra ? came / 2 : big ? big.step : part || (came * nextRate(f)) / 100
   const amount = last ? big.left : down(Math.min(wish, free / 2, goal && !big && goal.goal.amount ? goal.left : Infinity), 50)
-  if (amount < 5000) return null
+  if (amount < LEAST) return null
   const what = goal ? goal.goal.name : big?.bill.name
   const safe = f.cash.known && until ? ` Bills and needs until ${until} are covered.` : ""
   return {
@@ -202,7 +218,7 @@ export const payday: Rule = (f) => {
       ["Came in", `${pesos(came)} on ${shortDate(pay.last.date)}`],
       ...(pay.usual ? [["Your usual payment", pesos(pay.usual)] as Line] : []),
       ...(aside ? [["Your own rule", `${aside}% of what comes in`] as Line] : []),
-      [`${f.cash.known ? "Free after bills and needs" : "Free, going by this pay"}${last ? ", this one too" : ""}`, pesos(free)],
+      [`${f.cash.known ? "Free after bills and your usual days" : "Free, going by this pay"}${last ? ", this one too" : ""}`, pesos(free)],
     ],
   }
 }

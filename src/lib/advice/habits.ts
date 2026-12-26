@@ -207,11 +207,14 @@ export const bigDay: Rule = (f) => {
   }
 }
 
+/** Six gifts in December aren't six a month, all year. */
+const isGift = (item: string) => /\b(?:gifts?|regalo|pamasko|aguinaldo)\b/.test(item)
+
 export const habit: Rule = (f) => {
   const from = shiftDay(f.today, -27)
   if (!f.book.first || f.book.first > from) return null
   const top = topItems(
-    between(f.book.spends, from, f.today).filter((s) => isChoice(f, s.category) && !isMeal(s.item) && s.amount > 0),
+    between(f.book.spends, from, f.today).filter((s) => isChoice(f, s.category) && !isMeal(s.item) && !isGift(s.item) && s.amount > 0),
     20
   ).find((i) => i.count >= 6 && i.total >= 60000)
   if (!top) return null

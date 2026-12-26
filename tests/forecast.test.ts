@@ -45,6 +45,17 @@ test("a bill you added isn't everyday spending either, whatever its note says", 
   assert.deepEqual([f.spent, f.due, f.rate, f.total], [240000, 120000, 20000, 240000 + 120000 + 420000])
 })
 
+test("January goes back to what a day cost before December, and only when December really cost more", () => {
+  const from = "2026-08-01"
+  const year = (extra: number) => {
+    const list: Entry[] = []
+    for (let d = from; d <= "2027-01-03"; d = shiftDay(d, 1)) list.push(entry(d, d.startsWith("2026-12") ? 300 + extra : 300))
+    return forecastMonth({ entries: list, budget: 0 }, "2027-01-03", []).rate
+  }
+  assert.deepEqual([year(0), year(200)], [30000, 30000])
+  assert.ok(year(30) > 30000, "a tenth more is only how the weekends fell")
+})
+
 test("a big buy counts once, a weekly grocery run goes on", () => {
   const days = daily("2026-11-01", "2027-01-10", 200)
   const plain = forecast(book(days), "2027-01-10")

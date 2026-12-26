@@ -2,10 +2,10 @@
 import { comingBills, dueBetween, dueIn } from "../bills.ts"
 import { total } from "../book.ts"
 import { budgetPlan } from "../budget.ts"
-import { daysBetween, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
+import { daysBetween, monthName, shiftDay, shiftMonth } from "../dates.ts"
 import { formatPesoWhole as pesos } from "../format.ts"
 import { addEntries, newEntry } from "../ledger.ts"
-import { days, dueRow, keptApart, row, rows, short, thenDue, type Line } from "./card.ts"
+import { days, dueRow, keptApart, payWaits, row, rows, short, thenDue, untilPay, type Line } from "./card.ts"
 import { factsOf, type Facts } from "./facts.ts"
 import { budgetHeading, budgetOver, cashPace, cashShort, isOff } from "./safety.ts"
 import { nextGoal } from "./saving.ts"
@@ -56,7 +56,7 @@ export function canAfford(price: number, f: Facts): Answer {
   // A usual day is what you mostly spend; a bare one is needs only.
   const rate = forecast.rate || f.basics || 0
   const needs = f.basics ?? 0
-  const until = ahead.payday ? shortDate(ahead.payday) : null
+  const until = ahead.payday ? untilPay(f) : null
   const month = monthName(f.month)
 
   // Two limits, each over its own days: the budget to the month's end, the cash to the next payday. The budget's days are
@@ -85,7 +85,7 @@ export function canAfford(price: number, f: Facts): Answer {
   const each = room / side.days
   // On the last day of the month, or with pay coming tomorrow, there's no day after this one to plan for.
   const lastDay = side.last
-  const leaves = side === budget ? "for the rest of today" : "until pay comes tomorrow"
+  const leaves = side === budget ? "for the rest of today" : payWaits(f) ? "until pay comes" : "until pay comes tomorrow"
   const one = after.length === 1
   const kept = side.after ? ` ${keptApart(after)}.` : ""
 
@@ -142,13 +142,18 @@ export function canAfford(price: number, f: Facts): Answer {
 
   // Already past it before this: saying it doesn't fit would only be half of it.
   if (side === budget && room + price < 0)
-    return { verdict: "no", headline: `${month}'s budget is used up already`, detail: `With this it would be ${pesos(-room)} past it${due ? ", bills to come included" : ""}.`, sums }
+    return {
+      verdict: "no",
+      headline: plan!.left > 0 ? `Bills take what's left of ${month}'s budget` : `${month}'s budget is used up already`,
+      detail: `With this it would be ${pesos(-room)} past it${due ? ", bills to come included" : ""}.`,
+      sums,
+    }
 
   const weekly = goal?.pace ? (goal.pace / 30) * 7 : 0
   const weeks = weekly > 0 ? Math.ceil(price / weekly) : 0
   const cheap = price <= Math.max(rate * 7, 100000)
   const detail = () => {
-    const wait = side === pocket && until && `Pay usually comes around ${until}. It fits better after that.`
+    const wait = side === pocket && until && `${payWaits(f) ?? `Pay usually comes around ${until}`}. It fits better after that.`
     // A lunch or a load does, whatever that pay is for.
     if (wait && price <= Math.max(rate, 20000, afterPay(f))) return wait
     if (weeks >= 2 && weeks <= 52 && price > rate * 3) return `Setting aside ${pesos(price / weeks)} a week gets you there in ${weeks} weeks.`

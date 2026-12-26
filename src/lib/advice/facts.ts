@@ -1,15 +1,16 @@
 // What the advisor knows, worked out once per look at Insights. Every figure here comes from the notebook, and the ones
 // that need more history than there is are null, so a rule can't speak from numbers it doesn't have.
 import { between, bookOf, monthBook, spentOn, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
-import { comingBills, dueBetween, dueThisMonth, dueTotal, installmentPaid, nearest, usualDay, type Bill, type Due } from "../bills.ts"
+import { comingBills, dueThisMonth, dueTotal, installmentPaid, type Bill, type Due } from "../bills.ts"
 import { budgetPlan, type BudgetPlan, type LimitRow } from "../budget.ts"
 import { categoriesOf, type Categories } from "../categories.ts"
 import { cashNow, savingsNow, type Balance } from "../cash.ts"
 import { completeness, forecastMonth, type Completeness, type Forecast } from "../forecast.ts"
-import { dayInMonth, dayNumber, dayOf, daysBetween, fromDayNumber, monthOf, shiftDay, shiftMonth } from "../dates.ts"
+import { dayInMonth, dayOf, daysBetween, monthOf, shiftDay, shiftMonth } from "../dates.ts"
 import { savingsOf, type Savings } from "../goals.ts"
 import type { Data } from "../model.ts"
 import { basicsIn, dayOfNeeds, median, unusual } from "../needs.ts"
+import { EXTRA, SALARY, aheadOf, nextAfter, paysOf, type Ahead } from "../pay.ts"
 import { peopleOf, type Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
 
@@ -21,23 +22,11 @@ export type Pay = {
   sinceDays: number
   gap: number | null // usual days between paydays, once there's a rhythm
   next: string | null // the next payday that rhythm gives, always after today
+  due: string | null // when it should come, or should have: up to three days ago
   coming: string[] // that one and the paydays after it, up to the first one past the next four months
   usual: number | null // what comes on a middling payday of the last half year, from 3 of them on
   expected: number // still to come this month from sources that come back
   salary: { item: string; thisYear: number; months: number; month: number } | null // a source called salary, for 13th month pay
-}
-
-/** From today to the day before the next payday, or for two weeks at least when nobody knows when that is. */
-export type Ahead = {
-  payday: string | null
-  end: string
-  days: number // after today
-  due: Due[] // what leaves your hand for each bill, all of one that others pay a part of, and the likely ones too
-  dueTotal: number
-  likely: number // the part of that for bills that aren't sure yet
-  held: number // what goals pay of those bills on top of that
-  need: number // bills and basics until then
-  after: Due[] // the bills of the two weeks after `end` when no payday is known: nothing says that money comes before them
 }
 
 export type Window = { days: number; income: number; spent: number; saved: number }
@@ -99,102 +88,6 @@ export function fullMonths(book: Book, month: string, most = 6): MonthBook[] {
   return months
 }
 
-/** Pay by one of its names. */
-export const SALARY = /\b(salary|sweldo|suweldo|payroll|sahod)\b/i
-/** Money that comes beside pay. On one line with pay it's pay: "salary and 13th month". */
-const EXTRA = /\b1[34]th month|\bbonus/i
-const isExtra = ({ note }: Money) => EXTRA.test(note) && !SALARY.test(note)
-
-type Paycheck = { date: string; amount: number }
-
-function byDay(incomes: readonly Money[]): Paycheck[] {
-  const days = new Map<string, number>()
-  for (const m of incomes) days.set(m.date, (days.get(m.date) ?? 0) + m.amount)
-  return [...days].map(([date, amount]) => ({ date, amount }))
-}
-
-/**
- * The payments of about the size that brings most of the money. Small ones are left out by the money and not by how many
- * there are: a reward every week outnumbers the paydays.
- */
-function sized(incomes: readonly Money[]): Paycheck[] {
-  const days = byDay(incomes)
-  // Half of all that came in came in payments of this size or bigger.
-  let half = total(days) / 2
-  const size = [...days].sort((a, b) => b.amount - a.amount).find((d) => (half -= d.amount) <= 0)?.amount ?? 0
-  return days.filter((d) => d.amount >= size * 0.4)
-}
-
-const gapsOf = (days: readonly Paycheck[]) => days.slice(1).map((d, i) => daysBetween(days[i].date, d.date)).slice(-6) // prettier-ignore
-
-/**
- * The usual days between payments, or null when they keep no rhythm: that needs two payments a half month or a month apart,
- * or three with steady gaps.
- */
-function rhythmOf(days: readonly Paycheck[]): number | null {
-  const gaps = gapsOf(days)
-  if (!gaps.length) return null
-  const gap = Math.round(median(gaps))
-  // Money that comes every few days is sales or favours, not pay.
-  if (gap < 6) return null
-  if (gaps.length === 1) return (gap >= 28 && gap <= 31) || (gap >= 13 && gap <= 16) ? gap : null
-  return median(gaps.map((g) => Math.abs(g - gap))) > Math.max(2, gap * 0.25) ? null : gap
-}
-
-/** The day pay should come after a payment, going by the days it came before. */
-function nextAfter(checks: readonly Paycheck[], gap: number, date: string): string {
-  const at = dayNumber(date) + gap
-  const days = checks.slice(-8).map((c) => dayNumber(c.date))
-  const monthly = gap >= 28 && gap <= 31
-  // Every two weeks keeps a weekday. Twice a month keeps two dates, and every other payment shares the next one's.
-  const gaps = gapsOf(checks)
-  const twice = gap >= 13 && gap <= 17 && !(gaps.length > 2 && gaps.every((g) => g % 7 === 0))
-  const alike = monthly ? days.slice(-4) : twice ? days.filter((d) => Math.abs(dayNumber(nearest(at, dayOf(fromDayNumber(d)))) - at) <= 7) : []
-  // The day of the month it keeps to, so the 30th is still the 30th after a November, and the 28th after a February.
-  return alike.length ? nearest(at, usualDay(alike)) : shiftDay(date, gap)
-}
-
-/**
- * The days pay came in the last half year, with what came, and when it should come next.
- *
- * - **The rhythm comes from sources that come back,** so a gift doesn't move it, unless those are hardly any of the money:
- *   pay can have another note each time. When the biggest payments keep none (commissions, a scholarship), it's the smaller
- *   source with the most money that does (a weekly wage).
- * - **From there on any payment of about that size on a day pay is due is that pay,** whatever its note. A bonus or 13th
- *   month pay a little early isn't, because pay is still to come.
- * - Pay that's up to 3 days late is due tomorrow.
- */
-export function paysOf(incomes: readonly Money[], today: string): { checks: Paycheck[]; rhythm: { gap: number; next: string } | null } {
-  const recent = between(incomes, shiftDay(today, -180), today)
-  const plain = recent.filter((m) => !isExtra(m))
-  const sources = new Map<string, Money[]>()
-  for (const m of plain) sources.set(m.item, [...(sources.get(m.item) ?? []), m])
-  const again = plain.filter((m) => sources.get(m.item)!.length > 1)
-  const most = sized(total(again) * 4 >= total(plain) ? again : plain)
-  const smaller = [...sources.values()].filter((list) => list.length > 1 && total(list) * 10 >= total(plain)).sort((a, b) => total(b) - total(a))
-  const checks = [most, ...smaller.map(sized)].find((days) => rhythmOf(days) !== null)
-  if (!checks) return { checks: most, rhythm: null }
-
-  const gap = rhythmOf(checks)!
-  const size = median(checks.map((c) => c.amount)) * 0.4
-  const off = gap < 13 ? 1 : 3
-  /** The payment nearest to a day pay is due, when there's one about then. */
-  const cameBy = (due: string, last: string): Paycheck | undefined =>
-    byDay(between(recent, shiftDay(due, -off), shiftDay(due, off)).filter((m) => m.date > last && (m.date >= due || !isExtra(m))))
-      .filter((d) => d.amount >= size)
-      .sort((a, b) => Math.abs(daysBetween(a.date, due)) - Math.abs(daysBetween(b.date, due)))[0]
-  let last = checks[checks.length - 1].date
-  for (let missed = false; ;) {
-    const next = nextAfter(checks, gap, last)
-    const came = cameBy(next, last)
-    if (came) checks.push(came)
-    else if (next > today) return { checks, rhythm: { gap, next } }
-    else if (!missed && daysBetween(next, today) <= 3) return { checks, rhythm: { gap, next: shiftDay(today, 1) } }
-    last = came?.date ?? next
-    missed = !came
-  }
-}
-
 function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
   const incomes = between(book.incomes, "0000-01-01", today)
   const { checks, rhythm } = paysOf(incomes, today)
@@ -222,6 +115,7 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
     sinceDays: daysBetween(last.date, today),
     gap: rhythm?.gap ?? null,
     next: rhythm?.next ?? null,
+    due: rhythm?.due ?? null,
     coming,
     usual: checks.length >= 3 ? usual : null,
     expected: Math.round(expected),
@@ -263,24 +157,7 @@ export function factsOf(data: Data, today: string): Facts {
       : null
 
   const pay = payFacts(book, today, full)
-  const payday = pay?.next ?? null
-  const later = (a: string, b: string) => (a > b ? a : b)
-  const end = payday ? shiftDay(payday, -1) : later(dayInMonth(month, 31), shiftDay(today, 13))
-  const all = dueBetween(coming, today, payday ? end : shiftDay(end, 14))
-  const inFull = all.filter((d) => d.hand > 0).map((d): Due => ({ ...d, amount: d.hand }))
-  const due = inFull.filter((d) => d.date <= end)
-  const until = daysBetween(today, end)
-  const ahead: Ahead = {
-    payday,
-    end,
-    days: until,
-    due,
-    dueTotal: total(due),
-    likely: total(due.filter((d) => !d.bill.sure)),
-    held: all.reduce((n, d) => (d.date <= end ? n + d.held : n), 0),
-    need: total(due) + (basics ?? 0) * until,
-    after: inFull.filter((d) => d.date > end),
-  }
+  const ahead = aheadOf(coming, today, pay?.next && pay.due ? { next: pay.next, due: pay.due } : null, basics)
 
   return {
     data,

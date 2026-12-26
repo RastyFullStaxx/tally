@@ -1,7 +1,7 @@
 // What a piece of advice is, and the small words every rule uses to write one.
-import { capitalize, formatPesoWhole as pesos } from "../format.ts"
+import { capitalize, formatPesoWhole as pesos, roundDown } from "../format.ts"
 import type { Bill, Due } from "../bills.ts"
-import { shortDate } from "../dates.ts"
+import { shiftDay, shortDate } from "../dates.ts"
 import { goalNamed } from "../goals.ts"
 import { othersShare, type BudgetRow, type Entry, type SavingGoal } from "../model.ts"
 import type { Facts } from "./facts.ts"
@@ -94,6 +94,14 @@ export const label = (f: Facts, category: string) => {
 export const isChoice = (f: Facts, category: string) => category !== "other" && !f.categories.get(category).need
 /** A row for "Why?", left out when there's nothing in it. */
 export const row = (name: string, centavos: number): Line[] => (centavos ? [[name, pesos(centavos)]] : [])
+/** Pay that's due today or late, said so. Null while its day is still to come, or not known. */
+export const payWaits = ({ ahead, today }: Facts): string | null =>
+  !ahead.expected || ahead.expected > today ? null : ahead.expected === today ? "Pay is due today" : `Pay was due on ${shortDate(ahead.expected)}`
+/** Until when the money has to last, as it's said after "until". */
+export const untilPay = (f: Facts) => (payWaits(f) ? "pay comes" : shortDate(f.ahead.payday ?? shiftDay(f.ahead.end, 1)))
+/** What a day can take in the month's budget. Null without one. */
+export const budgetDay = ({ plan }: Facts): number | null => plan && roundDown(Math.max(0, plan.left < 0 ? 0 : plan.perDay))
+
 /** What the bills until a date take. The ones Tally isn't sure of yet are always called likely. */
 export const billRows = ({ ahead }: Facts, until: string): Line[] => [
   ...row(`Bills until ${until}`, ahead.dueTotal - ahead.likely),

@@ -7,9 +7,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import * as fc from "fast-check"
 import { restoreBackup, toBackup } from "../src/lib/backup.ts"
-import { bookOf, monthBook, total } from "../src/lib/book.ts"
+import { between, bookOf, monthBook, total } from "../src/lib/book.ts"
 import { comingBills, dueBetween, likelyBills } from "../src/lib/bills.ts"
-import { budgetPlan, carryInto, MOST_BACK } from "../src/lib/budget.ts"
+import { budgetPlan, carryInto, everyday, MOST_BACK } from "../src/lib/budget.ts"
 import { cashNow } from "../src/lib/cash.ts"
 import { dayInMonth, daysBetween, daysIn, fromDayNumber, dayNumber, monthOf, shiftDay, shiftMonth, weekday } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
@@ -19,6 +19,7 @@ import { savingsOf } from "../src/lib/goals.ts"
 import { addEntries, newEntry, outOfGoal } from "../src/lib/ledger.ts"
 import { canAfford } from "../src/lib/advice/afford.ts"
 import { questions } from "../src/lib/advice/ask.ts"
+import { restOfToday } from "../src/lib/advice/saving.ts"
 import type { Line } from "../src/lib/advice/card.ts"
 import { advise, LIMITS, shortlist, verdict } from "../src/lib/advice/rules.ts"
 import { factsOf } from "../src/lib/advice/facts.ts"
@@ -310,6 +311,12 @@ test("whatever the notebook, what's said about money lasting adds up and never c
     if (cash.known)
       for (const text of [pace?.headline, lasts?.headline, /([^ ]+) a day gets you/.exec(lasts?.detail ?? "")?.[1]])
         if (figure(text)) assert.ok(figure(text) * (ahead.days + (/from tomorrow/.test(text!) ? 0 : 1)) + ahead.dueTotal <= cash.amount, text)
+    // Today never gives more than there is in hand, shared by the days it has to last, and doesn't call that enough when it isn't.
+    if (cash.known && cash.amount > -5000 && plan) {
+      const spent = everyday(between(f.book.spends, today, today))
+      if (figure(day.amount!)) assert.ok((figure(day.amount!) + spent) * (ahead.days + 1) + ahead.dueTotal <= cash.amount + spent + 100, `${day.amount} of ${cash.amount}`)
+      if (short) assert.doesNotMatch(day.detail, /still works/)
+    }
     // Nor does a yes come with less a day than needs take. Amounts are rounded down, to ₱50 at most.
     if (cash.known && ahead.days) for (const text of [pace?.headline, lasts?.headline]) if (/^(Yes, )?₱/.test(text ?? "") && / a day /.test(text!)) assert.ok(figure(text) + 5000 > f.basics!, text)
     const spread = figure(/about ([^ ]+) a day/.exec(payday?.reason ?? "")?.[1])
@@ -339,7 +346,12 @@ test("whatever the notebook, what's said about money lasting adds up and never c
     if (!ahead.payday) assert.doesNotMatch(every, /until pay\b|to payday|Pay usually comes/)
     const after = total(ahead.after)
     if (after && cash.known) {
-      if (save) assert.equal(/safe to put aside/.test(save.headline), roundDown((cash.amount - ahead.need - after) / 2) >= 10000, save.headline)
+      if (save)
+        assert.equal(
+          /safe to put aside/.test(save.headline),
+          roundDown((cash.amount - ahead.dueTotal - Math.max(f.basics!, f.forecast.rate) * ahead.days - restOfToday(f) - after) / 2) >= 5000,
+          save.headline
+        )
       if (lasts?.headline.startsWith("Yes, ")) assert.ok(cash.amount - ahead.need >= after, lasts.headline)
       seen.add("a bill right after an unknown payday")
     }
