@@ -52,6 +52,10 @@ const PARTLY: [way: RegExp, swapped: boolean][] = [
 ]
 const INTO = new RegExp(`(?<![^\\s])(?:to|into|in|sa|papunta|papuntang)${SMALL} (${MARK}.)${END}`, "u")
 
+const PAID_BY = new RegExp(`(\\d\\S*) ((?:paid |bayad )?(?:from|out of|galing(?: sa)?) (?:(?:my|the|sa) )?(?:${MARK}.|${SAVED})(?: (?:${SAVED}|fund|account|goal))?)(?= |$)`, "giu")
+/** What paid for a thing tied to its price with `held`: in "flight 8000 from japan hotel 9000 from japan" each has its own. */
+export const holdSources = (line: string, held: string) => line.replace(PAID_BY, (all) => all.replaceAll(" ", held))
+
 /** Whether the words of a line say that savings went down. In "save 500 from alkansya" the coins only go in with the rest. */
 export const comesOut = (words: readonly string[]) => {
   const others = words.map((w) => (w === "alkansya" ? "coins" : w))

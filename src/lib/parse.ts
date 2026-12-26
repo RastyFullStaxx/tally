@@ -5,7 +5,7 @@ import { BUILT_IN, filedUnder, type Categories } from "./categories.ts"
 import { longDate } from "./dates.ts"
 import { isExpense, isLoan, othersShare, type Entry, type ExpenseId, type Part } from "./model.ts"
 import { capitalize, formatPeso } from "./format.ts"
-import { NO_POTS, SAVE_WORDS, TAKING, WITHDRAW_WORDS, after, comesOut, hideGoals, moveIn, onlyOut, paidFrom, putInto, sourceIn, type Hidden, type Pots } from "./goal-line.ts"
+import { NO_POTS, SAVE_WORDS, TAKING, WITHDRAW_WORDS, after, comesOut, hideGoals, holdSources, moveIn, onlyOut, paidFrom, putInto, sourceIn, type Hidden, type Pots } from "./goal-line.ts"
 import { PAID, PERSONS, readPeople, takeSplit, type Known } from "./people-line.ts"
 import { TURNS, isMonthName, readDate, readHeading, takeDate } from "./when.ts"
 import { ACCOUNTS, KNOWN, MARKETS, MERCHANTS, UNCOUNTED, canonical, fold, wordsOf } from "./words.ts"
@@ -683,7 +683,8 @@ function withDays(words: string[], today: string): string[] {
   }
   return out
 }
-const SPLIT_BY = new RegExp(`${HELD}(?:split|hati|kkb)${HELD}.*$`, "i")
+/** How a price was shared, or what paid for it, tied to it. */
+const TAIL = new RegExp(`${HELD}(?:split|hati|kkb|from|out|galing|paid|bayad)${HELD}.*$`, "i")
 const hasWord = (piece: string[]) => piece.some((w) => /\p{L}/u.test(w) && !w.includes(HELD))
 /** Whether a price's words say what it was for: something on the word list, a fee or another cost, money for someone, or savings. */
 function saysWhat(piece: string): boolean {
@@ -706,9 +707,10 @@ const OFF = /^(?:(?:senior|pwd) )?(?:voucher|discount|less|tawad)\b/i
  * "lunch 150 coffee 90" cut after each price, "150 lunch 90 coffee" before each. The words as one piece when it isn't that,
  * or when a number has nothing of its own: "shopee 599 voucher 50", "meralco 210 kwh 2300". In a longer list one word in three
  * may be new to Tally: "ulam 80 kanin 15 zzqx 20". A day right after a price is that one's, unless the line `opened` with one.
+ * What shared or paid for the last price did so for all of them, when it's said only there: "dinner 900 drinks 300 split 3".
  */
 function runs(piece: string, today: string, says: (piece: string) => boolean, opened = false): string[] {
-  const typed = piece
+  const typed = holdSources(piece, HELD)
     .replace(/(\d\S*) (each|ea|apiece|(?:split|hati|kkb)(?: (?:by|sa|in|into))? \d{1,2}(?: ways?)?)(?= |$)/gi, (_, n: string, said: string) => `${n} ${said}`.replaceAll(" ", HELD))
     .split(" ")
     .filter((w) => !/^(?:₱|php|pesos?|\+)$/i.test(w)) // "+ coffee 90" would read as money in
@@ -724,9 +726,8 @@ function runs(piece: string, today: string, says: (piece: string) => boolean, op
   })
   if (out.length < 2) return [piece]
   // One price in each, and something it was for: "350 pen 20" says neither. A split belongs to what came before it.
-  // "dinner 900 drinks 300 split 3" splits all of it.
-  const [split, ...others] = out.map((p) => (last ? (SPLIT_BY.exec(p.at(-1)!)?.[0] ?? "") : "")).reverse()
-  const cut = out.map((p, i) => `${p.join(" ")}${split && i < out.length - 1 && !others.some(Boolean) ? split : ""}`.replaceAll(HELD, " "))
+  const [tail, ...others] = out.map((p) => (last ? (TAIL.exec(p.at(-1)!)?.[0] ?? "") : "")).reverse()
+  const cut = out.map((p, i) => `${p.join(" ")}${tail && i < out.length - 1 && !others.some(Boolean) ? tail : ""}`.replaceAll(HELD, " "))
   if (out.some((p) => prices(p, today).filter(Boolean).length !== 1 || /^(?:split|hati|kkb)$/i.test(p[0]))) return [piece]
   if (cut.filter((p) => !OFF.test(p) && !says(p)).length * 3 > out.length) return [piece]
   // What came off is from the price before it, or from the first when it's more than that: "lazada 899 shipping 38 less 100".

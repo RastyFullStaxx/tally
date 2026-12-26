@@ -19,7 +19,7 @@ import { cx } from "@/lib/cx"
 import { dayInMonth, fullDate, monthName, monthOf, shiftDay, shiftMonth, shortDate } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
 import { flowsOf, needOf, replanned, savingsOf, startOf, type GoalState } from "@/lib/goals"
-import { intoGoal, withAside, withGoal, withoutGoal } from "@/lib/ledger"
+import { intoGoal, SAVINGS_KEPT, withAside, withGoal, withoutCheck, withoutGoal } from "@/lib/ledger"
 import { isDay, type Data, type SavingGoal } from "@/lib/model"
 import { parseAmount } from "@/lib/parse"
 import { Frame } from "@/sheets/Frame"
@@ -223,16 +223,21 @@ function GoalForm({ was, draft, data, today, onDone }: { was?: GoalState; draft?
   }
   const remove = () => {
     if (!goal) return
-    // The goal that takes the rest can get a part of this one, so an undo puts both back.
-    const before = currentData().goals?.filter((g) => g.id === goal.id || g.rest) ?? [goal]
+    // The goal that takes the rest can get a part of this one, and what savings come to can be written down: an undo takes
+    // all of it back.
+    const { goals, checks } = currentData()
+    const before = goals?.filter((g) => g.id === goal.id || g.rest) ?? [goal]
+    const kept = `${SAVINGS_KEPT}${goal.id}`
     change((d) => withoutGoal(d, goal.id, Date.now()))
-    const stays = currentData().goals?.some((g) => g.id === goal.id)
-    const kept = goal.done
-      ? `Your savings still count what ${goal.name} had before Tally. Type savings balance and what's there, and it can go.`
-      : `${goal.name} is kept as finished, with what was there before Tally.`
-    say(stays ? kept : `${goal.name} removed. What was put aside stays in your savings.`, {
+    say(`${goal.name} removed. What was put aside stays in your savings.`, {
       label: "Undo",
-      run: () => (change((d) => before.reduce((next, g) => withGoal(next, { ...g, at: Date.now() }), d)), hush()),
+      run: () => {
+        change((d) => {
+          const back = before.reduce((next, g) => withGoal(next, { ...g, at: Date.now() }), d)
+          return checks?.some((c) => c.id === kept) || !back.checks?.some((c) => c.id === kept) ? back : withoutCheck(back, kept, Date.now())
+        })
+        hush()
+      },
     })
     openSheet({ kind: "goals" })
   }
