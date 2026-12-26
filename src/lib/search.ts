@@ -6,7 +6,7 @@ import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { dayInMonth, dayOf, daysBetween, isRealDay, monthName, monthOf, shiftDay, shiftMonth, shortDate, weekday } from "./dates.ts"
 import { capitalize, count, formatPeso } from "./format.ts"
 import { itemName } from "./items.ts"
-import { fromSavings, isLoan, isRefund, isSaving, mine, spending, type Entry, type SavingGoal } from "./model.ts"
+import { fromSavings, isLoan, isRefund, isSaving, mine, paidOfMine, spending, type Entry, type SavingGoal } from "./model.ts"
 import { parseAmount } from "./line/amounts.ts"
 import { isShared, peopleOf } from "./people.ts"
 import { readDate } from "./line/when.ts"
@@ -30,9 +30,10 @@ export type Hit = { entry: Entry; amount: number; part: string | null }
 
 /**
  * `corrected` is the text that was really searched, when a misspelt word had to be replaced. `ignored` are the words left
- * out of it, because nothing in the notebook has them and the rest was enough to go on.
+ * out of it, because nothing in the notebook has them and the rest was enough to go on. `paid` is what savings covered of
+ * `spent`: bought all the same, and not out of any month's budget.
  */
-export type Result = Totals & { hits: Hit[]; corrected: string | null; ignored: string[]; order: Order | null }
+export type Result = Totals & { hits: Hit[]; paid: number; corrected: string | null; ignored: string[]; order: Order | null }
 /** What hits come to. `average` is for one purchase, so money back stays out of it. */
 export type Totals = { spent: number; income: number; saved: number; average: number }
 /** By amount, when that's what was asked: "biggest", "cheapest lunch". */
@@ -779,9 +780,10 @@ export function search(entries: readonly Entry[], text: string, tokens: readonly
   const index = indexOf(entries, categories, goals)
   const asked = ask(index, text, tokens, today)
   const said = { corrected: asked?.corrected ?? null, ignored: asked?.ignored ?? [], order: asked?.order ?? null }
-  if (!asked) return { hits: [], ...totalsOf([]), ...said }
+  if (!asked) return { hits: [], paid: 0, ...totalsOf([]), ...said }
   const { rows, flags } = index
   const ranked: Hit[][] = [[], [], []]
+  let paid = 0
   for (let row = asked.lo; row < asked.hi; row++) {
     let found: { hit: Hit; rank: number } | null = null
     let rank: number
@@ -792,10 +794,20 @@ export function search(entries: readonly Entry[], text: string, tokens: readonly
       found = foundReceipt(index, asked, receipt, parts)
       rank = found?.rank ?? 0
     } else rank = rankOf(asked, row)
-    if (rank) ranked[rank - 1].push(found?.hit ?? rows[row])
+    if (!rank) continue
+    const hit = found?.hit ?? rows[row]
+    ranked[rank - 1].push(hit)
+    if (flags[row] & DRAWN) paid += paidOf(entries, hit)
   }
   const hits = ranked[0].concat(ranked[1], ranked[2])
-  return { hits: asked.order ? inOrder(hits, asked.order) : hits, ...totalsOf(hits), ...said }
+  return { hits: asked.order ? inOrder(hits, asked.order) : hits, paid, ...totalsOf(hits), ...said }
+}
+
+/** What savings paid of a hit. Of one part of a receipt, it's what the Book left out of that category. */
+function paidOf(entries: readonly Entry[], { entry, part, amount }: Hit): number {
+  if (!part) return Math.min(paidOfMine(entry), Math.abs(amount))
+  const spent = between(bookOf(entries).spends, entry.date, entry.date).filter((s) => s.id === entry.id && s.category === part)
+  return amount - spent.reduce((n, s) => n + s.amount, 0)
 }
 
 /** Whether a search would find anything, without collecting it. */
@@ -818,7 +830,8 @@ function tokenId(t: Token): string {
   return t.kind === "person" ? `person:${fold(t.name)}` : `type:${t.type}`
 }
 
-const tokenLabel = (t: Token, categories: Categories) => (t.kind === "category" ? categories.get(t.category).name : t.kind === "person" ? t.name : t.kind === "type" ? TYPES[t.type].label : t.label)
+export const tokenLabel = (t: Token, categories: Categories) =>
+  t.kind === "category" ? categories.get(t.category).name : t.kind === "person" ? t.name : t.kind === "type" ? TYPES[t.type].label : t.label
 
 const times = (n: number) => count(n, "time")
 

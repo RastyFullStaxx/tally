@@ -7,13 +7,12 @@ import { EntryRow } from "@/components/EntryRow"
 import { CloseIcon, SearchIcon } from "@/components/icons"
 import { CheckIcon, HistoryIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
-import { bookOf } from "@/lib/book"
 import { dayLabel, monthName, monthOf, monthShort, shiftMonth, shortDate } from "@/lib/dates"
 import { cx } from "@/lib/cx"
 import { count, formatPeso, formatPesoWhole as pesos, formatShort } from "@/lib/format"
-import { keyOf, type Categories } from "@/lib/categories"
-import { fromSavings, isLoan, paidOfMine, type Data } from "@/lib/model"
-import { byMonth, datesIn, inOrder, monthIn, monthToken, search, suggest, totalsOf, type Hit, type Suggestion, type Token, type Totals } from "@/lib/search"
+import { keyOf } from "@/lib/categories"
+import { isLoan, type Data } from "@/lib/model"
+import { byMonth, datesIn, inOrder, monthIn, monthToken, search, suggest, tokenLabel, totalsOf, type Hit, type Suggestion, type Token, type Totals } from "@/lib/search"
 import { canFile } from "@/lib/several"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame, openFrom } from "@/sheets/Frame"
@@ -24,15 +23,6 @@ import { useCategories } from "@/store/notebook"
 // Kept while the app runs, so opening a result and coming back finds the same list.
 const PAGE = 60
 let left: { text: string; tokens: Token[]; shown: number; byAmount: boolean } = { text: "", tokens: [], shown: PAGE, byAmount: false }
-
-const labelOf = (t: Token, categories: Categories) =>
-  t.kind === "category"
-    ? categories.get(t.category).name
-    : t.kind === "person"
-      ? t.name
-      : t.kind === "type"
-        ? { refund: "Money back", shared: "Shared", split: "Split", drawn: "From savings" }[t.type]
-        : t.label
 
 /** "12 entries, ₱3,410 spent, about ₱284 each". */
 const sumUp = (n: number, sums: Totals, fromSaved = 0) =>
@@ -49,7 +39,7 @@ const sumUp = (n: number, sums: Totals, fromSaved = 0) =>
 /** Every entry ever logged. Type what you remember of it, or tap a filter; all of them have to fit. */
 export function SearchSheet({ data, today, start, category, again }: { data: Data; today: string; start?: string; category?: string; again?: boolean }) {
   const categories = useCategories()
-  const nameOf = (t: Token) => labelOf(t, categories)
+  const nameOf = (t: Token) => tokenLabel(t, categories)
   const [text, setText] = useState(start ?? left.text)
   const [tokens, setTokens] = useState<Token[]>(category && !again ? [{ kind: "category", category }] : start === undefined ? left.tokens : [])
   const [shown, setShown] = useState(again ? left.shown : PAGE)
@@ -98,14 +88,6 @@ export function SearchSheet({ data, today, start, category, again }: { data: Dat
     return { ...byMonth(hits), hits, picked, rest, others }
   }, [found, typed, tokens, data.entries, data.goals, today, categories])
 
-  // Bought all the same, and not out of any month's budget.
-  const paid = useMemo(() => {
-    const hits = found?.hits.filter((hit) => fromSavings(hit.entry)) ?? []
-    if (!hits.length) return 0
-    // Of one part of a receipt, it's what the Book left out of that category.
-    const spent = new Map(bookOf(data.entries).spends.map((s) => [`${s.id} ${s.category}`, s.amount]))
-    return hits.reduce((n, { entry, part, amount }) => n + (part ? amount - (spent.get(`${entry.id} ${part}`) ?? 0) : paidOfMine(entry)), 0)
-  }, [found, data.entries])
   const months = useMemo(() => {
     const all = found?.hits ?? []
     // By amount there are no months to put them under: it's one list.
@@ -275,7 +257,7 @@ export function SearchSheet({ data, today, start, category, again }: { data: Dat
             )}
             {found.hits.length > 0 && (
               <div className="flex items-center justify-between gap-2">
-                <p>{chosen.length ? sumUp(chosen.length, totalsOf(chosen)) : sumUp(found.hits.length, found, paid)}</p>
+                <p>{chosen.length ? sumUp(chosen.length, totalsOf(chosen)) : sumUp(found.hits.length, found, found.paid)}</p>
                 {found.hits.length > 2 && !found.order && (
                   <Button kind="plain" size="small" className="-mr-3 shrink-0" onClick={() => setByAmount(!byAmount)}>
                     {byAmount ? "Newest first" : "Biggest first"}

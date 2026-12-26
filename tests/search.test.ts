@@ -444,6 +444,19 @@ test("what savings paid for is found by saying so, and by the goal's name", () =
   assert.deepEqual(found("how much did i save"), ["07", "01"])
 })
 
+test("what savings paid of a search is said, down to one part of a receipt", () => {
+  const entries = [
+    entry("2026-12-05", 700, "bus", "transport", { goal: "g" }),
+    entry("2026-12-06", 1000, "bus, half of it covered", "transport", { goal: "g", covered: 50000 }),
+    entry("2026-12-07", 900, "bus split with ana", "transport", { goal: "", people: [{ name: "Ana", amount: 40000 }] }),
+    // Savings cover the biggest part first: all of the 800 of groceries, and 100 of the 200 of medicine.
+    entry("2026-12-08", 1000, "puregold", "groceries", { goal: "", covered: 90000, parts: [{ category: "health", amount: 20000, note: "medicine" }] }),
+    entry("2026-12-09", 300, "", "savings", { income: true }),
+  ]
+  const paid = (text: string) => [find(text, [], entries).spent / 100, find(text, [], entries).paid / 100]
+  assert.deepEqual([paid("bus"), paid("puregold"), paid("groceries"), paid("medicine"), paid("savings")], [[2200, 1700], [1000, 900], [800, 800], [200, 100], [0, 0]]) // prettier-ignore
+})
+
 test("between two amounts or days, and who owes", () => {
   assert.deepEqual(notes("between 100 and 160"), notes("100 to 160"))
   assert.deepEqual(dates("between dec 3 and dec 10"), ["2026-12-03", "2026-12-10"])
@@ -451,7 +464,7 @@ test("between two amounts or days, and who owes", () => {
 })
 
 test("nothing typed finds nothing, and no text breaks it", () => {
-  const none = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: null, ignored: [], order: null }
+  const none = { hits: [], paid: 0, spent: 0, income: 0, saved: 0, average: 0, corrected: null, ignored: [], order: null }
   for (const text of ["", "   ", "\n\t", "?!", "-", "...", "()", "*"]) assert.deepEqual(find(text), none, JSON.stringify(text))
   assert.deepEqual(find("grab", [], []), none)
   assert.deepEqual(find("", [category("food")], []), none)
