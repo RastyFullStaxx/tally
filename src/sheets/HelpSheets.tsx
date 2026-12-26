@@ -1,12 +1,11 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 
 import { exportAll } from "@/app/actions"
 import { Cat } from "@/components/Cat"
-import { AddSquareIcon, ShareIcon } from "@/components/icons"
+import { AddSquareIcon, ShareIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { count } from "@/lib/format"
 import type { Data } from "@/lib/model"
-import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { closeSheet, writeLine } from "@/store/ui"
 
@@ -25,7 +24,8 @@ const EXAMPLES: [title: string, lines: string[], says: string][] = [
   ["Spend", ["jollibee 245", "lunch 150, coffee 90"], "What it was and how much, one or several. Tally picks the category, and learns when you correct it."],
   ["Earn", ["+25000 salary"], "A plus means money came in."],
   ["Save", ["save 1000", "withdraw 500"], "Put aside or taken back. Neither counts as spending."],
-  ["Another day", ["yesterday grab 120", "dec 20 gifts 900"], "Start or end the line with the day."],
+  ["Another day", ["yesterday grab 120", "dentist next friday 1500"], "Start or end the line with the day. One still to come is kept with your bills until you log it."],
+  ["Save for something", ["save 500 laptop", "laptop 45000 from savings"], "Set a goal in Budget, and its name in a line is enough. What savings pay for stays out of the month's budget."],
   ["Split a receipt", ["puregold 2000: food 1500, health 500"], "One line, several categories."],
   ["Share a bill", ["dinner 1200 split 3", "dinner 1200 split with ana"], "Only your share counts. Tally remembers who owes the rest."],
   ["Lend and borrow", ["ana borrowed 500", "borrowed 500 from mama"], "Neither spending nor income, and paid back the same way: ana paid 500."],
@@ -33,18 +33,35 @@ const EXAMPLES: [title: string, lines: string[], says: string][] = [
   ["Start from the truth", ["balance 12000"], "What you really have in hand. Tally counts from it and tells you what wasn't logged."],
 ]
 
-export function HelpSheet() {
+/** How to write a line. The `first` time there's only what a first line needs, with the way in at the end of it. */
+export function HelpSheet({ first }: { first?: boolean }) {
+  const [all, setAll] = useState(!first)
   return (
-    <Frame title="How to use Tally" tall>
+    <Frame
+      title="How to use Tally"
+      tall={all}
+      foot={
+        <>
+          <Button full size="large" onClick={closeSheet}>
+            Start writing
+          </Button>
+          {!all && (
+            <Button full kind="plain" onClick={() => setAll(true)}>
+              More ways to write
+            </Button>
+          )}
+        </>
+      }
+    >
       <div className="flex items-center gap-3">
-        <Cat pose="hello" size={124} className="-my-2 -ml-3" />
+        <Cat pose="hello" size={124} className="-mb-2 -ml-3" />
         <p className="text-row text-muted">
           <span className="block text-title font-semibold text-ink">Type it like a note</span>
           One line, then return. Tap any example to try it.
         </p>
       </div>
       <dl className="mt-2 divide-y divide-rule">
-        {EXAMPLES.map(([title, lines, says]) => (
+        {(all ? EXAMPLES : EXAMPLES.slice(0, 3)).map(([title, lines, says]) => (
           <div key={title} className="py-3">
             <dt className="text-row font-semibold">{title}</dt>
             <dd>
@@ -58,20 +75,7 @@ export function HelpSheet() {
           </div>
         ))}
       </dl>
-      <p className="rounded-card bg-press p-3 text-small text-muted">Everything stays on this phone, so make a backup now and then: tap the cat at the top right, then Back up.</p>
-      <Button full size="large" className="mt-4" onClick={closeSheet}>
-        Start writing
-      </Button>
-    </Frame>
-  )
-}
-
-/** The whole category guide. */
-export function CategoriesSheet() {
-  return (
-    <Frame title="Which category?">
-      <p className="mb-1 text-center text-small text-muted">Go down the list and stop at the first one that fits. Tally learns from every correction.</p>
-      <CategoryList />
+      {all && <p className="rounded-card bg-press p-3 text-small text-muted">Everything stays on this phone, so make a backup now and then: tap the cat at the top right, then Back up.</p>}
     </Frame>
   )
 }

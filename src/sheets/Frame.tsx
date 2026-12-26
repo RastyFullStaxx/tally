@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Drawer } from "@base-ui/react/drawer"
 
-import { CloseIcon } from "@/components/icons"
+import { CloseIcon, LeftIcon } from "@/components/icons"
 import { Button, IconButton } from "@/components/ui/Button"
 import { cx } from "@/lib/cx"
 import { closeSheet } from "@/store/ui"
@@ -10,30 +10,39 @@ type Props = {
   title: string
   /** Saves the form with this id, or runs. It sits in the header, where the keyboard can never cover it. */
   action?: { label: string; form?: string; run?: () => void; off?: boolean }
+  /** Goes back to the list this form was opened from, in place of Close. */
+  back?: () => void
   /** As tall as the screen from the start, so the sheet doesn't jump as its contents change. */
   tall?: boolean
+  /** Stays in reach under what scrolls, however short the phone. */
+  foot?: ReactNode
   children: ReactNode
 }
 
 /** The inside of every sheet: a grip, a title between Close and the one main action, and a body that scrolls. */
-export function Frame({ title, action, tall, children }: Props) {
+export function Frame({ title, action, back, tall, foot, children }: Props) {
   return (
     <div className={cx("flex min-h-0 flex-col", tall && "h-dvh")}>
       <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-track" />
-      <header className="grid shrink-0 grid-cols-[minmax(4.5rem,auto)_minmax(0,1fr)_minmax(4.5rem,auto)] items-center px-3 pt-1 pb-1.5">
-        <IconButton label="Close" onClick={closeSheet}>
-          <CloseIcon />
+      <header className="grid shrink-0 grid-cols-[minmax(60px,auto)_minmax(0,1fr)_minmax(60px,auto)] items-center gap-x-1.5 px-4 pt-1 pb-2">
+        {/* The circle lines up with what's under it, and its target reaches past it. */}
+        <IconButton label={back ? "Back" : "Close"} onClick={back ?? closeSheet} className="group -ml-1.5 size-[44px] active:bg-transparent">
+          <span className="flex size-[32px] items-center justify-center rounded-full bg-press group-active:opacity-70">
+            {back ? <LeftIcon className="size-[18px]" /> : <CloseIcon className="size-[18px]" />}
+          </span>
         </IconButton>
-        <Drawer.Title className="truncate text-center text-body font-semibold">{title}</Drawer.Title>
+        <Drawer.Title className="line-clamp-2 text-center sheet-title">{title}</Drawer.Title>
         <span className="flex justify-end">
           {action && (
-            <Button size="small" type={action.form ? "submit" : "button"} form={action.form} onClick={action.run} disabled={action.off}>
+            // Only saving is the one main action. Going to an edit view, or to today, is another one.
+            <Button kind={action.form ? "primary" : "soft"} size="small" type={action.form ? "submit" : "button"} form={action.form} onClick={action.run} disabled={action.off}>
               {action.label}
             </Button>
           )}
         </span>
       </header>
       <Drawer.Content className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.5rem))]">{children}</Drawer.Content>
+      {foot && <div className="shrink-0 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{foot}</div>}
     </div>
   )
 }

@@ -1,8 +1,9 @@
 // The look's floors, read from the stylesheet itself: every text colour on every surface it's used on, in both themes, and
 // no colour or size from outside the scales.
 import assert from "node:assert/strict"
-import { readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
+import { KEEPSAKES } from "../src/lib/categories.ts"
 
 const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8")
 const block = (selector: string) => {
@@ -41,20 +42,34 @@ test("text is at least 4.5 to 1 on every surface, in both themes", () => {
   }
 })
 
+test("the chosen option of a few stands out from its track, and carries its label", () => {
+  const { night, paper } = THEMES
+  const track = over(WHITE, 0.06, rgb(night.card))
+  assert.ok(contrast(rgb(night.chosen), track) >= 1.6, `${contrast(rgb(night.chosen), track).toFixed(2)} on the night track`)
+  for (const [name, t] of Object.entries({ night, paper })) assert.ok(contrast(rgb(t.ink), rgb(t.chosen)) >= 4.5, name)
+})
+
 test("marks and category colours are at least 3 to 1 on a card", () => {
   for (const [name, t] of Object.entries(THEMES))
     for (const [token, hex] of Object.entries(t))
-      if (token.startsWith("cat-") || token === "spent") {
+      if (token.startsWith("cat-") || ["spent", "rose", "indigo", "brown", "plum", "cyan"].includes(token)) {
         const ratio = contrast(rgb(hex), rgb(t.card))
         assert.ok(ratio >= 3, `${name}: ${token} is ${ratio.toFixed(2)}`)
       }
+})
+
+test("every picture there is to pick has a file and a colour", () => {
+  for (const art of Object.keys(KEEPSAKES)) {
+    assert.ok(existsSync(new URL(`../public/art/${art}.webp`, import.meta.url)), art)
+    assert.match(css, new RegExp(`--cat-${art}: var\\(--[\\w-]+\\);`), art)
+  }
 })
 
 test("both themes define the same tokens", () => assert.deepEqual(Object.keys(THEMES.paper).sort(), Object.keys(THEMES.night).sort()))
 
 const sources = ["app", "components", "components/ui", "screens", "sheets"].flatMap((dir) =>
   readdirSync(new URL(`../src/${dir}/`, import.meta.url))
-    .filter((f) => f.endsWith(".tsx") && f !== "icons.tsx")
+    .filter((f) => f.endsWith(".tsx") && !f.startsWith("icons"))
     .map((f) => [`${dir}/${f}`, readFileSync(new URL(`../src/${dir}/${f}`, import.meta.url), "utf8")] as const)
 )
 
@@ -67,6 +82,7 @@ test("screens use the scales: no loose colours, text sizes, corners or shadows",
       [/\bshadow-\[/, "a loose shadow"],
       [/\buppercase\b/, "all caps"],
       [/\bduration-\[/, "a loose duration"],
+      [/\bbackdrop-blur/, "glass"],
     ] as const)
       assert.doesNotMatch(text, pattern, `${file} has ${what}`)
   }

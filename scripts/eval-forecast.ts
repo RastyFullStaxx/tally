@@ -96,7 +96,9 @@ const BIG: [string, ExpenseId][] = [
   ["dentist", "health"],
 ]
 const START = "2026-03"
-const MONTHS = 10 // the first two only build history
+const MONTHS = 10 // the last one is December
+/** Households here spend 15 to 18% more from October to December (PSA), so December alone runs hotter than that. */
+const DECEMBER = 1.25
 const SEEDS = [1, 2, 3, 4, 5, 6]
 
 function random(seed: number) {
@@ -122,7 +124,7 @@ function notebook(p: Persona, seed: number): Entry[] {
     const d = dayOf(date)
     if (d === 1) {
       month++
-      level = (0.85 + next() * 0.3) * (p.jump && month >= p.jump.from ? p.jump.by : 1)
+      level = (0.85 + next() * 0.3) * (p.jump && month >= p.jump.from ? p.jump.by : 1) * (monthOf(date).endsWith("-12") ? DECEMBER : 1)
     }
     const last = daysIn(monthOf(date))
     if (p.gaps && date >= skipUntil && next() < 0.03) skipUntil = shiftDay(date, 7)
@@ -145,7 +147,7 @@ function notebook(p: Persona, seed: number): Entry[] {
 }
 
 /** One forecast against the real total, as parts of that total. */
-type Score = { day: number; miss: number; held: boolean; width: number; pinball: number; shown: boolean }
+type Score = { month: number; day: number; miss: number; held: boolean; width: number; pinball: number; shown: boolean }
 
 /** What a guess at one quantile costs: a low bound that is too high hurts nine times more than one that is too low. */
 const pinball = (actual: number, guess: number, q: number) => (actual < guess ? (1 - q) * (guess - actual) : q * (actual - guess))
@@ -155,7 +157,7 @@ function scores(p: Persona): Score[] {
   for (const seed of SEEDS) {
     const all = notebook(p, seed * 104729 + p.name.length)
     const book = bookOf(all)
-    for (let m = 2; m < MONTHS; m++) {
+    for (let m = 0; m < MONTHS; m++) {
       const month = shiftMonth(START, m)
       const actual = monthBook(book, month).spent
       for (let day = 1; day < daysIn(month); day++) {
@@ -163,7 +165,7 @@ function scores(p: Persona): Score[] {
         const data = { entries: all.filter((e) => e.date <= today), budget: 0 }
         const f = forecastMonth(data, today, billsOf(data, today))
         const loss = (pinball(actual, f.low, 0.1) + pinball(actual, f.total, 0.5) + pinball(actual, f.high, 0.9)) / 3
-        out.push({ day, miss: (f.total - actual) / actual, held: actual >= f.low && actual <= f.high, width: (f.high - f.low) / actual, pinball: loss / actual, shown: f.trust === "range" })
+        out.push({ month: m, day, miss: (f.total - actual) / actual, held: actual >= f.low && actual <= f.high, width: (f.high - f.low) / actual, pinball: loss / actual, shown: f.trust === "range" })
       }
     }
   }
@@ -200,10 +202,26 @@ const everyone: Score[] = []
 for (const p of PERSONAS) {
   const list = scores(p)
   everyone.push(...list)
-  const held = mean(list.map((s) => +s.held))
+  // The first two months have a table of their own: bills are still being found then.
+  const known = list.filter((s) => s.month >= 2)
+  const held = mean(known.map((s) => +s.held))
   const honest = p.gaps || (held >= 0.75 && held <= 0.92)
   if (!honest) process.exitCode = 1
-  console.log(row(p.name, list) + (honest ? "" : "   THE RANGE ISN'T HONEST"))
+  console.log(row(p.name, known) + (honest ? "" : "   THE RANGE ISN'T HONEST"))
 }
-console.log(row("everyone", everyone))
+console.log(
+  row(
+    "everyone",
+    everyone.filter((s) => s.month >= 2)
+  )
+)
+console.log("\nBy how long the log has run, for everyone")
+for (const [name, of] of [
+  ["month 1", (m: number) => m === 0],
+  ["month 2", (m: number) => m === 1],
+  ["month 3", (m: number) => m === 2],
+  ["later", (m: number) => m > 2 && m < MONTHS - 1],
+  ["December", (m: number) => m === MONTHS - 1],
+] as const)
+  console.log(row(name, everyone.filter((s) => of(s.month)))) // prettier-ignore
 console.log("\nThe miss is |forecast - actual| / actual by day of the month. Held: how often the actual was inside the 80% range.")

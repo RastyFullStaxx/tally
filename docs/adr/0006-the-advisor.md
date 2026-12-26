@@ -1,6 +1,6 @@
 # ADR 0006: An advisor made of rules that know when to be quiet
 
-Status: accepted (2026-12-25). Replaces the tips part of ADR 0002.
+Status: accepted (2026-12-25). Replaces the tips part of ADR 0002. ADR 0011 adds the payday horizon and the questions.
 
 ## Context
 
@@ -29,7 +29,7 @@ had told the app.
 | | Before | Now |
 | --- | --- | --- |
 | Average miss of the month's total, from the 7th | 10.4% | 7.9% |
-| How often the 80% range held the total | no range | 83% |
+| How often the 80% range held the total, from the third month | no range | 83% |
 | Things bought about once a month called a bill | about 12% | about 0.1% |
 | Rent paid within two days of the 1st, found | 30% | 100% |
 

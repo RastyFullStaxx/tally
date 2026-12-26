@@ -1,9 +1,11 @@
 // Budgets: how much a month has, what came over from the month before, limits for some categories, and what's left.
 // Carry-over is worked out from the entries every time and never stored, so an entry added late for last month
 // corrects this month by itself.
-import { EXPENSES, type BudgetRow, type Data, type ExpenseId } from "./model.ts"
-import { between, bookOf, monthBook, total } from "./book.ts"
+import { type BudgetRow, type Data } from "./model.ts"
+import { between, bookOf, monthBook, spentOn, type Spend } from "./book.ts"
+import { categoriesOf } from "./categories.ts"
 import { dayOf, daysIn, monthOf, shiftMonth } from "./dates.ts"
+import { keptFor } from "./goals.ts"
 import { stamp } from "./ledger.ts"
 
 /** The budget in force that month: the latest one set at or before it. Null when there's none. */
@@ -24,10 +26,12 @@ export function budgetFor(data: Pick<Data, "budget" | "budgets">, month: string)
 export function setBudget(data: Data, month: string, amount: number, limits: BudgetRow["limits"], now: number): Data {
   const budgets = { ...data.budgets }
   const first = bookOf(data.entries).first
-  if (!data.budgets && data.budget > 0 && first && monthOf(first) < month) budgets[monthOf(first)] = { amount: data.budget, at: 0 }
-  const kept = Object.entries(limits ?? {}).filter(([, n]) => n > 0) as [ExpenseId, number][]
+  const since = first ? monthOf(first) : shiftMonth(month, -1)
+  if (!data.budgets && data.budget > 0 && since < month) budgets[since] = { amount: data.budget, at: 0 }
+  const kept = Object.entries(limits ?? {}).filter(([, n]) => n > 0)
   while (amount > 0 && kept.reduce((n, [, x]) => n + x, 0) > amount) kept.splice(kept.indexOf(kept.reduce((a, b) => (b[1] < a[1] ? b : a))), 1)
-  budgets[month] = { amount, at: stamp(now, budgets[month]?.at), ...(kept.length && amount > 0 ? { limits: Object.fromEntries(kept) } : {}) }
+  const { limits: _, ...row } = budgets[month] ?? {}
+  budgets[month] = { ...row, amount, at: stamp(now, budgets[month]?.at), ...(kept.length && amount > 0 ? { limits: Object.fromEntries(kept) } : {}) }
   return { ...data, budget: budgets[Object.keys(budgets).reduce((a, b) => (b > a ? b : a))].amount, budgets }
 }
 
@@ -55,7 +59,8 @@ export function carryInto(data: Data, month: string): number {
     // A month with nothing logged says nothing about what was left.
     if (!had || !has || answer === "fresh" || !book.months.has(before)) carried = 0
     else {
-      const left = had.amount + carried - monthBook(book, before).spent
+      // What went to a goal that comes first was put aside, so it isn't left over.
+      const left = had.amount + carried - monthBook(book, before).spent - keptFor(data, before, `${m}-01`)
       // Half a first month looks like money left over. That's carried only when you say so yourself.
       carried = left > 0 && !said && !isWhole(book.first, before) ? 0 : carryable(left, has.amount)
     }
@@ -68,16 +73,17 @@ export function leftFrom(data: Data, month: string): number | null {
   const book = bookOf(data.entries)
   const before = shiftMonth(month, -1)
   const had = budgetFor(data, before)
-  return had && book.months.has(before) ? had.amount + carryInto(data, before) - monthBook(book, before).spent : null
+  return had && book.months.has(before) ? had.amount + carryInto(data, before) - monthBook(book, before).spent - keptFor(data, before, `${month}-01`) : null
 }
 
-export type LimitRow = { category: ExpenseId | null; limit: number; spent: number; left: number } // null: everything else
+export type LimitRow = { category: string | null; limit: number; spent: number; left: number } // null: everything else
 
 export type BudgetPlan = {
   month: string
   amount: number
   carried: number
-  available: number // amount + carried
+  available: number // amount + carried, less what's kept back for goals
+  kept: number // for goals that come first
   spent: number
   left: number
   days: number
@@ -87,6 +93,17 @@ export type BudgetPlan = {
   perDay: number // what each day left can take, after bills. Can be negative
   pace: number // where even spending would be by now, bills apart
   limits: LimitRow[]
+}
+
+/**
+ * What a day itself cost. Paying a bill isn't in it: that was set aside for, and it's gone whichever day it's paid. Money
+ * back undoes what was bought in its category that day, like an order that was cancelled. The rest of it belongs to the
+ * month, and is shared over the days left.
+ */
+export function everyday(day: readonly Spend[]): number {
+  const cost = new Map<string, number>()
+  for (const s of day) if (s.base !== "bills") cost.set(s.category, (cost.get(s.category) ?? 0) + s.amount)
+  return [...cost.values()].reduce((n, x) => n + Math.max(0, x), 0)
 }
 
 /** What each day after today can take, bills set aside. Null on the last day of the month. */
@@ -102,18 +119,18 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
   const days = daysIn(month)
   const day = current ? dayOf(today) : month < monthOf(today) ? days : 0
   const carried = carryInto(data, month)
-  const available = row.amount + carried
+  const kept = keptFor(data, month, today)
+  const available = row.amount + carried - kept
   const daysLeft = current ? days - day + 1 : 0
-  const bills = m.byCategory.bills
-  // Paying a bill isn't today's spending: it was set aside for, and it's gone whichever day it's paid.
-  const spentToday = current ? total(between(m.spends, today, today).filter((s) => s.category !== "bills")) : 0
+  const { bills } = m
+  const spentToday = current ? everyday(between(m.spends, today, today)) : 0
   const limits: LimitRow[] = []
   let limited = 0
   let inLimits = 0
-  for (const category of EXPENSES) {
+  for (const { key: category } of categoriesOf(data.categories).all) {
     const limit = row.limits?.[category]
     if (!limit) continue
-    const spent = m.byCategory[category]
+    const spent = spentOn(m, category)
     limits.push({ category, limit, spent, left: limit - spent })
     limited += limit
     inLimits += spent
@@ -128,6 +145,7 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
     amount: row.amount,
     carried,
     available,
+    kept,
     spent: m.spent,
     left: available - m.spent,
     days,

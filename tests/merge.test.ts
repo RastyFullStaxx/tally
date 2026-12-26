@@ -14,7 +14,9 @@ import {
   withBill,
   withCarry,
   withCheck,
+  withAside,
   withGoal,
+  withoutGoal,
   withPlanned,
   withQuiet,
   withVote,
@@ -23,7 +25,7 @@ import {
   withoutQuiet,
 } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
-import { EXPENSES, type Check, type Data, type Entry, type PlannedBill, type TipVote } from "../src/lib/model.ts"
+import { EXPENSES, type CategorySetting, type Check, type Data, type Entry, type PlannedBill, type SavingGoal, type TipVote } from "../src/lib/model.ts"
 
 type Random = { chance: (p: number) => boolean; int: (from: number, to: number) => number; pick: <T>(list: readonly T[]) => T }
 
@@ -49,6 +51,7 @@ function someEntry(r: Random, id: string, at: number): Entry {
   const e = entry(id, at, { date: day(r), amount: r.int(500, 5000) * 100, note: r.pick(["lunch", "grab home", "₱ piña", ""]), category: r.pick(EXPENSES) })
   if (r.chance(0.3)) e.people = [{ name: r.pick(["Ana", "Ben", "Carlo", "Mama"]), amount: r.int(1, 200) * 100 }]
   if (r.chance(0.2)) e.parts = [{ category: "health", amount: 10000, ...(r.chance(0.5) ? { note: "vitamins" } : {}) }]
+  if (r.chance(0.3)) e.own = r.pick(["own:x", "own:y"])
   if (r.chance(0.2)) e.updatedAt = at + r.int(0, 3)
   return e
 }
@@ -62,23 +65,57 @@ function anyNotebook(r: Random): Data {
   const record = <T>(from: readonly string[], p: number, make: () => T) => Object.fromEntries(some(from, p, (k): [string, T] => [k, make()]))
   const data: Data = { entries: some(["a", "b", "c", "d", "e", "f"], 0.6, (id) => someEntry(r, id, r.int(1, 6))), budget: r.pick([0, 500000, 900000]) }
   if (r.chance(0.5)) data.budgets = record(MONTHS, 0.6, () => ({ amount: r.pick([0, 500000, 800000]), at: r.int(0, 3), ...(r.chance(0.4) ? { limits: { food: r.int(1, 3) * 1000 } } : {}) }))
-  if (r.chance(0.5)) data.goal = { name: r.pick(["laptop", "trip"]), amount: r.int(1, 3) * 1000 }
+  if (r.chance(0.5))
+    data.goals = some(["goal", "g2"], 0.6, (id): SavingGoal => ({ id, name: r.pick(["laptop", "trip"]), amount: r.int(1, 3) * 1000, at: r.int(1, 4), ...(r.chance(0.3) ? { rest: true } : {}) }))
+  if (r.chance(0.3)) data.aside = r.pick([10, 20])
+  if (r.chance(0.3)) data.muted = [r.pick(["habits", "people"])]
   if (r.chance(0.5)) data.carry = { auto: r.chance(0.5), ...(r.chance(0.5) ? { months: { "2026-12": r.pick(["carry", "fresh"] as const) } } : {}) }
   if (r.chance(0.5)) data.bills = record(ITEMS, 0.6, () => r.pick(["bill", "not"] as const))
-  if (r.chance(0.7)) data.stamps = record(["goal", "carry", ...ITEMS.map((i) => `bill:${i}`)], 0.6, () => r.int(1, 3))
+  if (r.chance(0.7)) data.stamps = record(["aside", "muted", "carry", ...ITEMS.map((i) => `bill:${i}`)], 0.6, () => r.int(1, 3))
   if (r.chance(0.5)) data.votes = some(["t1", "t2", "t3"], 0.6, (id): TipVote => ({ id, kind: "limit", vote: r.pick([1, -1]), at: r.int(1, 3), features: { spent: r.int(1, 2) } }))
   if (r.chance(0.5))
-    data.planned = some(["p1", "p2"], 0.6, (id): PlannedBill => ({ id, name: r.pick(ITEMS), amount: r.int(1, 2) * 1000, category: "bills", every: "month", from: "2026-12-05", at: r.int(1, 4) }))
+    data.planned = some(["p1", "p2"], 0.6, (id): PlannedBill => ({
+      id,
+      name: r.pick(ITEMS),
+      amount: r.int(1, 2) * 1000,
+      category: "bills",
+      every: "month",
+      from: "2026-12-05",
+      ...(r.chance(0.4) ? { item: r.pick(ITEMS) } : {}),
+      at: r.int(1, 4),
+    }))
   if (r.chance(0.5)) data.checks = some(["k1", "k2"], 0.6, (id): Check => ({ id, of: r.pick(["cash", "savings"] as const), date: day(r), at: r.int(1, 4), amount: r.int(-1, 2) * 1000 }))
+  if (r.chance(0.5))
+    data.categories = some(["own:x", "own:y", "food"], 0.6, (id): CategorySetting => ({
+      id,
+      name: r.pick(["Pets", "Coffee"]),
+      ...(id === "food" ? {} : { like: r.pick(["food", "other"] as const) }),
+      at: r.int(1, 4),
+    }))
   if (r.chance(0.5)) data.quiet = some(["2026-12-01", "2026-12-02", "2026-12-03"], 0.5, (d) => d)
-  if (r.chance(0.6)) data.deleted = record(["a", "b", "c", "d", "p1", "k1"], 0.5, () => r.int(1, 8))
+  if (r.chance(0.6)) data.deleted = record(["a", "b", "c", "d", "p1", "k1", "own:x", "goal", "t1", "u"], 0.5, () => r.int(1, 8))
+  // What a newer version could have left: a list, a setting with a stamp and one without, marks on an entry, and things
+  // this version can't read, some with an id that is also here in a form it can.
+  if (r.chance(0.4)) data.unread = some(["a", "b", "p1", "u"], 0.5, (id) => ({ id, shape: r.pick(["new", "newer"]), updatedAt: r.int(1, 8) }))
+  if (r.chance(0.3)) Object.assign(data, { trips: some(["t1", "t2"], 0.7, (id) => ({ id, name: r.pick(["Baguio", "Cebu"]), at: r.int(1, 4) })) })
+  if (r.chance(0.3)) Object.assign(data, { rounding: r.pick([null, 0, 5, "ten"]) })
+  if (r.chance(0.3)) data.stamps = { ...data.stamps, rounding: r.int(1, 3) }
+  if (r.chance(0.2)) Object.defineProperty(data, "__proto__", { value: { odd: r.int(1, 2) }, enumerable: true, configurable: true, writable: true })
+  if (r.chance(0.3)) data.entries = data.entries.map((e) => ({ ...e, trip: r.pick(["t1", "t2"]) }))
   return data
 }
 
 /** The same notebook with its lists by id: which copy came first decides the order they're kept in, and nothing else. */
 function sorted(d: Data): Data {
   const byId = <T extends { id: string }>(list: T[]) => [...list].sort((a, b) => (a.id < b.id ? -1 : 1))
-  return { ...d, entries: byId(d.entries), ...(d.planned ? { planned: byId(d.planned) } : {}), ...(d.checks ? { checks: byId(d.checks) } : {}) }
+  return {
+    ...d,
+    entries: byId(d.entries),
+    ...(d.planned ? { planned: byId(d.planned) } : {}),
+    ...(d.checks ? { checks: byId(d.checks) } : {}),
+    ...(d.categories ? { categories: byId(d.categories) } : {}),
+    ...(d.goals ? { goals: byId(d.goals) } : {}),
+  }
 }
 
 const same = (a: Data, b: Data, message: string) => assert.deepEqual(sorted(a), sorted(b), message)
@@ -142,7 +179,8 @@ test("each setting comes from the copy that changed it last, also when that chan
       if (p !== q) assert.deepEqual(read(merged), read(p > q ? a : b), `round ${seed}: ${key}`)
       else assert.equal(read(merged) === undefined, read(a) === undefined && read(b) === undefined, `round ${seed}: ${key}, neither newer`)
     }
-    check("goal", (d) => d.goal)
+    check("aside", (d) => d.aside)
+    check("muted", (d) => d.muted)
     check("carry", (d) => d.carry)
     for (const item of ITEMS) check(`bill:${item}`, (d) => d.bills?.[item])
     for (const month of MONTHS) {
@@ -169,11 +207,12 @@ test("deleting and then undoing survives a merge with the copy that only saw the
 })
 
 test("a phone with a slow clock still wins when it changes something it has seen", () => {
-  const seen = withBill(withCarry(withGoal(addEntries(EMPTY, [entry("x", 5000, { updatedAt: 9000 })]), { name: "trip", amount: 100 }, 9000), { auto: true }, 9000), "rent", "bill", 9000)
+  const seen = withBill(withCarry(withGoal(addEntries(EMPTY, [entry("x", 5000, { updatedAt: 9000 })]), { id: "g", name: "trip", amount: 100, at: 9000 }), { auto: true }, 9000), "rent", "bill", 9000)
   const slow = 100
   assert.equal(find(merge(seen, editEntry(seen, { ...seen.entries[0], amount: 77700 }, slow)), "x")?.amount, 77700)
   assert.equal(find(merge(seen, removeEntries(seen, ["x"], slow).data), "x"), undefined)
-  assert.equal(merge(seen, withGoal(seen, undefined, slow)).goal, undefined)
+  assert.equal(merge(seen, withoutGoal(seen, "g", slow)).goals, undefined)
+  assert.equal(merge(seen, withGoal(seen, { id: "g", name: "trip", amount: 200, at: slow })).goals?.[0].amount, 200)
   assert.deepEqual(merge(seen, withCarry(seen, { auto: false }, slow)).carry, { auto: false })
   assert.equal(merge(seen, withBill(seen, "rent", "not", slow)).bills?.rent, "not")
   assert.equal(merge(seen, withBill(seen, "rent", null, slow)).bills, undefined)
@@ -199,7 +238,8 @@ function phones(r: Random) {
       const { data: without, removed } = removeEntries(data, [e.id], now)
       copies[p] = r.chance(0.5) ? restoreEntries(without, removed, now + 1) : without
       if (!find(copies[p], e.id)) removedOnce.add(e.id)
-    } else if (does === 6) copies[p] = r.chance(0.7) ? withGoal(data, { name: "trip", amount: step + 1 }, now) : withGoal(data, undefined, now)
+    } else if (does === 6)
+      copies[p] = r.chance(0.7) ? withGoal(data, { id: r.pick(["goal", "g2"]), name: "trip", amount: step + 1, at: now, ...(r.chance(0.5) ? { rest: true } : {}) }) : withoutGoal(data, "goal", now)
     else if (does === 7) copies[p] = r.chance(0.5) ? withBill(data, r.pick(ITEMS), r.pick(["bill", "not", null]), now) : setBudget(data, "2026-12", r.int(1, 9) * 10000, { food: 5000 }, now)
     else {
       const q = r.int(0, 2)
@@ -227,6 +267,102 @@ test("a notebook comes back from its own JSON exactly", () => {
     const { data } = readData(merge(anyNotebook(r), anyNotebook(r)))!
     assert.deepEqual(readData(JSON.parse(JSON.stringify(data))), { data, skipped: 0 }, `round ${seed}`)
   }
+})
+
+test("a notebook from a newer version keeps what this one doesn't know, through any change, save and merge", () => {
+  const newer = `{
+    "entries": [
+      { "id": "x", "date": "2026-12-01", "amount": 10000, "income": false, "note": "lunch", "category": "food", "createdAt": 1, "trip": "t", "__proto__": { "odd": 1 }, "constructor": 5,
+        "people": [{ "name": "Ana", "amount": 5000, "due": "2026-12-05" }], "parts": [{ "category": "health", "amount": 100, "brand": "x" }] },
+      { "id": "y", "date": "2026-12-01", "amount": 90000, "income": false, "note": "vet", "category": "pets", "createdAt": 2 }
+    ],
+    "planned": [{ "id": "p", "name": "Gym", "amount": 100, "category": "health", "every": "fourweeks", "from": "2026-12-01", "at": 1 }],
+    "budget": 500000, "budgets": { "2026-12": { "amount": 500000, "at": 3, "only": true } },
+    "goals": [{ "id": "g", "name": "Laptop", "amount": 100, "at": 1, "shared": true }], "carry": { "auto": true, "most": 5 },
+    "trips": [{ "id": "t", "name": "Baguio", "at": 1 }], "rounding": { "to": 5 }, "__proto__": { "odd": 2 }, "hasOwnProperty": 1
+  }`
+  const start = readData(JSON.parse(newer))!
+  assert.equal(start.skipped, 1, "one entry couldn't be read")
+  assert.deepEqual(
+    start.data.entries.map((e) => e.id),
+    ["x"],
+    "and it isn't counted as money"
+  )
+  let data = withAside(addEntries(start.data, [entry("z", 9)]), 10, 9)
+  data = editEntry(data, entry("x", 1, { note: "dinner", people: start.data.entries[0].people, parts: start.data.entries[0].parts }), 9)
+  data = removeEntries(data, ["z"], 10).data
+  const saved = readData(JSON.parse(JSON.stringify(data)))!
+  assert.equal(saved.skipped, 0, "said once")
+  const older = readData({ entries: [entry("x", 1)], budget: 0 })!.data // a tab that never knew any of it
+  const raw = JSON.parse(newer)
+  for (const d of [saved.data, merge(saved.data, older), merge(older, saved.data), merge(saved.data, saved.data)]) {
+    const [x] = d.entries as unknown as Record<string, unknown>[]
+    assert.deepEqual([x.note, x.trip, x.constructor, Object.getOwnPropertyDescriptor(x, "__proto__")?.value], ["dinner", "t", 5, { odd: 1 }])
+    assert.deepEqual([x.people, x.parts], [raw.entries[0].people, raw.entries[0].parts])
+    assert.deepEqual(new Set(d.unread), new Set([raw.entries[1], raw.planned[0]]))
+    const top = d as unknown as Record<string, unknown>
+    assert.deepEqual([top.trips, top.rounding, top.hasOwnProperty], [raw.trips, raw.rounding, 1])
+    assert.deepEqual(Object.getOwnPropertyDescriptor(d, "__proto__")?.value, { odd: 2 })
+    assert.equal(Object.getPrototypeOf(d), Object.prototype)
+    assert.deepEqual([d.budgets, d.goals, d.carry], [raw.budgets, raw.goals, raw.carry])
+  }
+})
+
+test("a list this version doesn't know is put together item by item, and what was deleted stays deleted", () => {
+  const trips = (list: object[], extra: Partial<Data> = {}) => ({ ...EMPTY, ...extra, trips: list }) as Data
+  const [baguio, cebu] = [
+    { id: "t1", name: "Baguio", at: 1 },
+    { id: "t2", name: "Cebu", at: 2 },
+  ]
+  const sagada = { ...baguio, name: "Sagada", at: 5 }
+  assert.deepEqual(merge(trips([baguio, cebu]), trips([sagada])), trips([cebu, sagada]))
+  assert.deepEqual(merge(trips([sagada]), trips([baguio, cebu])), trips([cebu, sagada]))
+  assert.deepEqual(merge(trips([baguio, cebu]), { ...EMPTY, deleted: { t1: 9 } }), trips([cebu], { deleted: { t1: 9 } }))
+  // A list of anything else is one value: its order means something, and so does what's no longer in it.
+  const pinned = (list: string[], at?: number) => ({ ...EMPTY, ...(at ? { stamps: { pinned: at } } : {}), pinned: list }) as unknown as Data
+  const same = pinned(["transport", "food", "bills", "food"])
+  assert.deepEqual(merge(same, same), same)
+  assert.deepEqual(merge(pinned(["food", "bills"], 1), pinned(["food"], 2)), pinned(["food"], 2))
+  assert.deepEqual(merge(pinned(["food"], 2), pinned(["food", "bills"], 1)), pinned(["food"], 2))
+})
+
+test("changing a bill here keeps what a newer version wrote on it", () => {
+  const plan = { id: "p", name: "Rent", amount: 100, category: "bills" as const, every: "month" as const, from: "2026-12-05", times: 3, at: 1, account: "gcash" }
+  const { account: _, times: __, ...mine } = plan
+  assert.deepEqual(withPlanned({ ...EMPTY, planned: [plan] }, { ...mine, amount: 200, at: 5 }).planned, [{ ...mine, account: "gcash", amount: 200, at: 5 }])
+})
+
+test("at the same instant, the copy with more in it wins", () => {
+  // Version 2.0.0 leaves out what it doesn't know, and keeps the time.
+  const whole = entry("a", 5, { own: "own:pets", parts: [{ category: "health", amount: 100 }] })
+  const { own: _, ...less } = whole
+  for (const poorer of [less, entry("a", 5)])
+    for (const [a, b] of [[whole, poorer], [poorer, whole]]) assert.deepEqual(merge({ ...EMPTY, entries: [a] }, { ...EMPTY, entries: [b] }).entries, [whole]) // prettier-ignore
+})
+
+test("an id that every object already has can't come back after it's deleted, because it's never read", () => {
+  const read = readData({ entries: [JSON.parse(`{ "id": "__proto__", "date": "2026-12-01", "amount": 100, "income": false, "note": "x", "category": "food", "createdAt": 1 }`)], budget: 0 })!
+  assert.deepEqual([read.data.entries, read.skipped], [[], 1])
+})
+
+test("something set aside comes back when a version can read it, and goes when it's deleted or replaced", () => {
+  const vet = entry("v", 5)
+  const aside: Data = { ...EMPTY, unread: [{ ...vet, category: "pets" }] }
+  const known = readData({ ...EMPTY, unread: [vet, { ...vet, id: "w", category: "pets" }] })!
+  assert.deepEqual([known.data.entries, known.data.unread?.length, known.skipped], [[vet], 1, 0])
+  const gym = { id: "p", name: "Gym", amount: 100, category: "health", every: "fourweeks", from: "2026-12-01", at: 1 }
+  const twice = readData(readData({ ...EMPTY, planned: [gym] })!.data)!.data
+  assert.deepEqual([twice.unread, twice.goals], [[gym], undefined], "a bill never comes back as a goal")
+  const newer = { ...vet, updatedAt: 9 }
+  for (const [a, b] of [
+    [aside, { ...EMPTY, entries: [newer] }],
+    [{ ...EMPTY, entries: [newer] }, aside],
+    [aside, { ...EMPTY, deleted: { v: 9 } }],
+  ])
+    assert.equal(merge(a, b).unread, undefined)
+  // An older version of it here is shown until then, and the newer one is still kept.
+  const both = merge({ ...EMPTY, entries: [entry("v", 1)] }, aside)
+  assert.deepEqual([both.entries.length, both.unread?.length], [1, 1])
 })
 
 test("garbage never throws, and whatever is read from it can be merged and read again", () => {

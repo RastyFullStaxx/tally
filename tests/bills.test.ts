@@ -3,9 +3,11 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { billsOf, dueThisMonth, dueTotal, maybeBills, type Bill } from "../src/lib/bills.ts"
+import { alreadyDue, billsOf, comingBills, dueIn, dueThisMonth, dueTotal, keptFor, likelyBills, mayHavePaid, maybeBills, type Bill } from "../src/lib/bills.ts"
 import { shiftDay } from "../src/lib/dates.ts"
-import type { Cadence, Data, Entry, ExpenseId, PlannedBill } from "../src/lib/model.ts"
+import { forecastMonth } from "../src/lib/forecast.ts"
+import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "../src/lib/model.ts"
+import { unusual } from "../src/lib/needs.ts"
 
 let seq = 0
 const entry = (date: string, pesos: number, note: string, category: ExpenseId = "bills", extra: Partial<Entry> = {}): Entry => ({
@@ -45,6 +47,7 @@ test("three payments a month apart make a bill, with its next date", () => {
     name: "Rent",
     amount: 800000,
     category: "bills",
+    base: "bills",
     every: "month",
     last: "2026-12-05",
     due: "2027-01-05",
@@ -183,10 +186,13 @@ test("late the day after it's due, gone half a period later", () => {
   assert.deepEqual(at("2026-12-10"), [], "it stopped")
 })
 
-test("a price change shows once it's been paid twice, and not for electricity", () => {
+test("a new price shows from its first payment, and never for electricity", () => {
   const paid = (pesos: number[], note = "spotify") => book(pesos.map((p, i) => entry(`2026-${String(13 - pesos.length + i).padStart(2, "0")}-08`, p, note)))
   assert.deepEqual(one(paid([149, 149, 149, 169, 169]), TODAY).change, { from: 14900, to: 16900 })
-  assert.equal(one(paid([149, 149, 149, 169]), TODAY).change, null, "once could be a slip")
+  assert.deepEqual(one(paid([149, 149, 149, 169]), TODAY).change, { from: 14900, to: 16900 })
+  assert.equal(one(paid([149, 149, 149, 169]), TODAY).amount, 16900, "the next one is set aside at the new price")
+  assert.equal(one(paid([149, 149, 169, 169, 169]), TODAY).change, null, "by the third payment it's simply the price")
+  assert.equal(one(paid([1129, 1202, 1202], "meralco"), TODAY).change, null, "one payment before it isn't a price")
   assert.equal(one(paid([149, 149, 154, 154]), TODAY).change, null, "under ten pesos")
   assert.equal(one(paid([8000, 8000, 8100, 8100], "rent"), TODAY).change, null, "under 2%")
   assert.equal(one(paid([2300, 2900, 2500, 2100, 2100], "meralco"), TODAY).change, null)
@@ -228,6 +234,222 @@ test("a bill you added is paid by an entry near its date that starts with its na
   assert.deepEqual(at([entry("2026-11-05", 8000, "rent"), entry("2026-12-05", 8000, "rent"), entry("2026-12-29", 8000, "rent")], "2026-12-30"), ["2027-02-05", false, true, "2026-12-29"], "paid early")
 })
 
+test("a bill is paid by all that was paid for it: with savings, and with the shares of others in it", () => {
+  const insurance = { planned: [plan("Car insurance", 12000, "2026-12-08", "year")] }
+  const rent = { planned: [plan("Rent", 15000, "2026-12-05")] }
+  const thirds = { people: ["Ana", "Ben"].map((name) => ({ name, amount: 500000 })) }
+  const half = (pesos: number) => ({ people: [{ name: "Ben", amount: pesos * 50 }] })
+  const months = (pesos: number, note: string, extra: Partial<Entry>) => ["10", "11", "12"].map((m) => entry(`2026-${m}-05`, pesos, note, "bills", extra))
+  const cases: [string, Entry[], Partial<Data>, Partial<Bill>][] = [
+    ["all of it from savings", [entry("2026-12-08", 12000, "car insurance", "bills", { goal: "car" })], insurance, { paid: true, due: "2027-12-08" }],
+    ["most of it", [entry("2026-12-08", 12000, "car insurance", "bills", { goal: "car", covered: 1000000 })], insurance, { paid: true, due: "2027-12-08" }],
+    [
+      "one Tally found, once",
+      [...on(["2026-09-08", "2026-10-08", "2026-11-08"], 1699, "converge"), entry("2026-12-08", 1699, "converge", "bills", { goal: "" })],
+      {},
+      { paid: true, due: "2027-01-08" },
+    ],
+    ["split in three, still one bill", ["10", "11", "12"].map((m) => entry(`2026-${m}-05`, 15000, "rent", "bills", thirds)), rent, { paid: true, amount: 1500000 }],
+    ["found, split in three", ["10", "11", "12"].map((m) => entry(`2026-${m}-05`, 15000, "rent", "bills", thirds)), {}, { paid: true, amount: 500000, whole: 1500000 }],
+    ["added at your share of it", months(12000, "rent", half(12000)), { planned: [plan("Rent", 6000, "2026-12-05")] }, { paid: true, amount: 600000, whole: 1200000 }],
+    ["added whole", months(12000, "rent", half(12000)), { planned: [plan("Rent", 12000, "2026-12-05")] }, { paid: true, amount: 1200000, whole: undefined }],
+    ["paid in two parts on one day", [...months(6000, "rent", half(6000)), ...months(6000, "rent", half(6000))], {}, { amount: 600000, whole: 1200000 }],
+    ["on a receipt with something else", months(12000, "rent", { ...half(12000), parts: [{ category: "other", amount: 100000 }] }), {}, { amount: 600000, whole: 1200000 }],
+    // With other words in the note the amount has to be close, to the whole of it or to your share.
+    ["in your words, added at your share", months(12000, "renta kay aling nena", half(12000)), { planned: [plan("Rent", 6000, "2026-12-05")] }, { paid: true, whole: 1200000 }],
+    ["in your words, added whole", months(12000, "renta kay aling nena", half(12000)), { planned: [plan("Rent", 12000, "2026-12-05")] }, { paid: true, whole: undefined }],
+    ["never split", on(["2026-10-05", "2026-11-05", "2026-12-05"], 8000, "rent"), {}, { amount: 800000, whole: undefined }],
+  ]
+  for (const [what, entries, extra, want] of cases) {
+    const bill = one(book(entries, extra), TODAY)
+    for (const [key, value] of Object.entries(want)) assert.equal(bill[key as keyof Bill], value, `${what}: ${key}`)
+  }
+  // What savings didn't cover is the bill as well, and no reason to expect ₱400 a day.
+  const partly = book([...on(every("2026-11-01", 1, 40), 200, "lunch", "food"), ...cases[1][1]], insurance)
+  assert.equal(forecastMonth(partly, TODAY, billsOf(partly, TODAY)).rate, 20000)
+  const other = entry("2026-12-08", 12000, "axa 0917", "bills", { goal: "" })
+  assert.equal(mayHavePaid(book([other], insurance), other, TODAY)?.plan.name, "Car insurance", "and it's asked about under another name")
+})
+
+test("what a bill's own goal holds is taken from neither the budget nor the cash", () => {
+  const today = "2026-12-16"
+  const goal = (name: string, extra: Partial<SavingGoal> = {}): SavingGoal => ({ id: "g", name, amount: 1500000, at: 1, ...extra })
+  const put = (pesos: number) => (pesos ? [entry("2026-12-05", pesos, "", "savings", { goal: "g" })] : [])
+  const paid = (note: string, from: (string | undefined)[]) =>
+    ["2026-03-20", "2026-06-20", "2026-09-20"].flatMap((d, i) => [
+      ...(from[i] ? [entry(shiftDay(d, -9), 15000, "", "savings", { goal: from[i] })] : []),
+      entry(d, 15000, note, "bills", from[i] ? { goal: from[i] } : {}),
+    ])
+  const always = ["g", "g", "g"]
+  const half = { people: [{ name: "Ben", amount: 750000 }] }
+  const planned = (name: string) => ({ planned: [plan(name, 15000, "2026-12-20", "year")] })
+  const cases: [string, Entry[], Partial<Data>, yours: number, hand: number][] = [
+    ["found, and all of it there", [...paid("tuition", always), ...put(15000)], { goals: [goal("Tuition")] }, 0, 0],
+    ["half of it", [...paid("tuition", always), ...put(7500)], { goals: [goal("Tuition")] }, 7500, 7500],
+    ["nothing left in it", paid("tuition", always), { goals: [goal("Tuition")] }, 15000, 15000],
+    ["more than it takes", [...paid("tuition", always), ...put(40000)], { goals: [goal("Tuition")] }, 0, 0],
+    ["from a goal with another name", [...paid("tuition", [undefined, "g", "g"]), ...put(15000)], { goals: [goal("For school")] }, 0, 0],
+    ["out of an emergency fund once", [...paid("tuition", [undefined, undefined, "g"]), ...put(15000)], { goals: [goal("Emergency fund")] }, 15000, 15000],
+    ["added, and all of it there", put(15000), { ...planned("Car insurance"), goals: [goal("Car insurance")] }, 0, 0],
+    ["added, half of it", put(7500), { ...planned("Car insurance"), goals: [goal("Car insurance")] }, 7500, 7500],
+    ["added, nothing yet", [], { ...planned("Car insurance"), goals: [goal("Car insurance")] }, 15000, 15000],
+    ["by what kind of bill it is", put(15000), { ...planned("Car insurance"), goals: [goal("Insurance")] }, 0, 0],
+    ["a car isn't its insurance", put(15000), { ...planned("Car insurance"), goals: [goal("Car")] }, 15000, 15000],
+    ["a goal that's finished", put(15000), { ...planned("Car insurance"), goals: [goal("Car insurance", { done: "2026-12-10" })] }, 15000, 15000],
+    ["more than there is in all", [...put(15000), entry("2026-12-06", 9000, "", "savings", { income: true })], { ...planned("Car insurance"), goals: [goal("Car insurance")] }, 9000, 9000],
+    // Savings pay for Ben's half first, the way a paid one is counted.
+    ["split, and a third of it there", [...["2026-10-20", "2026-11-20"].map((d) => entry(d, 15000, "rent", "bills", half)), ...put(5000)], { goals: [goal("Rent")] }, 7500, 10000],
+    ["split, and most of it there", [...["2026-10-20", "2026-11-20"].map((d) => entry(d, 15000, "rent", "bills", half)), ...put(12000)], { goals: [goal("Rent")] }, 3000, 3000],
+  ]
+  for (const [what, entries, extra, yours, hand] of cases) {
+    const data = book([...on(every("2026-10-01", 1, 77), 300, "lunch", "food"), ...entries], extra)
+    const due = dueThisMonth(comingBills(data, today), today)
+    assert.deepEqual([due.map((d) => d.amount / 100), due.map((d) => d.hand / 100)], [[yours], [hand]], what)
+    assert.equal(forecastMonth(data, today, billsOf(data, today)).due, yours * 100, `${what}: the forecast`)
+  }
+  // Each peso pays once: this month's, then what's left of it for the next.
+  const dues = book([...on(["2026-10-20", "2026-11-20"], 2000, "condo dues"), entry("2026-12-05", 3000, "", "savings", { goal: "g" })], { goals: [goal("Dues")] })
+  const coming = comingBills(dues, today)
+  assert.deepEqual([dueTotal(coming, today), dueIn(coming, "2027-01")[0].amount, dueIn(coming, "2027-02")[0].amount], [0, 100000, 200000])
+})
+
+test("a goal that's kept back from the budget doesn't take its bill off it a second time", () => {
+  const goal: SavingGoal = { id: "g", name: "Car insurance", amount: 1200000, by: "2027-01-31", from: "2026-10-01", first: true, again: "year", at: 1 }
+  const says = (due: string, extra: Partial<SavingGoal>, today = "2026-12-16") => {
+    const data = book([entry("2026-10-05", 8000, "", "savings", { goal: "g" })], { planned: [plan("Car insurance", 12000, due, "year")], goals: [{ ...goal, ...extra }] })
+    return dueIn(comingBills(data, today), due.slice(0, 7)).map((d) => [d.amount / 100, d.hand / 100])[0]
+  }
+  assert.deepEqual(says("2027-01-31", {}), [0, 4000], "₱4,000 is kept back in the months up to it, and still leaves your hand")
+  assert.deepEqual(says("2027-01-31", { first: undefined }), [4000, 4000])
+  assert.deepEqual(says("2026-12-28", {}), [4000, 4000], "the bill comes before the plan is done")
+  assert.deepEqual(says("2026-12-20", { by: "2026-11-30", again: undefined }), [4000, 4000], "a date that has passed keeps nothing back")
+})
+
+test("one insurance payment is a question, and rent is kept for from the first one", () => {
+  const seen = (note: string, dates = ["2026-11-20"]) => book(on(dates, 12000, note))
+  for (const [note, want] of Object.entries({ "axa insurance": 0, maxicare: 0, rent: 1200000, meralco: 1200000, internet: 1200000 })) {
+    assert.equal(dueTotal(likelyBills(seen(note), TODAY), TODAY), want, note)
+    assert.equal(maybeBills(seen(note), TODAY).length, 1, `${note} is asked about`)
+  }
+  assert.equal(dueTotal(likelyBills(seen("axa insurance", ["2026-10-20", "2026-11-20"]), TODAY), TODAY), 1200000, "a second one a month later says it's monthly")
+  assert.equal(one({ ...seen("axa insurance"), bills: { axa: "bill" } }, TODAY).every, "year")
+})
+
+test("a payment typed the way people talk settles the bill", () => {
+  const paid = (name: string, pesos: number, note: string, amount = pesos) =>
+    one(book([entry("2026-12-05", amount, note)], { planned: [plan(name, pesos, "2026-12-05")], bills: { [note]: "not" } }), TODAY).paid
+  const ways: Record<string, string[]> = {
+    Rent: ["bayad renta", "bayad rent", "paid rent", "renta", "upa", "december rent", "monthly rent", "bayad sa rent", "rent payment", "renta kay aling nena", "bayad ng upa"],
+    "Cellphone hulugan": ["hulugan cellphone", "hulugan ng cellphone", "bayad cellphone hulugan"],
+    Kuryente: ["bayad kuryente", "bayad sa kuryente", "electricity", "electric bill", "meralco", "bayad meralco"],
+    "Water bill": ["tubig", "bayad tubig", "water"],
+    "Credit card": ["cc payment", "bayad cc"],
+  }
+  for (const [name, notes] of Object.entries(ways)) for (const note of notes) assert.ok(paid(name, 6500, note), `${note} pays ${name}`)
+  for (const note of ["van rent", "bayad", "december", "load", "rental van"]) assert.ok(!paid("Rent", 6500, note, 4000), note)
+  assert.ok(!paid("Rent", 6500, "car rent baguio", 4000), "another thing called rent, for another amount")
+  assert.ok(!paid("Phone", 1000, "phone case", 300))
+})
+
+test("another thing that shares a word leaves the bill due", () => {
+  const paid = (name: string, pesos: number, note: string, amount: number, category: ExpenseId) =>
+    billsOf(book([entry("2026-12-08", amount, note, category)], { planned: [plan(name, pesos, "2026-12-15")], bills: { [note]: "not" } }), TODAY)[0].paid
+  const others: [string, number, string, number, ExpenseId][] = [
+    ["Electric bill", 1000, "electric fan", 900, "shopping"],
+    ["Gas", 1000, "gasolina", 500, "transport"],
+    ["Phone bill", 500, "phone", 400, "shopping"],
+    ["Water bill", 300, "water", 150, "food"],
+  ]
+  for (const args of others) assert.ok(!paid(...args), `${args[2]} doesn't pay ${args[0]}`)
+  assert.ok(paid("Water bill", 300, "water", 150, "bills"), "filed under Bills it does")
+  assert.ok(paid("Kuryente", 2000, "meralco", 2900, "bills"))
+  assert.ok(paid("Gym", 1500, "bayad gym", 1500, "health"), "its own name is enough, whatever the category")
+  assert.ok(paid("Gym", 1500, "bayad gym kay coach", 1500, "health"))
+})
+
+test("a found bill you rename stays one bill, and its old name still pays it", () => {
+  const meralco = on(["2026-09-08", "2026-10-08", "2026-11-08", "2026-12-08"], 1700, "meralco")
+  const renamed: Partial<Data> = { planned: [{ ...plan("Ilaw sa bahay", 1700, "2026-12-08"), item: "meralco" }] }
+  const b = one(book(meralco, renamed), TODAY)
+  assert.deepEqual([b.name, b.paid, b.due, dueTotal([b], TODAY)], ["Ilaw sa bahay", true, "2027-01-08", 0])
+  const before = one(book(meralco.slice(0, 3), renamed), "2026-12-01")
+  assert.equal(dueTotal([before], "2026-12-01"), 170000, "set aside once")
+})
+
+test("something kept for one day is due once, and paid once", () => {
+  const data = book(on(["2026-12-08", "2026-12-09"], 180, "grab home", "transport"))
+  const kept = keptFor(data, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", "k", 1e6)
+  assert.deepEqual([kept.name, kept.times, kept.from, kept.category], ["grab", 1, "2026-12-11", "transport"])
+  const at = (entries: Entry[], today: string) => {
+    const b = billsOf({ ...data, entries: [...data.entries, ...entries], planned: [kept] }, today).find((x) => x.key === "grab")!
+    return [b.left, dueTotal([b], today) / 100]
+  }
+  assert.deepEqual(at([], TODAY), [1, 200], "yesterday's ride isn't tomorrow's")
+  assert.deepEqual(at([entry("2026-12-11", 190, "grab", "transport", { createdAt: 2e6 })], "2026-12-11"), [0, 0])
+  assert.deepEqual(at([entry("2026-12-10", 200, "grab", "transport", { createdAt: 2e6 })], TODAY), [0, 0], "early, and after it was written down")
+  assert.deepEqual(at([entry("2026-12-20", 200, "grab", "transport", { createdAt: 2e6 })], "2026-12-20"), [0, 0], "late")
+  assert.deepEqual(billsOf({ ...data, planned: [kept] }, "2027-01-20"), [], "never logged, it doesn't stay for ever")
+})
+
+test("a ride kept for tomorrow doesn't take every other ride out of the forecast", () => {
+  const rides = Array.from({ length: 60 }, (_, i) => entry(shiftDay("2026-10-12", i), 200, "grab", "transport"))
+  const data = book(rides)
+  const kept: Partial<Data> = { planned: [keptFor(data, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", "k", 1e6)] }
+  const rate = (d: Data, today = TODAY) => forecastMonth(d, today, billsOf(d, today)).rate
+  assert.equal(rate({ ...data, ...kept }), rate(data))
+  const next = [...rides, ...["2026-12-11", "2026-12-12", "2026-12-13"].map((d) => entry(d, 200, "grab", "transport", { createdAt: 2e6 }))]
+  assert.ok(rate({ ...data, ...kept, entries: next }, "2026-12-13") > rate({ ...data, entries: next }, "2026-12-13") * 0.9, "only the one it was for")
+})
+
+test("a second thing kept under the same name gets a number, and one payment settles one of them", () => {
+  const draft = { note: "dentist", amount: 150000, category: "health" as const }
+  const first = keptFor(book([]), draft, "2026-12-18", "a", 1)
+  const second = keptFor(book([], { planned: [first] }), draft, "2026-12-29", "b", 2)
+  assert.equal(second.name, "dentist 2")
+  const data = book([entry("2026-12-18", 1500, "dentist", "health", { createdAt: 50 })], { planned: [first, second] })
+  assert.deepEqual(
+    billsOf(data, "2026-12-19").map((b) => [b.name, b.left]),
+    [
+      ["dentist", 0],
+      ["dentist 2", 1],
+    ]
+  )
+})
+
+test("what's typed for a day ahead isn't added to a bill that already covers it", () => {
+  const rent = book([], { planned: [plan("Rent", 6500, "2026-12-05")] })
+  assert.equal(alreadyDue(rent, { note: "renta", amount: 650000, category: "bills" }, "2026-12-15", TODAY)?.name, "Rent")
+  assert.equal(alreadyDue(rent, { note: "dentist", amount: 150000, category: "health" }, "2026-12-15", TODAY), undefined)
+  const kept = book([], { planned: [keptFor(rent, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", "k", 1)] })
+  assert.ok(alreadyDue(kept, { note: "grab", amount: 20000, category: "transport" }, "2026-12-11", TODAY), "the same line twice")
+  assert.equal(alreadyDue(kept, { note: "grab", amount: 20000, category: "transport" }, "2026-12-12", TODAY), undefined, "another day")
+  // A bill Tally found goes by its place, whatever else the note says.
+  const found = book([...on(["2026-08-20", "2026-09-20", "2026-10-20", "2026-11-20"], 2300, "meralco bill"), ...on(["2026-09-18", "2026-10-18", "2026-11-18"], 999, "globe")])
+  const due = (note: string, pesos: number) => alreadyDue(found, { note, amount: pesos * 100, category: "bills" }, "2026-12-20", TODAY)?.name
+  for (const note of ["meralco", "meralco bill", "bayad meralco"]) assert.equal(due(note, 2300), "Meralco", note)
+  assert.deepEqual([due("globe postpaid", 999), due("maynilad", 450)], ["Globe", undefined])
+})
+
+test("an entry of a due bill's exact amount under another name asks once, and the answer pays it", () => {
+  const paid = entry("2026-12-05", 6500, "kay aling nena")
+  const data = book([paid], { planned: [plan("Rent", 6500, "2026-12-05")] })
+  const found = mayHavePaid(data, paid, TODAY)
+  assert.deepEqual([found?.plan.name, found?.item], ["Rent", "kay aling nena"])
+  const answered = { ...data, planned: [{ ...data.planned![0], item: found!.item }] }
+  assert.equal(one(answered, TODAY).paid, true)
+  assert.equal(mayHavePaid(answered, paid, TODAY), undefined)
+  const other = entry("2026-12-05", 6400, "kay aling nena")
+  assert.equal(mayHavePaid({ ...data, entries: [other] }, other, TODAY), undefined, "not the same amount")
+  const shoes = entry("2026-12-05", 6500, "shoes", "shopping")
+  assert.equal(mayHavePaid({ ...data, entries: [shoes] }, shoes, TODAY), undefined, "not a bill")
+})
+
+test("money put aside pays a bill that was planned for it", () => {
+  const turn: Entry = { ...entry("2026-12-07", 500, "paluwagan"), category: "savings" }
+  const planned = [plan("Paluwagan", 500, "2026-12-07", "week")]
+  assert.deepEqual([one(book([turn], { planned }), "2026-12-08").due, one(book([], { planned }), "2026-12-08").due], ["2026-12-14", "2026-12-07"])
+})
+
 test("a small buy with the same first word doesn't pay a bill you added", () => {
   const unpaid = (name: string, pesos: number, bought: Entry) => one(book([bought], { planned: [plan(name, pesos, "2026-12-10")] }), "2026-12-09").paid === false
   assert.ok(unpaid("Water", 800, entry("2026-12-08", 25, "water", "food")))
@@ -260,6 +482,17 @@ test("an installment counts its payments down, and stops after the last one", ()
   assert.deepEqual(billsOf(paid("2026-10-15"), "2027-01-20"), [], "a last payment nobody logged doesn't stay due for ever")
   const weekly = { ...plan("Paluwagan", 500, "2026-12-07", "week"), times: 2 }
   assert.equal(dueTotal(billsOf(book([], { planned: [weekly] }), "2026-12-01"), "2026-12-01"), 100000, "two weeks of the four left in the month")
+})
+
+test("what's bought by an installment's name once it's over is something new", () => {
+  const paid = on(["2026-08-05", "2026-09-05", "2026-10-05"], 2000, "phone", "shopping")
+  const phone = { ...plan("Phone", 2000, "2026-08-05", "month", "shopping"), times: 3 }
+  const next = entry("2026-12-08", 15000, "phone", "shopping")
+  const data = book([...every("2026-08-01", 1, 131).map((d) => entry(d, 200, "lunch", "food")), ...paid, next], { planned: [phone] })
+  assert.deepEqual(
+    unusual(data, TODAY, billsOf(data, TODAY)).map((s) => s.date),
+    ["2026-12-08"]
+  )
 })
 
 test("a bill named with only an emoji can be paid", () => {
@@ -326,6 +559,22 @@ test("what's still due this month: every weekly date, a missed one once, nothing
       ["2026-12-31", "Gym"],
       ["2026-12-31", "Loan"],
       ["2026-12-31", "Helper"],
+    ]
+  )
+})
+
+test("next month's bills are the dates that fall in it, and an installment that ends this month isn't there", () => {
+  const planned = [plan("Rent", 8000, "2026-12-31"), plan("Helper", 500, "2026-12-14", "week"), { ...plan("Phone", 1000, "2026-11-20"), times: 2 }, { ...plan("Fridge", 1500, "2026-12-20"), times: 2 }]
+  const bills = billsOf(book([entry("2026-11-20", 1000, "phone")], { planned }), TODAY)
+  assert.deepEqual(
+    dueIn(bills, "2027-01").map((d) => [d.date, d.bill.name]),
+    [
+      ["2027-01-04", "Helper"],
+      ["2027-01-11", "Helper"],
+      ["2027-01-18", "Helper"],
+      ["2027-01-20", "Fridge"],
+      ["2027-01-25", "Helper"],
+      ["2027-01-31", "Rent"],
     ]
   )
 })

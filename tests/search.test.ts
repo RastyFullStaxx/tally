@@ -3,7 +3,7 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { bookOf } from "../src/lib/book.ts"
+import { bookOf, spentOn } from "../src/lib/book.ts"
 import { dayInMonth, shiftDay } from "../src/lib/dates.ts"
 import { CATEGORIES, EXPENSES, type CategoryId, type Entry } from "../src/lib/model.ts"
 import { readQuery, search, suggest, type Token } from "../src/lib/search.ts"
@@ -294,6 +294,76 @@ test("a question works as it's asked", () => {
   assert.deepEqual(notes("on", [], [entry("2026-12-01", 5, "on call"), entry("2026-12-02", 5, "tea")]), ["on call"])
 })
 
+test("a question works in Tagalog, and a thing is found by its other names", () => {
+  const list = [
+    entry("2026-11-11", 1849, "shopee shoes", "shopping"),
+    entry("2026-11-03", 130, "iced coffee"),
+    entry("2026-12-02", 120, "kape"),
+    entry("2025-11-03", 90, "coffee"),
+    entry("2026-12-01", 6500, "rent", "bills"),
+    entry("2026-12-05", 245, "mcdo"),
+    entry("2026-12-06", 300, "online order pizza"),
+  ]
+  const found: Record<string, string[]> = {
+    "shopee order last month": ["shopee shoes"],
+    "that shopee order last month": ["shopee shoes"],
+    "order sa shopee": ["shopee shoes"],
+    "yung shopee nung november": ["shopee shoes"],
+    "shopee nakaraang buwan": ["shopee shoes"],
+    "magkano kape this year": ["kape", "iced coffee"],
+    "coffee ngayong taon": ["kape", "iced coffee"],
+    "kape noong isang buwan": ["iced coffee"],
+    "ngayong buwan mcdonalds": ["mcdo"],
+    upa: ["rent"],
+    order: ["online order pizza"],
+    "order december": ["online order pizza"],
+  }
+  for (const [text, want] of Object.entries(found)) assert.deepEqual([notes(text, [], list), find(text, [], list).ignored], [want, []], text)
+  assert.deepEqual(dates("nakaraang linggo"), dates("last week"))
+  assert.deepEqual(readQuery("ngayong taon", today).tokens, readQuery("this year", today).tokens)
+})
+
+test("another name for a thing doesn't find what only has it in its name", () => {
+  const list: [string, CategoryId][] = [
+    ["meralco", "bills"],
+    ["electric fan", "shopping"],
+    ["gasolina", "transport"],
+    ["gas stove", "shopping"],
+    ["tubig", "bills"],
+    ["water bottle", "shopping"],
+    ["bottled water", "food"],
+    ["gatas", "groceries"],
+    ["milk tea and milk", "food"],
+    ["milk teas", "food"],
+    ["water refill", "groceries"],
+    ["water bill", "bills"],
+    ["coffee beans", "groceries"],
+  ]
+  const entries = list.map(([note, category]) => entry("2026-12-10", 100, note, category))
+  for (const [text, want] of Object.entries({
+    kuryente: ["meralco"],
+    electricity: ["meralco"],
+    meralco: ["meralco"],
+    gasolina: ["gasolina"],
+    tubig: ["tubig", "bottled water", "water refill", "water bill"], // the last word names the thing, and a refill is water
+    kape: ["coffee beans"],
+    gatas: ["gatas", "milk tea and milk"],
+    electric: ["meralco", "electric fan"], // typed as it's written, it's found
+  }))
+    assert.deepEqual(notes(text, [], entries).sort(), want.sort(), text)
+})
+
+test("a word nobody wrote is left out when the rest says enough, and named", () => {
+  const ignored = (text: string, tokens: Token[] = []) => [notes(text, tokens).length, find(text, tokens).ignored]
+  assert.deepEqual(ignored("grab xylophone october"), [2, ["xylophone"]])
+  assert.deepEqual(ignored("Xylophone! grab zzzzzz"), [4, ["Xylophone!", "zzzzzz"]])
+  assert.deepEqual(ignored("xylophone", [category("transport")]), [4, ["xylophone"]])
+  assert.deepEqual(ignored("xylophone"), [0, []], "nothing else to go on")
+  assert.deepEqual(ignored("xylophone zzzzzz"), [0, []])
+  assert.deepEqual(ignored("grab 14th"), [0, []], "a number is too exact to leave out")
+  assert.deepEqual(ignored("grab jollibee"), [0, []], "both are there, only never together")
+})
+
 test("half a phrase at the end waits for the rest of it", () => {
   for (const text of ["grab last", "grab last m", "grab this mon", "grab over", "grab last 3"]) assert.deepEqual([notes(text).length, find(text).corrected], [4, null], text)
   assert.deepEqual(notes("last", [], [entry("2026-12-01", 5, "last minute gift"), entry("2026-12-02", 5, "tea")]), ["last minute gift"])
@@ -309,8 +379,54 @@ test("filters and text work together", () => {
   assert.deepEqual(notes("yesterday", [{ kind: "date", from: "2026-12-01", to: "2026-12-31", label: "" }]), ["grab home"], "a day inside the month picked")
 })
 
+test("a period can be open at one end", () => {
+  const days = (text: string) => find(text).hits.map((h) => h.entry.date)
+  for (const text of ["before november", "bago november", "until oct 11", "hanggang oct 11"]) assert.deepEqual(days(text), ["2026-10-11", "2026-10-10", "2026-10-03", "2025-10-14"], text)
+  for (const text of ["since dec 21", "after dec 20", "dec 21 onwards", "from dec 21 onwards", "mula dec 21"]) assert.deepEqual(days(text), ["2026-12-25", "2026-12-24", "2026-12-21"], text)
+  assert.deepEqual(notes("grab since nov before december"), ["grab airport"], "both ends, said apart")
+  assert.deepEqual(labels("since dec 21")[0], "Since 21 Dec")
+})
+
+test("a day of the week is a filter, and still finds notes that have the word", () => {
+  assert.deepEqual(notes("saturday grab"), ["Grab to office", "grab home"])
+  assert.deepEqual(notes("grab tuwing sabado"), notes("saturday grab"))
+  assert.equal(notes("weekend jollibee").length, 1, "the 11th of October was a Sunday")
+  assert.deepEqual(dates("last saturday"), ["2026-12-19", "2026-12-19"], "that one is a day")
+  const friday = [entry("2026-12-02", 900, "black friday shoes", "shopping"), entry("2026-12-04", 90, "coffee"), entry("2026-12-05", 80, "taho")]
+  assert.deepEqual(notes("friday", [], friday), ["coffee", "black friday shoes"])
+})
+
+test("the biggest and the cheapest come first when that's asked", () => {
+  const amounts = (text: string, entries?: readonly Entry[]) => find(text, [], entries).hits.map((h) => h.amount / 100)
+  assert.deepEqual(amounts("biggest grab"), [320, 200, 150, 120])
+  assert.deepEqual(amounts("cheapest grab"), [120, 150, 200, 320])
+  assert.deepEqual([find("most expensive november").hits[0].entry.note, find("biggest").order, find("grab").order], ["S&R", "big", null])
+  assert.ok(!notes("biggest").includes("salary"), "pay and savings are only in it when they're asked for")
+  assert.deepEqual(amounts("highest income").slice(0, 2), [18500, 9250])
+  assert.deepEqual(find("biggest", [], [entry("2026-12-01", 90, "biggest burger"), entry("2026-12-02", 900, "shoes")]).hits.length, 1, "until something is called that")
+})
+
+test("what savings paid for is found by saying so, and by the goal's name", () => {
+  const goals = [{ id: "g", name: "Baguio trip", amount: 800000, at: 1 }]
+  const entries = [
+    entry("2026-12-01", 1000, "", "savings", { goal: "g" }),
+    entry("2026-12-05", 700, "bus", "transport", { goal: "g" }),
+    entry("2026-12-06", 900, "bus to Clark", "transport"),
+    entry("2026-12-07", 300, "", "savings", { income: true }),
+  ]
+  const found = (text: string) => search(entries, text, [], today, undefined, goals).hits.map((h) => h.entry.date.slice(-2))
+  assert.deepEqual([found("from savings"), found("kuha sa ipon"), found("baguio"), found("bus baguio trip")], [["07", "05"], ["07", "05"], ["05", "01"], ["05"]])
+  assert.deepEqual(found("how much did i save"), ["07", "01"])
+})
+
+test("between two amounts or days, and who owes", () => {
+  assert.deepEqual(notes("between 100 and 160"), notes("100 to 160"))
+  assert.deepEqual(dates("between dec 3 and dec 10"), ["2026-12-03", "2026-12-10"])
+  assert.deepEqual([notes("owes me"), notes("i owe")], [["carlo paid", "lent carlo"].filter((n) => notes("lent").includes(n)), notes("borrowed")])
+})
+
 test("nothing typed finds nothing, and no text breaks it", () => {
-  const none = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: null }
+  const none = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: null, ignored: [], order: null }
   for (const text of ["", "   ", "\n\t", "?!", "-", "...", "()", "*"]) assert.deepEqual(find(text), none, JSON.stringify(text))
   assert.deepEqual(find("grab", [], []), none)
   assert.deepEqual(find("", [category("food")], []), none)
@@ -380,7 +496,7 @@ test("the totals agree with the Book, whatever is in the notebook", () => {
     const during: Token = { kind: "date", from: `${key}-01`, to: dayInMonth(key, 31), label: key }
     const all = find("", [during], entries)
     assert.deepEqual([all.spent, all.income, all.saved], [month.spent, month.income, month.saved], key)
-    for (const c of EXPENSES) assert.equal(find("", [during, category(c)], entries).spent, month.byCategory[c], `${key} ${c}`)
+    for (const c of EXPENSES) assert.equal(find("", [during, category(c)], entries).spent, spentOn(month, c), `${key} ${c}`)
     // Each entry comes up once, however many of its parts match.
     assert.equal(new Set(all.hits.map((h) => h.entry.id)).size, all.hits.length)
   }

@@ -3,19 +3,26 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ClipboardE
 import { saveMany, saveReading } from "@/app/actions"
 import { CategoryChip } from "@/components/category"
 import { DownIcon, ReturnIcon } from "@/components/icons"
+import { keyOf } from "@/lib/categories"
 import { predictCategory, trainCategoryModel } from "@/lib/classifier"
 import { cx } from "@/lib/cx"
-import { fullDate, longDate } from "@/lib/dates"
+import { dayLabel, fullDate, longDate, monthShort } from "@/lib/dates"
 import { amountOf, labelOf, previewOf } from "@/lib/describe"
 import { formatPeso } from "@/lib/format"
-import { isExpense, isLoan, type Entry } from "@/lib/model"
-import { BIG_AMOUNT, parseAmount, readLine, readLines, readMany, type Reading } from "@/lib/parse"
+import { isExpense, isLoan, isSaving, type Entry } from "@/lib/model"
+import type { Pots } from "@/lib/goal-line"
+import { savingsOf } from "@/lib/goals"
+import { BIG_AMOUNT, maybeIncome, parseAmount, readLine, readLines, readMany, type Reading } from "@/lib/parse"
 import { peopleOf } from "@/lib/people"
 import { usualLines } from "@/lib/usuals"
+import { halfTyped, keepHalfTyped } from "@/store/device"
+import { useCategories, useNotebook } from "@/store/notebook"
 import { openSheet, useUi } from "@/store/ui"
 
-/** What the line will become, said before it's saved. */
-function Preview({ reading, date, today }: { reading: Exclude<Reading, { kind: "hint" }>; date: string; today: string }) {
+/** What the line will become, said before it's saved. `cameIn` saves it as income, for a line whose words don't say which it was. */
+function Preview({ reading, date, today, savings, cameIn }: { reading: Exclude<Reading, { kind: "hint" }>; date: string; today: string; savings: Pots; cameIn: (() => void) | null }) {
+  const categories = useCategories()
+  const { checks } = useNotebook().data
   if (reading.kind === "balance")
     return (
       <p className="truncate text-small text-muted">
@@ -25,15 +32,28 @@ function Preview({ reading, date, today }: { reading: Exclude<Reading, { kind: "
   const { draft } = reading
   const on = reading.date ?? date
   const amount = amountOf(draft)
-  const chip = <CategoryChip category={isLoan(draft) ? "other" : draft.category} label={labelOf(draft)} />
-  const more = previewOf(draft)
+  const chip = <CategoryChip category={isLoan(draft) ? "other" : keyOf(draft)} label={labelOf(draft, categories)} />
+  // A savings balance typed for a later day already has it in it, so then a goal's total doesn't move.
+  const counted = checks?.every((x) => x.of !== "savings" || x.date <= on) ?? true
+  const more = previewOf(draft, today, categories, counted || !isSaving(draft) ? savings : undefined)
+  if (reading.kind === "later")
+    return (
+      <>
+        {chip}
+        <p className="line-clamp-2 min-w-0 text-small text-muted money">
+          Keep <span className="font-medium text-ink">{amount.text}</span> for {dayLabel(on)} {monthShort(on)}
+          {on.slice(0, 4) !== today.slice(0, 4) && ` ${on.slice(0, 4)}`}. {more ?? "Not spent yet"}
+        </p>
+      </>
+    )
+  const left = isSaving(draft) && draft.income && !draft.goal ? savings.total - draft.amount : -1
   return (
     <>
       {isExpense(draft) && !isLoan(draft) ? (
         // A guessed category: tap it to pick the right one. The target reaches past the small chip.
         <button
           type="button"
-          aria-label={`${labelOf(draft)}. Change the category`}
+          aria-label={`${labelOf(draft, categories)}. Change the category`}
           onClick={() => openSheet({ kind: "category", draft, date: on })}
           className="relative -my-1 flex shrink-0 items-center gap-0.5 py-1 text-faint after:absolute after:-inset-2.5"
         >
@@ -43,10 +63,16 @@ function Preview({ reading, date, today }: { reading: Exclude<Reading, { kind: "
       ) : (
         chip
       )}
-      <p className="min-w-0 truncate text-small text-muted money">
+      {cameIn && (
+        <button type="button" onClick={cameIn} className="relative shrink-0 text-small font-medium text-gold after:absolute after:-inset-x-1 after:-inset-y-3.5">
+          It came in
+        </button>
+      )}
+      <p className="line-clamp-2 min-w-0 text-small text-muted money">
         <span className="font-medium text-ink">{amount.text}</span>
         {on !== date && ` on ${on === today ? "today" : fullDate(on, today)}`}
         {more && `. ${more}`}
+        {left >= 0 && `. ${formatPeso(left)} left in savings`}
       </p>
     </>
   )
@@ -54,19 +80,27 @@ function Preview({ reading, date, today }: { reading: Exclude<Reading, { kind: "
 
 /** The first line of the page is where you type. Return saves it, and the line is ready for the next one. */
 export function EntryLine({ entries, date, today }: { entries: Entry[]; date: string; today: string }) {
-  const [text, setText] = useState("")
+  const [text, setText] = useState(() => halfTyped()?.text ?? "")
   const [hint, setHint] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   // Relearned whenever entries change, just after a saved line shows, so every save and correction teaches the next guess.
   const learned = useDeferredValue(entries)
-  const model = useMemo(() => trainCategoryModel(learned), [learned])
+  const categories = useCategories()
+  const model = useMemo(() => trainCategoryModel(learned, categories), [learned, categories])
   const people = useMemo(() => peopleOf(entries), [entries])
-  const context = { today, people, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
+  const data = useNotebook().data
+  const savings = useMemo(() => savingsOf(data, today), [data, today])
+  const context = { today, people, categories, savings, guess: (note: string, amount: number) => predictCategory(model, note, amount).category }
 
-  const reading = text.trim() ? readLine(text, context) : null
-  const many = text.trim() ? readMany(text, context) : null
+  const read = text.trim() ? readMany(text, context) : null
+  const many = read && read.length > 1 ? read : null
+  // Several entries are each fine, even where the line read as one thing would ask for something else.
+  const reading = text.trim() ? (read?.[0] ?? readLine(text, context)) : null
   const good = reading && reading.kind !== "hint" ? reading : null
+  // A line with its amount that still can't be saved says why while it's typed. One without is only not finished.
+  const why = reading?.kind === "hint" && text.split(/\s+/).some((w) => parseAmount(w) !== null) ? reading.text : null
+  const asks = !many && reading?.kind === "entry" && maybeIncome(reading, predictCategory(model, reading.draft.note, reading.draft.amount).source === "default")
   const complete = !!good
   const usuals = useMemo(() => (complete ? [] : usualLines(entries, today, text)), [entries, today, text, complete])
 
@@ -81,23 +115,35 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   useEffect(() => {
     if (sent) selectAmount(input.current)
   }, [sent])
+  useEffect(() => keepHalfTyped({ text, day: date === today ? null : date }), [text, date, today])
+
+  // Clear and keep focus first, so the keyboard stays up for the next line.
+  const clear = () => {
+    setText("")
+    setHint(null)
+    input.current?.focus()
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!reading) return input.current?.focus()
     if (reading.kind === "hint") return setHint(reading.text)
-    const amount = many ? Math.max(...many.map((r) => r.draft.amount)) : reading.kind === "entry" ? reading.draft.amount : reading.amount
+    const amount = many ? Math.max(...many.map((r) => r.draft.amount)) : reading.kind === "balance" ? reading.amount : reading.draft.amount
     // A very large amount is usually a typo: the first return asks, the second saves.
     if (amount > BIG_AMOUNT && confirmed !== text) {
       setConfirmed(text)
       return setHint(`${formatPeso(amount)} is a lot. Press return again to save it.`)
     }
-    // Clear and keep focus first, so the keyboard stays up for the next line.
-    setText("")
-    setHint(null)
-    input.current?.focus()
+    clear()
     if (many) saveMany(many, date, 0)
     else saveReading(reading, date)
+  }
+
+  const cameIn = () => {
+    if (reading?.kind !== "entry") return
+    clear()
+    const { amount, note } = reading.draft
+    saveReading({ ...reading, draft: { amount, note, income: true, category: "income" } }, date)
   }
 
   // Several lines pasted at once, from a chat or a note, are several entries.
@@ -148,16 +194,18 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
 
       <div id="line-help" className="flex h-11 items-center gap-2 border-b border-rule pr-3 pl-9">
         {hint ? (
-          <p role="alert" className="truncate text-small text-coral">
+          <p role="alert" className="line-clamp-2 text-small text-coral">
             {hint}
           </p>
         ) : many ? (
-          <p className="min-w-0 truncate text-small text-muted money">
+          <p className="line-clamp-2 min-w-0 text-small text-muted money">
             <span className="font-medium text-ink">{many.length} entries</span>, {many.map((r) => amountOf(r.draft).text).join(" and ")}
-            {many[0].date && many[0].date !== date && ` on ${fullDate(many[0].date, today)}`}
+            {many.some((r) => r.date !== many[0].date) ? " on different days" : many[0].date && many[0].date !== date && ` on ${fullDate(many[0].date, today)}`}
           </p>
         ) : good ? (
-          <Preview reading={good} date={date} today={today} />
+          <Preview reading={good} date={date} today={today} savings={savings} cameIn={asks ? cameIn : null} />
+        ) : why ? (
+          <p className="line-clamp-2 text-small text-muted">{why}</p>
         ) : usuals.length ? (
           <div className="-mr-3 -ml-1 no-bar flex min-w-0 flex-1 gap-1.5 overflow-x-auto pr-6 pl-1" role="group" aria-label="Things you log often">
             {usuals.map((u) => (

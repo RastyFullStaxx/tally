@@ -7,35 +7,40 @@ import { IconButton } from "@/components/ui/Button"
 import { bookOf, monthBook } from "@/lib/book"
 import { monthName, monthOf, shiftMonth } from "@/lib/dates"
 import { formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { CATEGORIES, isExpenseId, type Data } from "@/lib/model"
+import { filedUnder, keyOf } from "@/lib/categories"
+import { isExpenseId, type Data } from "@/lib/model"
 import type { Draft } from "@/lib/parse"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
-import { closeSheet, showDay, useUi, writeLine } from "@/store/ui"
+import { useCategories } from "@/store/notebook"
+import { clearLine, closeSheet, showDay, useUi } from "@/store/ui"
 
 /** Opened from the guess on the entry line: tapping a category saves the line with it, and Tally learns it. */
-export function CategorySheet({ draft, date }: { draft: Draft; date: string }) {
+export function CategorySheet({ draft, date, today }: { draft: Draft; date: string; today: string }) {
+  const categories = useCategories()
+  const page = useUi((ui) => ui.day) ?? today
   return (
     <Frame title={draft.note ? `What is “${draft.note}”?` : "Which category?"}>
       <p className="mb-2 text-center text-small text-muted">
-        Tally guessed {CATEGORIES[draft.category]}. Tap the right one to save {formatPeso(draft.amount)}.
+        Tally guessed {categories.get(keyOf(draft)).name}. Tap the right one to save {formatPeso(draft.amount)}.
       </p>
       <CategoryList
-        value={isExpenseId(draft.category) ? draft.category : undefined}
-        onPick={(category) => {
-          writeLine("")
+        value={isExpenseId(draft.category) ? keyOf(draft) : undefined}
+        onPick={(key) => {
+          const { own: _, ...rest } = draft
+          clearLine()
           closeSheet()
-          saveReading({ kind: "entry", date, draft: { ...draft, category, parts: undefined } }, date)
+          saveReading({ kind: "entry", date, draft: { ...rest, ...filedUnder(key, categories), parts: undefined } }, page)
         }}
       />
     </Frame>
   )
 }
 
-/** A month at a glance, opened from the date on Today: what each day cost, and a tap to go there. */
-export function CalendarSheet({ data, today }: { data: Data; today: string }) {
+/** A month at a glance, opened from the date on Today or from a month on Insights: what each day cost, and a tap to go there. */
+export function CalendarSheet({ data, today, start }: { data: Data; today: string; start?: string }) {
   const day = useUi((ui) => ui.day) ?? today
-  const [month, setMonth] = useState(monthOf(day))
+  const [month, setMonth] = useState(start ?? monthOf(day))
   const m = monthBook(bookOf(data.entries), month)
   const pick = (date: string) => {
     showDay(date >= today ? null : date)
@@ -58,6 +63,7 @@ export function CalendarSheet({ data, today }: { data: Data; today: string }) {
         </IconButton>
       </div>
       <Heatmap month={m} today={today} selected={day} quiet={data.quiet} onPick={pick} />
+      <p className="mt-2 text-center text-small text-faint">A stronger shade means more spent, bills apart.</p>
     </Frame>
   )
 }

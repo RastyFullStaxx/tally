@@ -1,10 +1,14 @@
 import { CategoryArt } from "@/components/category"
-import { CheckIcon } from "@/components/icons"
+import { RightIcon } from "@/components/icons"
+import { CheckIcon } from "@/components/icons-more"
+import { Select } from "@/components/ui/Field"
+import type { Category } from "@/lib/categories"
 import { cx } from "@/lib/cx"
-import { CATEGORIES, EXPENSES, type ExpenseId } from "@/lib/model"
+import type { ExpenseId } from "@/lib/model"
+import { useCategories } from "@/store/notebook"
 
 /** What goes in each category, short enough to read while picking and in full for the guide. */
-export const CATEGORY_HELP: Record<ExpenseId, [short: string, full: string]> = {
+const HELP: Record<ExpenseId, [short: string, full: string]> = {
   food: ["Meals, snacks, coffee, delivery", "Eaten or drunk right away: meals, snacks, coffee, milk tea, delivery"],
   bills: ["Rent, electricity, load, subscriptions", "Paid regularly: rent, electricity, water, internet, load, subscriptions"],
   groceries: ["Rice, meat, veggies, soap, pet food", "Kept at home: rice, meat, veggies, eggs, soap, shampoo, pet food"],
@@ -14,48 +18,46 @@ export const CATEGORY_HELP: Record<ExpenseId, [short: string, full: string]> = {
   health: ["Medicine, doctor, vitamins, gym", "Your body: medicine, doctor, dentist, vitamins, gym"],
   other: ["Only when nothing above fits", "Only when nothing above fits"],
 }
+const helpFor = (c: Category, full: boolean) => (c.own ? "Your own" : HELP[c.base][full ? 1 : 0])
 
-/** Every category with what goes in it, all in view: one read, one tap. */
-export function CategoryList({ value, onPick }: { value?: ExpenseId; onPick?: (category: ExpenseId) => void }) {
+/** Every category with what goes in it, all in view: one read, one tap. `guide` lists the unused ones too. */
+export function CategoryList({ value, onPick, guide }: { value?: string; onPick: (key: string) => void; guide?: boolean }) {
+  const { all, shown } = useCategories()
   return (
     <ul className="-mx-2">
-      {EXPENSES.map((c) => {
-        const row = (
-          <>
-            <CategoryArt category={c} size={34} />
+      {(guide ? all : shown).map((c) => (
+        <li key={c.key}>
+          <button
+            type="button"
+            aria-pressed={guide ? undefined : value === c.key}
+            onClick={() => onPick(c.key)}
+            className={cx("flex min-h-13 w-full items-center gap-3 rounded-control px-2 py-1.5 text-left transition-colors active:bg-press", value === c.key && "bg-press")}
+          >
+            <CategoryArt category={c.key} size={34} />
             <span className="min-w-0 flex-1">
-              <span className="block text-row font-medium">{CATEGORIES[c]}</span>
-              <span className="block text-small text-muted">{CATEGORY_HELP[c][onPick ? 0 : 1]}</span>
+              <span className="block text-row font-medium">{c.name}</span>
+              <span className="block text-small text-muted">{c.hidden ? "Not in use" : helpFor(c, !!guide)}</span>
             </span>
-            {value === c && <CheckIcon className="size-5 shrink-0 text-gold" />}
-          </>
-        )
-        const shape = "flex min-h-13 w-full items-center gap-3 rounded-control px-2 py-1.5 text-left"
-        return (
-          <li key={c}>
-            {onPick ? (
-              <button type="button" aria-pressed={value === c} onClick={() => onPick(c)} className={cx(shape, "transition-colors active:bg-press", value === c && "bg-press")}>
-                {row}
-              </button>
-            ) : (
-              <div className={shape}>{row}</div>
-            )}
-          </li>
-        )
-      })}
+            {value === c.key && <CheckIcon className="size-5 shrink-0 text-gold" />}
+            {guide && <RightIcon className="size-4 shrink-0 text-faint" />}
+          </button>
+        </li>
+      ))}
     </ul>
   )
 }
 
 /** The phone's own picker, for a category inside a row. */
-export function CategorySelect({ label, value, onChange, options = EXPENSES }: { label: string; value: ExpenseId; onChange: (category: ExpenseId) => void; options?: readonly ExpenseId[] }) {
+export function CategorySelect({ label, value, onChange, options }: { label: string; value: string; onChange: (key: string) => void; options?: readonly string[] }) {
+  const { shown, get } = useCategories()
+  const keys = options ?? [...new Set([...shown.map((c) => c.key), value])]
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as ExpenseId)} className="h-11 min-w-0 flex-1 appearance-none truncate rounded-control bg-press px-3 text-ink">
-      {options.map((c) => (
-        <option key={c} value={c}>
-          {CATEGORIES[c]}
+    <Select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="flex-[1_1_6rem]">
+      {keys.map((key) => (
+        <option key={key} value={key}>
+          {get(key).name}
         </option>
       ))}
-    </select>
+    </Select>
   )
 }

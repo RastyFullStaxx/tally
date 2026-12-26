@@ -11,7 +11,7 @@ import { cx } from "@/lib/cx"
 import { Today } from "@/screens/Today"
 import { catMoves, helpSeen, markHelpSeen } from "@/store/device"
 import { useNotebook } from "@/store/notebook"
-import { openSheet, useUi } from "@/store/ui"
+import { closeSheet, forgetSheet, openSheet, say, useUi } from "@/store/ui"
 
 const Budget = lazy(() => loadScreens().then((m) => ({ default: m.Budget })))
 const Insights = lazy(() => loadScreens().then((m) => ({ default: m.Insights })))
@@ -26,15 +26,21 @@ const Skeleton = () => (
   </div>
 )
 
-/** A part that couldn't load or broke takes only itself down. Entries are saved before anything else happens. */
-class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+/**
+ * A part that couldn't load or broke takes only itself down. Entries are saved before anything else happens. With `onFail`
+ * the part has no place on the page to say so, and whoever put it there does.
+ */
+class Boundary extends Component<{ children: ReactNode; onFail?: () => void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() {
     return { failed: true }
   }
+  componentDidCatch() {
+    this.props.onFail?.()
+  }
   render() {
     if (!this.state.failed) return this.props.children
-    return (
+    return this.props.onFail ? null : (
       <div role="alert" className="mx-4 mt-20 rounded-card bg-card p-4">
         <p className="text-body font-semibold">This part didn't open</p>
         <p className="mt-0.5 text-row text-muted">Your entries are safe.</p>
@@ -45,6 +51,13 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
       </div>
     )
   }
+}
+
+/** Puts a sheet that failed away, so messages show on the page again and the next tap gets a fresh start. */
+function sheetFailed() {
+  closeSheet()
+  forgetSheet()
+  say("This part didn't open. Your entries are safe.", { label: "Try again", run: () => location.reload() }, 10_000)
 }
 
 export function App() {
@@ -67,8 +80,8 @@ export function App() {
   useEffect(() => {
     if (!notebook.ready || helpSeen()) return
     markHelpSeen()
-    if (!data.entries.length && !notebook.problem) openSheet({ kind: "help" })
-  }, [notebook.ready, notebook.problem, data.entries.length])
+    if (!data.entries.length && !notebook.aside) openSheet({ kind: "help", first: true })
+  }, [notebook.ready, notebook.aside, data.entries.length])
 
   return (
     <div
@@ -91,7 +104,7 @@ export function App() {
       <TabBar hidden={typing && keyboard} />
       <NoticeBar />
       {sheet && (
-        <Boundary>
+        <Boundary onFail={sheetFailed}>
           <Suspense fallback={null}>
             <SheetHost data={data} today={today} />
           </Suspense>

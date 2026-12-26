@@ -1,7 +1,7 @@
 // One sync: read the copy in the account, merge it with the notebook on this phone, keep the result here, then send it
 // back. The phone stays the source of truth. Whatever goes wrong on the way, what's on the phone is still there and the
 // next sync carries on from it. Nothing here knows who stores the copy or how it's sealed.
-import { merge, readData } from "../lib/merge.ts"
+import { changed, merge, readData } from "../lib/merge.ts"
 import { isEmpty, type Data } from "../lib/model.ts"
 
 /** Where the copy lives. `push` replaces version `base` and nothing else; null means "only if there's no copy yet". */
@@ -30,18 +30,16 @@ const kept = (raw: unknown, read: unknown): boolean =>
   raw && typeof raw === "object" ? Object.entries(raw).every(([key, value]) => kept(value, (read as Record<string, unknown> | undefined)?.[key])) : raw === read
 
 /**
- * The notebook inside a copy. It must come through whole: a phone still on an older build would drop what it doesn't know
- * and then send the rest back over it.
+ * The notebook inside a copy. It must come through whole. Fields this version doesn't know do, but an entry it can't read
+ * would be missing from every figure here, so then the copy is left for a newer version.
  */
 function readCopy(raw: unknown): Data {
   const data = readData(raw)?.data
   if (!data) throw new Error("The copy in your account isn't a Tally notebook.")
-  if (!kept(raw, data)) throw new Error("The copy in your account was made by a newer Tally. Update the app on this phone first.")
+  // What an older version set aside is still in there, or has become an entry again.
+  if (!kept({ ...(raw as object), unread: data.unread }, data)) throw new Error("The copy in your account was made by a newer Tally. Update the app on this phone first.")
   return data
 }
-
-/** Whether merging `from` into `to` changed it. Merging a copy with itself puts it in the same form without adding anything. */
-const changed = (to: Data, merged: Data) => JSON.stringify(merged) !== JSON.stringify(merge(to, to))
 
 /** Syncs once. Rejects when the remote does (offline, signed out), with the notebook here untouched or already merged. */
 export async function syncOnce({ local, save, remote, seal, open }: Options): Promise<Outcome> {

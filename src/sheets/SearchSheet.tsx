@@ -2,35 +2,48 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 
 import { Cat } from "@/components/Cat"
 import { EntryRow } from "@/components/EntryRow"
-import { CloseIcon, HistoryIcon, SearchIcon } from "@/components/icons"
+import { CloseIcon, SearchIcon } from "@/components/icons"
+import { HistoryIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
-import { dayLabel, monthName, monthOf } from "@/lib/dates"
+import { bookOf } from "@/lib/book"
+import { dayLabel, monthName, monthOf, shortDate } from "@/lib/dates"
 import { count, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { CATEGORIES, type Data } from "@/lib/model"
-import { search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
+import type { Categories } from "@/lib/categories"
+import { fromSavings, paidOfMine, type Data } from "@/lib/model"
+import { inOrder, search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
 import { Frame } from "@/sheets/Frame"
 import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
+import { useCategories } from "@/store/notebook"
 import { openSheet } from "@/store/ui"
 
 // Kept while the app runs, so opening a result and coming back finds the same list.
 let left: { text: string; tokens: Token[] } = { text: "", tokens: [] }
 const PAGE = 60
 
-const nameOf = (t: Token) =>
-  t.kind === "category" ? CATEGORIES[t.category] : t.kind === "person" ? t.name : t.kind === "type" ? { refund: "Money back", shared: "Shared", split: "Split" }[t.type] : t.label
+const labelOf = (t: Token, categories: Categories) =>
+  t.kind === "category"
+    ? categories.get(t.category).name
+    : t.kind === "person"
+      ? t.name
+      : t.kind === "type"
+        ? { refund: "Money back", shared: "Shared", split: "Split", drawn: "From savings" }[t.type]
+        : t.label
 
 /** Every entry ever logged. Type what you remember of it, or tap a filter; all of them have to fit. */
-export function SearchSheet({ data, today, start }: { data: Data; today: string; start?: string }) {
+export function SearchSheet({ data, today, start, category }: { data: Data; today: string; start?: string; category?: string }) {
+  const categories = useCategories()
+  const nameOf = (t: Token) => labelOf(t, categories)
   const [text, setText] = useState(start ?? left.text)
-  const [tokens, setTokens] = useState<Token[]>(start === undefined ? left.tokens : [])
+  const [tokens, setTokens] = useState<Token[]>(category ? [{ kind: "category", category }] : start === undefined ? left.tokens : [])
   const [shown, setShown] = useState(PAGE)
+  const [byAmount, setByAmount] = useState(false)
   const [recent, setRecent] = useState(recentSearches)
   const input = useRef<HTMLInputElement>(null)
   // Typing stays instant on a long history: the list catches up a beat later.
   const typed = useDeferredValue(text)
   const active = typed.trim() !== "" || tokens.length > 0
-  const found = useMemo(() => (active ? search(data.entries, typed, tokens, today) : null), [data.entries, typed, tokens, today, active])
-  const ideas = useMemo(() => suggest(data.entries, typed, today), [data.entries, typed, today])
+  const found = useMemo(() => (active ? search(data.entries, typed, tokens, today, categories, data.goals) : null), [data.entries, data.goals, typed, tokens, today, categories, active])
+  const ideas = useMemo(() => suggest(data.entries, typed, today, categories, data.goals), [data.entries, data.goals, typed, today, categories])
 
   useEffect(() => {
     left = { text, tokens }
@@ -51,15 +64,26 @@ export function SearchSheet({ data, today, start }: { data: Data; today: string;
     openSheet({ kind: "entry", entry: hit.entry })
   }
 
+  // Bought all the same, and not out of any month's budget.
+  const paid = useMemo(() => {
+    const hits = found?.hits.filter((hit) => fromSavings(hit.entry)) ?? []
+    if (!hits.length) return 0
+    // Of one part of a receipt, it's what the Book left out of that category.
+    const spent = new Map(bookOf(data.entries).spends.map((s) => [`${s.id} ${s.category}`, s.amount]))
+    return hits.reduce((n, { entry, part, amount }) => n + (part ? amount - (spent.get(`${entry.id} ${part}`) ?? 0) : paidOfMine(entry)), 0)
+  }, [found, data.entries])
   const months = useMemo(() => {
+    const all = found?.hits ?? []
+    // By amount there are no months to put them under: it's one list.
+    if (found?.order || byAmount) return [{ month: null, hits: (found?.order ? all : inOrder(all, "big")).slice(0, shown) }]
     // The best matches come first, so the same month can turn up again further down: one heading holds them all.
     const groups = new Map<string, Hit[]>()
-    for (const hit of found?.hits.slice(0, shown) ?? []) {
+    for (const hit of all.slice(0, shown)) {
       const month = monthOf(hit.entry.date)
       groups.set(month, [...(groups.get(month) ?? []), hit])
     }
     return [...groups].map(([month, hits]) => ({ month, hits })).sort((a, b) => (a.month < b.month ? 1 : -1))
-  }, [found, shown])
+  }, [found, shown, byAmount])
 
   return (
     <Frame title="Search" tall>
@@ -166,38 +190,53 @@ export function SearchSheet({ data, today, start }: { data: Data; today: string;
       {found && (
         <>
           <div aria-live="polite" className="pt-1 pb-2 text-small text-muted money">
+            {found.ignored.length > 0 && <p>Nothing has “{found.ignored.join("”, “")}”, so it was left out</p>}
             {found.corrected && found.hits.length > 0 && (
               <p>
                 Showing <span className="font-medium text-ink">{found.corrected}</span>
               </p>
             )}
             {found.hits.length > 0 && (
-              <p>
-                {[
-                  count(found.hits.length, "entry", "entries"),
-                  found.spent && `${formatPeso(found.spent)} spent`,
-                  found.hits.length > 1 && found.average > 0 && `about ${pesos(found.average)} each`,
-                  found.income && `${formatPeso(found.income)} in`,
-                  found.saved && `${formatPeso(found.saved)} saved`,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p>
+                  {[
+                    count(found.hits.length, "entry", "entries"),
+                    found.spent && `${formatPeso(found.spent)} spent${paid ? `, ${formatPeso(paid)} of it from savings` : ""}`,
+                    found.hits.length > 1 && found.average > 0 && `about ${pesos(found.average)} each`,
+                    found.income && `${formatPeso(found.income)} in`,
+                    found.saved && `${formatPeso(found.saved)} saved`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                </p>
+                {found.hits.length > 2 && !found.order && (
+                  <Button kind="plain" size="small" className="-mr-3 shrink-0" onClick={() => setByAmount(!byAmount)}>
+                    {byAmount ? "Newest first" : "Biggest first"}
+                  </Button>
+                )}
+              </div>
             )}
           </div>
           {months.map(({ month, hits }) => (
-            <section key={month} aria-label={`${monthName(month)} ${month.slice(0, 4)}`}>
-              <h3 className="border-b border-rule pt-2 pb-1 text-small font-medium text-muted">
-                {monthName(month)} {month.slice(0, 4)}
-              </h3>
+            <section key={month} aria-label={month ? `${monthName(month)} ${month.slice(0, 4)}` : "By amount"}>
+              {month && (
+                <h3 className="border-b border-rule pt-2 pb-1 text-small font-medium text-muted">
+                  {monthName(month)} {month.slice(0, 4)}
+                </h3>
+              )}
               <ul>
                 {hits.map((hit) => (
                   <li key={hit.entry.id} className="border-b border-rule">
                     <EntryRow
                       entry={hit.entry}
                       onOpen={() => open(hit)}
-                      lead={<span className="w-12 shrink-0 text-small text-faint money">{dayLabel(hit.entry.date)}</span>}
-                      {...(hit.part ? { amount: formatPeso(hit.amount), note: `${CATEGORIES[hit.part]} part of ${formatPeso(hit.entry.amount)}` } : {})}
+                      lead={
+                        <span className="w-12 shrink-0 text-small text-faint money">
+                          {month ? dayLabel(hit.entry.date) : shortDate(hit.entry.date)}
+                          {!month && hit.entry.date.slice(0, 4) !== today.slice(0, 4) && <span className="block">{hit.entry.date.slice(0, 4)}</span>}
+                        </span>
+                      }
+                      {...(hit.part ? { amount: formatPeso(hit.amount), note: `${categories.get(hit.part).name} part of ${formatPeso(hit.entry.amount)}` } : {})}
                     />
                   </li>
                 ))}
@@ -206,7 +245,7 @@ export function SearchSheet({ data, today, start }: { data: Data; today: string;
           ))}
           {found.hits.length > shown && (
             <Button kind="quiet" full className="mt-3" onClick={() => setShown(shown + PAGE * 3)}>
-              Show older ones
+              {found.order || byAmount ? "Show more" : "Show older ones"}
             </Button>
           )}
           {!found.hits.length && <Nothing title="Nothing matches" text={tokens.length ? "Try removing a filter." : "Try part of a word, an amount like 245, or a month."} />}

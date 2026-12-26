@@ -3,13 +3,13 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { bookOf, monthBook } from "../src/lib/book.ts"
+import { bookOf, monthBook, spentOn } from "../src/lib/book.ts"
 import { budgetFor, budgetPlan, carryInto, leftFrom, setBudget } from "../src/lib/budget.ts"
 import { cashNow, savingsNow, unlogged } from "../src/lib/cash.ts"
 import { dayLine } from "../src/lib/day.ts"
-import { addEntries, editEntry } from "../src/lib/ledger.ts"
+import { addEntries, editEntry, logMissing, withCheck } from "../src/lib/ledger.ts"
 import { peopleOf, payback } from "../src/lib/people.ts"
-import type { Data, Entry } from "../src/lib/model.ts"
+import type { Data, Entry, PlannedBill } from "../src/lib/model.ts"
 
 let seq = 0
 const entry = (date: string, pesos: number, note = "lunch", extra: Partial<Entry> = {}): Entry => ({
@@ -33,6 +33,8 @@ test("changing the budget never rewrites the months before", () => {
     [undefined, 1000000, 500000, 500000]
   )
   assert.equal(data.budget, 500000, "older builds read this one")
+  const planned = setBudget(book([], { budget: 1000000 }), "2027-01", 500000, undefined, 1)
+  assert.equal(budgetFor(planned, "2026-12")?.amount, 1000000, "also before anything is written down")
   data = setBudget(data, "2026-12", 0, undefined, 2)
   assert.equal(budgetFor(data, "2026-12"), null, "removing it starts that month")
   assert.equal(budgetFor(data, "2026-11")?.amount, 500000)
@@ -122,7 +124,10 @@ test("the Book counts your share, in the right category, once", () => {
   ]
   const m = monthBook(bookOf(entries), "2026-12")
   assert.deepEqual([m.spent, m.income, m.saved], [190000, 2000000, 100000])
-  assert.deepEqual([m.byCategory.groceries, m.byCategory.health, m.byCategory.food, m.byCategory.shopping, m.byCategory.other], [150000, 50000, 40000, -50000, 0])
+  assert.deepEqual(
+    ["groceries", "health", "food", "shopping", "other"].map((c) => spentOn(m, c)),
+    [150000, 50000, 40000, -50000, 0]
+  )
   assert.equal(
     m.daily.reduce((a, b) => a + b, 0),
     m.spent
@@ -169,8 +174,63 @@ test("the figure on Today always means what's left for today", () => {
   const spent = (pesos: number) => dayLine(book([entry("2026-12-01", 100), entry("2026-12-12", pesos)], { budget: 1010000 }), "2026-12-12", "2026-12-12")
   assert.deepEqual([spent(200).main, spent(200).amount], ["left for today", "₱300"])
   const past = spent(1450)
-  assert.deepEqual([past.main, past.amount, past.tone], ["left for today", "₱0", "plain"])
+  assert.deepEqual([past.main, past.amount, past.over], ["left for today", "₱0", undefined])
   assert.equal(past.detail, "₱950 past it. ₱450 a day from tomorrow still works")
+})
+
+test("money back is shared over the days left, not handed to today", () => {
+  const plain = book([entry("2026-12-01", 100), entry("2026-12-12", 200)], { budget: 1010000 })
+  const refund = entry("2026-12-12", 2000, "refund shopee", { category: "shopping", income: true })
+  const back = { ...plain, entries: [...plain.entries, refund] }
+  const plan = (data: Data) => budgetPlan(data, "2026-12", "2026-12-12")!
+  assert.equal(plan(back).perDay - plan(plain).perDay, 10000, "₱2,000 over 20 days")
+  assert.deepEqual([dayLine(plain, "2026-12-12", "2026-12-12").amount, dayLine(back, "2026-12-12", "2026-12-12").amount], ["₱300", "₱400"])
+})
+
+test("something bought and refunded the same day costs the day nothing", () => {
+  const plain = book([entry("2026-12-01", 100), entry("2026-12-12", 200)], { budget: 1010000 })
+  const order = [entry("2026-12-12", 3000, "lazada", { category: "shopping" }), entry("2026-12-12", 3000, "refund lazada", { category: "shopping", income: true })]
+  const at = (entries: Entry[]) => dayLine({ ...plain, entries: [...plain.entries, ...entries] }, "2026-12-12", "2026-12-12")
+  assert.deepEqual(at(order), at([]))
+  assert.equal(at([order[0], { ...order[1], amount: 100000 }]).amount, "₱0", "₱2,000 of it was still spent")
+})
+
+test("a past day is held against a usual day with its bills apart", () => {
+  const lunches = Array.from({ length: 12 }, (_, i) => entry(`2026-11-${10 + i}`, 200))
+  const on = (...extra: Entry[]) => dayLine(book([...lunches, ...extra]), "2026-12-05", "2026-12-10")
+  const rent = entry("2026-12-05", 6500, "rent", { category: "bills" })
+  assert.deepEqual([on(entry("2026-12-05", 200), rent).amount, on(entry("2026-12-05", 200), rent).detail], ["₱6,700", "About a usual day"])
+  assert.equal(on(rent).detail, "Bills only")
+  const refund = entry("2026-12-05", 500, "refund lazada", { category: "shopping", income: true })
+  assert.deepEqual([on(refund).amount, on(refund).main, on(refund).detail], ["₱500", "came back", "Nothing spent"])
+  assert.equal(on(refund, entry("2026-12-05", 200)).detail, "After ₱200 spent")
+  assert.equal(on(refund, entry("2026-12-05", 500, "lazada", { category: "shopping" })).detail, "Nothing spent in the end")
+  assert.equal(on(entry("2026-12-05", 45000, "laptop", { category: "shopping", goal: "" })).detail, "Paid from savings")
+  assert.equal(on(entry("2026-12-05", 600), rent).detail, "About 3 times a usual day")
+})
+
+test("over the budget, Today still has a figure to hold to: one of your own light days", () => {
+  const days = [150, 200, 250, 300, 350, 400, 3000].map((pesos, i) => entry(`2026-12-0${i + 1}`, pesos))
+  const rent = entry("2026-12-02", 6500, "rent", { category: "bills" })
+  const at = (entries: Entry[]) => dayLine(book(entries, { budget: 1000000 }), "2026-12-12", "2026-12-12")
+  const over = at([...days, rent])
+  assert.deepEqual([over.amount, over.main, over.over, over.detail], ["₱200", "left for a light day", "₱1,150 over", "December's budget, 20 days to go"])
+  assert.equal(at([...days, rent, entry("2026-12-12", 60)]).amount, "₱140", "what today already took comes off it")
+  assert.equal(at([...days, rent, entry("2026-12-12", 900)]).amount, "₱0")
+  // Too few days to know a light one: the figure keeps its plain meaning.
+  const early = at([entry("2026-12-10", 11000)])
+  assert.deepEqual([early.amount, early.main, early.over], ["₱0", "left for today", "₱1,000 over"])
+})
+
+test("a budget changed for one month alone leaves the next one as it was", () => {
+  const before = setBudget(book([entry("2026-10-05", 100)]), "2026-10", 3400000, { food: 800000, shopping: 500000 }, 1)
+  const kept = budgetFor(before, "2027-01")!
+  const moved = setBudget(before, "2026-12", 3400000, { food: 900000, shopping: 400000 }, 2)
+  const once = setBudget(moved, "2027-01", kept.amount, kept.limits, 2)
+  assert.deepEqual(
+    ["2026-11", "2026-12", "2027-01", "2027-02"].map((m) => budgetFor(once, m)?.limits?.food),
+    [800000, 900000, 800000, 800000]
+  )
 })
 
 test("an entry typed after a balance comes off it, even if the clock was set back", () => {
@@ -179,4 +239,39 @@ test("an entry typed after a balance comes off it, even if the clock was set bac
   const after = addEntries(data, [typed])
   assert.equal(cashNow(after, "2026-12-10").amount, 88000)
   assert.equal(cashNow(editEntry(after, { ...typed, amount: 20000 }, 9_000), "2026-12-10").amount, 80000, "and after an edit")
+})
+
+test("the balance typed last is the one that counts, even if the clock was set back", () => {
+  const check = (id: string, at: number, pesos: number, of: "cash" | "savings" = "cash") => ({ id, of, date: "2026-12-10", at, amount: pesos * 100 })
+  const first = addEntries(withCheck(book([]), check("a", 10_000, 10000)), [{ ...entry("2026-12-10", 500), createdAt: 11_000 }])
+  const second = withCheck(first, check("b", 4_000, 8000))
+  assert.equal(cashNow(second, "2026-12-10").amount, 800000, "and the lunch before it is already in it")
+  assert.equal(cashNow(addEntries(second, [{ ...entry("2026-12-10", 50), createdAt: 5_000 }]), "2026-12-10").amount, 795000)
+  const both = withCheck(second, check("c", 4_000, 300, "savings"))
+  assert.deepEqual([cashNow(both, "2026-12-10").amount, savingsNow(both, "2026-12-10").amount], [800000, 30000])
+})
+
+test("logging what a balance found missing doesn't take it off twice", () => {
+  const check = { id: "b", of: "cash" as const, date: "2026-12-10", at: 20_000, amount: 850000 }
+  const before = addEntries(withCheck(book([]), { ...check, id: "a", at: 10_000, amount: 1000000 }), [{ ...entry("2026-12-10", 500), createdAt: 11_000 }])
+  assert.equal(unlogged(before, check, "2026-12-10"), 100000)
+  const missing = { ...entry("2026-12-10", 1000, "not logged"), createdAt: 25_000 }
+  const typed = addEntries(withCheck(before, check), [{ ...entry("2026-12-10", 50), createdAt: 21_000 }])
+  const after = logMissing(typed, missing, "b")
+  assert.equal(cashNow(after, "2026-12-10").amount, 845000)
+  assert.equal(monthBook(bookOf(after.entries), "2026-12").spent, 155000, "and it's in the month's spending")
+})
+
+test("what a day can take leaves room for the bills to come, the likely ones too", () => {
+  const rent: PlannedBill = { id: "r", name: "Rent", amount: 600000, category: "bills", every: "month", from: "2026-12-28", at: 1 }
+  const days = Array.from({ length: 16 }, (_, i) => entry(`2026-12-${String(i + 1).padStart(2, "0")}`, 300))
+  const seen = ["2026-10-28", "2026-11-28"].map((d) => entry(d, 6000, "rent", { category: "bills" }))
+  const says = (budget: number, extra: Partial<Data> = {}, more: Entry[] = []) => dayLine(book([...days, ...more], { budget: budget * 100, ...extra }), "2026-12-16", "2026-12-16").detail
+  const feast = entry("2026-12-16", 600, "samgyup")
+  assert.equal(says(16500, { planned: [rent] }, [feast]), "₱525 past it. ₱340 a day from tomorrow still works")
+  assert.equal(says(16500, {}, [feast, ...seen]), "₱525 past it. ₱340 a day from tomorrow still works", "seen twice, it's likely enough to keep money for")
+  assert.equal(says(12000, { planned: [rent] }), "₱206 past it. ₱7,200 left in December, ₱6,000 of it for bills", "₱80 is less than any day of yours")
+  assert.equal(says(10000, { planned: [rent] }), "₱5,200 left in December, and ₱6,000 of bills to come")
+  assert.equal(says(10000, {}, seen), "₱5,200 left in December, and ₱6,000 of likely bills to come")
+  assert.equal(says(4920), "₱274 past it. ₱120 left in December", "₱8 a day isn't something to say works")
 })

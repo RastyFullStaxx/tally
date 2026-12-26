@@ -1,36 +1,39 @@
 // What this month will come to: what's spent, the bills still to come, and everyday spending at its daily rate for the
 // days left, with a range that should hold 8 times in 10. Measured with `npm run eval:forecast`.
-import { dueTotal, middle, paymentOf, type Bill } from "./bills.ts"
-import { between, bookOf, monthBook } from "./book.ts"
+import { comingBills, dueThisMonth, middle, type Bill } from "./bills.ts"
+import { bookOf, monthBook, total } from "./book.ts"
 import { dayNumber, dayOf, daysIn, fromDayNumber, monthOf, shiftMonth } from "./dates.ts"
 import type { Data } from "./model.ts"
+import { everydaysOf, loggedOn, MONTH, ONE_OFF, type Days } from "./needs.ts"
 
 /** How much of the last 28 days is written down. A day marked quiet counts: it's a zero, not a gap. */
 export type Completeness = { days: number; logged: number; share: number }
 
 export type Forecast = {
   spent: number
-  due: number // bills still to come
+  due: number // bills still to come, the likely ones included, less what their goals pay
+  likely: number // of those, the ones Tally hasn't seen often enough to be sure of
   rate: number // everyday spending a day
+  once: number // something new today that costs more than this counts once, and doesn't move the rate
   total: number
   low: number
   high: number
+  warm: number // what December adds to everyday spending, as a part of it: 0.15 is 15% more
   trust: "range" | "point" | "none" // how much of it can be shown: the range, the total alone, or nothing yet
 }
 
-const MONTH = 28 // four weeks, so every weekday counts the same
-const ONE_OFF = 2.5 // a big buy is over 2.5 times a usual day
+/**
+ * The part of the last 4 weeks that has to be logged for a forecast at all, and before it may say a month is under
+ * budget. Forgotten days can only add spending, so "over" holds with fewer.
+ */
+export const ENOUGH_DAYS = 0.5
+export const MOST_DAYS = 0.8
 const LEAN = 14 // how many days' worth of the last 4 weeks the rate leans on
-const HISTORY = 400 // days looked at: a year of finished months, and the 4 weeks before them
+/** Households here spend 15 to 18% more from October to December than in the three months before (PSA, 2017 to 2025). */
+const DECEMBER = 0.15
 
 const sum = (xs: readonly number[]) => xs.reduce((n, x) => n + x, 0)
 const mean = (xs: readonly number[]) => sum(xs) / xs.length
-
-function loggedOn(data: Data): (date: string) => boolean {
-  const { logged } = bookOf(data.entries)
-  const quiet = new Set(data.quiet)
-  return (date) => logged.has(date) || quiet.has(date)
-}
 
 /** The last 28 days, or the days since the first entry. Today only counts once something is logged: it isn't over. */
 export function completeness(data: Data, today: string): Completeness {
@@ -44,36 +47,10 @@ export function completeness(data: Data, today: string): Completeness {
   return { days, logged, share: logged / days }
 }
 
-/** Everyday spending, day by day up to today. Bills are left out: they come on their own dates. */
-type Days = {
-  start: number // the day number of index 0
-  spent: number[]
-  logged: boolean[]
-  // Money that may be a one-off: something not bought in the 4 weeks before, or a refund.
-  fresh: { at: number; amount: number }[]
-}
-
-function everyday(data: Data, today: string, bills: readonly Bill[]): Days {
-  const book = bookOf(data.entries)
-  const end = dayNumber(today)
-  const start = book.first && book.first <= today ? Math.max(dayNumber(book.first), end - HISTORY) : end
-  const isLogged = loggedOn(data)
-  const spent = new Array<number>(end - start + 1).fill(0)
-  const logged = spent.map((_, i) => isLogged(fromDayNumber(start + i)))
-  const fresh: Days["fresh"] = []
-  const pays = bills.map(paymentOf)
-  const seen = new Map<string, { at: number; isNew: boolean }>()
-  for (const s of between(book.spends, fromDayNumber(start), today)) {
-    if (s.category === "bills" || pays.some((is) => is(s))) continue
-    const at = Math.min(dayNumber(s.date) - start, spent.length - 1)
-    const before = seen.get(s.item)
-    const isNew = !before || (before.at === at ? before.isNew : at - before.at > MONTH)
-    spent[at] += s.amount
-    if (isNew || s.amount < 0) fresh.push({ at, amount: s.amount })
-    seen.set(s.item, { at, isNew })
-  }
-  return { start, spent, logged, fresh }
-}
+/** Whether the 4 weeks before a day are logged well enough to lean on: at least half of them. */
+const isSteady = ({ logged }: Days, at: number) => at >= MONTH && logged.slice(at - MONTH, at).filter(Boolean).length >= MONTH / 2
+/** From when a day's usual spending is read: the 4 weeks before it, or else its own month. */
+const usualFrom = (days: Days, at: number, day: number) => (isSteady(days, at) ? at - MONTH : Math.max(0, at - day + 1))
 
 /**
  * Everyday spending per day, as it looked on day `at`, the `day`th of its month:
@@ -82,17 +59,21 @@ function everyday(data: Data, today: string, bills: readonly Bill[]): Days {
  * - **It leans on the last 4 weeks**, as if they were 14 more days of this month, so a payday splurge on the 1st doesn't
  *   set the pace. Only when half of those days are logged: a gap isn't a day without spending.
  */
-function rateOn({ spent, logged, fresh }: Days, at: number, day: number): number {
+function rateOn(days: Days, at: number, day: number, most = Infinity): number {
+  const { spent, fresh } = days
   const first = Math.max(0, at - day + 1)
   const from = at - MONTH
-  const steady = from >= 0 && logged.slice(from, at).filter(Boolean).length >= MONTH / 2
-  const usual = middle(spent.slice(steady ? from : first, at + 1))
+  const steady = isSteady(days, at)
+  const usual = middle(spent.slice(usualFrom(days, at, day), at + 1))
   const oneOffs = usual > 0 ? fresh.filter((f) => Math.abs(f.amount) > usual * ONE_OFF) : []
   const ongoing = (a: number, b: number) => sum(spent.slice(a, b)) - oneOffs.reduce((n, f) => (f.at >= a && f.at < b ? n + f.amount : n), 0)
   const month = ongoing(first, at + 1)
-  const days = at - first + 1
-  return Math.max(0, steady ? (month + (LEAN * ongoing(from, at)) / MONTH) / (days + LEAN) : month / days)
+  const gone = at - first + 1
+  return Math.max(0, steady ? (month + LEAN * Math.min(most, ongoing(from, at) / MONTH)) / (gone + LEAN) : month / gone)
 }
+
+/** The most something new can cost on a day and still count as everyday, going by the days before it. */
+const mostEveryday = (days: Days, at: number, day: number) => ONE_OFF * middle([...days.spent.slice(usualFrom(days, at, day), at), Infinity]) || Infinity
 
 /**
  * How much spending jumps around by chance, as the variance of one day next to the rate. It's read from how much each of
@@ -130,20 +111,53 @@ function strayMonths(days: Days, today: string): number {
   return Math.min(0.36, (4 * 0.0625 + sum(strays)) / (4 + strays.length))
 }
 
+/** Everyday spending a day in a finished month, or null when the log doesn't hold most of it. */
+function everydayIn(days: Days, month: string): number | null {
+  const first = dayNumber(`${month}-01`) - days.start
+  const end = first + daysIn(month)
+  if (first < 0 || end > days.spent.length || days.logged.slice(first, end).filter(Boolean).length < daysIn(month) * 0.6) return null
+  return mean(days.spent.slice(first, end))
+}
+
+/** A December's everyday spending a day, and the middle of the three months before it. Null without those. */
+function decemberOf(days: Days, month: string): { then: number; before: number } | null {
+  const then = everydayIn(days, month)
+  const before = [1, 2, 3].map((k) => everydayIn(days, shiftMonth(month, -k))).filter((n): n is number => !!n)
+  return then === null || !before.length ? null : { then, before: middle(before) }
+}
+/** What December adds to everyday spending: what it added for you last year, halfway to what it adds for most people. */
+function december(days: Days, month: string): number {
+  if (!month.endsWith("-12")) return 0
+  const last = decemberOf(days, shiftMonth(month, -12))
+  return last ? Math.min(0.6, Math.max(0, (last.then / last.before - 1 + DECEMBER) / 2)) : DECEMBER
+}
+/**
+ * The most the last 4 weeks say about a day of this month. In January they still have December's days in them, so when that
+ * went over the months before it, those are what a day goes back to. A month with one more Saturday in it can differ by a
+ * tenth, so less than what December adds for most people says nothing.
+ */
+function mostADay(days: Days, month: string): number {
+  const last = month.endsWith("-01") ? decemberOf(days, shiftMonth(month, -1)) : null
+  return last && last.then > last.before * (1 + DECEMBER) ? last.before : Infinity
+}
+
 /** The forecast for today's month. `bills` are the ones from `billsOf`. */
 export function forecastMonth(data: Data, today: string, bills: readonly Bill[]): Forecast {
   const book = bookOf(data.entries)
   const month = monthOf(today)
   const day = dayOf(today)
-  const days = everyday(data, today, bills)
+  const days = everydaysOf(data, today, bills)
   const at = days.spent.length - 1
   const { spent } = monthBook(book, month)
-  const due = dueTotal(bills, today)
-  const rate = rateOn(days, at, day)
+  const coming = dueThisMonth(comingBills(data, today), today)
+  const due = total(coming)
+  const likely = total(coming.filter((d) => !d.bill.sure))
+  const rate = rateOn(days, at, day, mostADay(days, month))
   const left = daysIn(month) - day
 
   // What's still to come can't go below zero and has a long upper tail, so its range is log-normal around the middle.
   const rest = rate * left
+  const warm = december(days, month)
   const more = rest + due
   const variance = (rest > 0 ? rest ** 2 * (strayMonths(days, today) + noise(days, at, rate) / left) : 0) + (0.1 * due) ** 2
   const reach = more > 0 ? Math.exp(1.28 * Math.sqrt(Math.log(1 + variance / more ** 2))) : 1
@@ -151,6 +165,10 @@ export function forecastMonth(data: Data, today: string, bills: readonly Bill[])
   // A week of this month, or 4 weeks of history: with less, one lunch would set the whole month.
   const { share } = completeness(data, today)
   const early = at < MONTH && Math.min(day, at + 1) < 7
-  const trust = early || share < 0.5 ? "none" : share < 0.8 ? "point" : "range"
-  return { spent, due, rate: Math.round(rate), total: Math.round(spent + more), low: Math.round(spent + more / reach), high: Math.round(spent + more * reach), trust }
+  // Before two finished months there can be bills nobody has told Tally about, and a range would promise too much.
+  const blind = !bills.length && (!book.first || book.first > `${shiftMonth(month, -2)}-05`)
+  const trust = early || share < ENOUGH_DAYS ? "none" : share < MOST_DAYS || blind ? "point" : "range"
+  // The low end leaves December out, and the high end counts it twice: how much it adds is the least sure part.
+  const [low, high] = [spent + more / reach, spent + (more + rest * warm * 2) * reach]
+  return { spent, due, likely, rate: Math.round(rate), once: mostEveryday(days, at, day), warm, total: Math.round(spent + more + rest * warm), low: Math.round(low), high: Math.round(high), trust }
 }

@@ -152,7 +152,7 @@ test("lending, borrowing and paying back are neither spending nor income", () =>
 test("a date at either end moves the line to that day", () => {
   const at = (text: string) => {
     const r = read(text)
-    return r.kind === "entry" ? [r.date, r.draft.amount, r.draft.note] : r
+    return r.kind === "entry" || r.kind === "later" ? [r.date, r.draft.amount, r.draft.note] : r
   }
   assert.deepEqual(at("yesterday grab 120"), ["2026-12-24", 12000, "grab"])
   assert.deepEqual(at("grab 120 kahapon"), ["2026-12-24", 12000, "grab"])
@@ -161,7 +161,9 @@ test("a date at either end moves the line to that day", () => {
   assert.deepEqual(at("last thursday movie 380"), ["2026-12-24", 38000, "movie"])
   assert.deepEqual(at("dec 20 gifts 1500"), ["2026-12-20", 150000, "gifts"])
   assert.deepEqual(at("gifts 1500 20 dec"), ["2026-12-20", 150000, "gifts"])
-  assert.deepEqual(at("dec 30 party 500"), ["2025-12-30", 50000, "party"], "never in the future")
+  assert.deepEqual(at("dec 30 party 500"), ["2026-12-30", 50000, "party"], "five days ahead, not a year ago")
+  assert.equal(read("dec 30 party 500").kind, "later", "and not spent yet")
+  assert.deepEqual(at("mar 30 party 500"), ["2026-03-30", 50000, "party"], "further off, it's the one gone by")
   assert.deepEqual(at("12/3 load 100"), ["2026-12-03", 10000, "load"])
   assert.deepEqual(at("today lunch 90"), ["2026-12-25", 9000, "lunch"], "said, so it holds on another day's page too")
   assert.deepEqual(at("feb 30 lunch 90"), [null, 9000, "feb 30 lunch"], "not a real date")
@@ -340,6 +342,90 @@ test("a pasted list keeps its days and leaves out its totals", () => {
     ]
   )
   assert.equal(skipped, 1)
+})
+
+test("a pasted line with several prices is several entries", () => {
+  const { readings, skipped } = readLines("lunch 150, coffee 90, total 240\njeep 13 tricycle 20\nload 50\nshopee 599, voucher 50\nDec 23\nlunch 120, sukli 30\ncoffee 90, grab 180 dec 22", { today })
+  assert.deepEqual(
+    readings.map((r) => [r.date, r.draft.note, r.draft.amount / 100]),
+    [
+      [null, "lunch", 150],
+      [null, "coffee", 90],
+      [null, "jeep", 13],
+      [null, "tricycle", 20],
+      [null, "load", 50],
+      [null, "shopee voucher 50", 599],
+      ["2026-12-23", "lunch sukli 30", 120],
+      ["2026-12-22", "coffee", 90],
+      ["2026-12-22", "grab", 180],
+    ]
+  )
+  assert.equal(skipped, 0)
+})
+
+test("a heading that's a period says when the lines under it were", () => {
+  const dates = (heading: string) => readLines(`${heading}\nrent 8000\ncoffee 120 dec 3`, { today }).readings.map((r) => r.date)
+  for (const [heading, date] of [
+    ["Dec 20-22", "2026-12-20"],
+    ["Dec 20 to 22:", "2026-12-20"],
+    ["November", "2026-11-30"],
+    ["Nov 2026", "2026-11-30"],
+    ["December", today],
+    ["This week", today],
+    ["last month -", "2026-11-30"],
+    ["Last week:", "2026-12-20"],
+    ["Dec 16 Wed", "2026-12-16"],
+    ["Dec 14 (Mon)", "2026-12-14"],
+    ["Tuesday, December 15", "2026-12-15"],
+    ["Monday", "2026-12-21"],
+  ])
+    assert.deepEqual(dates(heading), [date, "2026-12-03"], heading)
+  // What's under a month still to come hasn't been spent.
+  assert.deepEqual(dates("January"), ["2026-12-03"])
+})
+
+test("a price beside @ is for a kilo, or a liter of fuel", () => {
+  const reads = (line: string) => {
+    const r = readLine(line, { today })
+    return r.kind === "entry" && r.draft.amount / 100
+  }
+  for (const [line, amount] of [
+    ["chicken 2kg @ 180", 360],
+    ["chicken 1.5 kg @ 180", 270],
+    ["pork 1/2 kilo @ 340", 170],
+    ["diesel 40.5L @ 58.20", 2357.1],
+    ["coke 1.5L @ 75", 75],
+    ["2 coke 1.5L @ 75", 150],
+    ["2 rice 5kg @ 260", 520],
+    ["rice 25 kg @ 1250", 1250],
+    ["rice 5kg 260", 260],
+    ["gas 500 @ 62 8L", 500],
+  ] as const) assert.equal(reads(line), amount, line) // prettier-ignore
+})
+
+test("a pasted list can end in its total, however that's written", () => {
+  const pasted = (text: string) => {
+    const { readings, skipped } = readLines(text, { today })
+    return [readings.map((r) => [r.date, r.draft.note, r.draft.amount / 100]), skipped]
+  }
+  assert.deepEqual(pasted("load 50\nyosi 20\n70 total"), [
+    [
+      [null, "load", 50],
+      [null, "yosi", 20],
+    ],
+    1,
+  ])
+  assert.deepEqual(pasted("milk 95, bread 60 = 155\nDec 23: lunch 120, coffee 90\n2 siomai 30 each coke 25"), [
+    [
+      [null, "milk", 95],
+      [null, "bread", 60],
+      ["2026-12-23", "lunch", 120],
+      ["2026-12-23", "coffee", 90],
+      [null, "2 siomai", 60],
+      [null, "coke", 25],
+    ],
+    0,
+  ])
 })
 
 test("two prices on one line are two entries, and one thing with a number isn't", () => {

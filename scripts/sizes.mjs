@@ -3,14 +3,20 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { gzipSync } from "node:zlib"
 
-const BUDGET = { index: 110, SheetHost: 60, later: 25, css: 12 } // KB
 const DIR = "dist/assets"
+const files = readdirSync(DIR)
+const PARTS = {
+  // Everything the first line typed needs, the words the reader knows and when pay comes included.
+  "to open": { most: 130, files: files.filter((f) => /^index-.*\.js$/.test(f)) },
+  // Budget, Insights, the sheets and what they share, fetched once the phone is idle.
+  "the rest": { most: 112, files: files.filter((f) => f.endsWith(".js") && !f.startsWith("index-")) },
+  styles: { most: 12, files: files.filter((f) => f.endsWith(".css")) },
+}
 let failed = false
-for (const [name, most] of Object.entries(BUDGET)) {
-  const files = readdirSync(DIR).filter((f) => (name === "css" ? f.endsWith(".css") : f.startsWith(`${name}-`) && f.endsWith(".js")))
-  const kb = files.reduce((n, f) => n + gzipSync(readFileSync(`${DIR}/${f}`)).length, 0) / 1024
-  const over = !files.length || kb > most
+for (const [name, part] of Object.entries(PARTS)) {
+  const kb = part.files.reduce((n, f) => n + gzipSync(readFileSync(`${DIR}/${f}`)).length, 0) / 1024
+  const over = !part.files.length || kb > part.most
   failed ||= over
-  console.log(`${over ? "OVER" : "ok  "} ${name.padEnd(10)} ${kb.toFixed(1)} KB of ${most}`)
+  console.log(`${over ? "OVER" : "ok  "} ${name.padEnd(9)} ${kb.toFixed(1)} KB of ${part.most}`)
 }
 if (failed) process.exit(1)

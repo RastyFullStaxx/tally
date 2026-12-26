@@ -15,7 +15,7 @@ export function usualLines(entries: readonly Entry[], today: string, typed = "",
   if (/\d/.test(text) && !/[a-z]/.test(text)) return []
   const items = new Map<string, Spend[]>()
   for (const s of between(bookOf(entries).spends, shiftDay(today, -60), today)) {
-    if (!s.whole || s.amount <= 0 || !s.note || s.category === "bills") continue
+    if (!s.whole || s.amount <= 0 || !s.note || s.base === "bills") continue
     const seen = items.get(s.item)
     if (seen) seen.push(s)
     else items.set(s.item, [s])

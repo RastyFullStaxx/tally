@@ -41,6 +41,7 @@
   --radius-sheet: 1.5rem;
   --radius-full: 999px;
 
+  --shadow-card: var(--lift);
   --shadow-float: 0 1px 2px rgb(0 0 0 / 0.18), 0 10px 28px rgb(0 0 0 / 0.28);
 
   --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
@@ -50,6 +51,9 @@
 
   --animate-rise: rise 240ms var(--ease-out) both;
   --animate-fade: fade 160ms ease-out both;
+  --animate-fill: fill 300ms var(--ease-out) backwards;
+  --animate-ahead: ahead 240ms var(--ease-out) backwards;
+  --animate-back: back 240ms var(--ease-out) backwards;
   --animate-breathe: breathe 1.6s ease-in-out infinite;
   @keyframes rise {
     from {
@@ -60,6 +64,25 @@
   @keyframes fade {
     from {
       opacity: 0;
+    }
+  }
+  /* A bar grows to its length once, when its screen opens. */
+  @keyframes fill {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+  /* Another month comes in from its own side: later from the right, earlier from the left. */
+  @keyframes ahead {
+    from {
+      opacity: 0;
+      translate: 1.25rem 0;
+    }
+  }
+  @keyframes back {
+    from {
+      opacity: 0;
+      translate: -1.25rem 0;
     }
   }
   @keyframes breathe {
@@ -75,6 +98,7 @@
   --color-bg: var(--bg);
   --color-card: var(--card);
   --color-raised: var(--raised);
+  --color-chosen: var(--chosen);
   --color-track: var(--track);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
@@ -99,6 +123,7 @@
   --bg: #0b1426;
   --card: #111d35;
   --raised: #1a2a4b;
+  --chosen: #3a4d78;
   --track: #243558;
   --ink: #f1f4fb;
   --muted: #a5b2cd;
@@ -114,6 +139,8 @@
   --margin: rgb(220 183 104 / 34%);
   --press: rgb(255 255 255 / 6%);
   --dim: rgb(3 8 20 / 66%);
+  /* What lifts a card off the page: light along its top edge, and a soft shadow under it. */
+  --lift: inset 0 1px 0 rgb(214 226 255 / 5%), 0 8px 20px -8px rgb(2 5 14 / 60%);
 
   --cat-food: #ce7a3b;
   --cat-bills: #9881d9;
@@ -125,6 +152,33 @@
   --cat-other: #8d9bb8;
   --cat-income: #6fd3a8;
   --cat-savings: #d4ec5c;
+
+  --rose: #e0697a;
+  --indigo: #7c8cf0;
+  --brown: #b98a64;
+  --plum: #c574cf;
+  --cyan: #3fb0d6;
+
+  /* A category of your own, or something you're saving for, wears the colour of its picture. Its name is always beside
+     it, so sharing a hue with a built-in category costs nothing. */
+  --cat-pets: var(--cyan);
+  --cat-baby: var(--rose);
+  --cat-school: var(--indigo);
+  --cat-home: var(--brown);
+  --cat-giving: var(--rose);
+  --cat-care: var(--plum);
+  --cat-coffee: var(--brown);
+  --cat-travel: var(--cat-health);
+  --cat-fitness: var(--rose);
+  --cat-phone: var(--indigo);
+  --cat-laptop: var(--cyan);
+  --cat-clothes: var(--cat-transport);
+  --cat-music: var(--cat-bills);
+  --cat-work: var(--brown);
+  --cat-plant: var(--cat-groceries);
+  --cat-cake: var(--cat-shopping);
+  --cat-umbrella: var(--rose);
+  --cat-car: var(--cat-food);
 }
 
 :root.light {
@@ -132,6 +186,7 @@
   --bg: #f5f1e8;
   --card: #fffdf8;
   --raised: #ffffff;
+  --chosen: #ffffff;
   --track: #e5decd;
   --ink: #1a2236;
   --muted: #4d576b;
@@ -147,6 +202,7 @@
   --margin: rgb(127 91 13 / 34%);
   --press: rgb(26 34 54 / 6%);
   --dim: rgb(26 34 54 / 42%);
+  --lift: 0 1px 2px rgb(84 66 32 / 7%), 0 8px 20px -10px rgb(84 66 32 / 16%);
 
   --cat-food: #b0602a;
   --cat-bills: #7258c2;
@@ -158,6 +214,12 @@
   --cat-other: #646d80;
   --cat-income: #0b6b49;
   --cat-savings: #536d00;
+
+  --rose: #b8384c;
+  --indigo: #4a56c4;
+  --brown: #8a5d38;
+  --plum: #96409f;
+  --cyan: #0f7597;
 }
 
 @layer base {
@@ -239,6 +301,24 @@
   font-weight: 600;
   letter-spacing: var(--text-hero--letter-spacing);
   font-variant-numeric: tabular-nums;
+}
+
+/* The title beside a screen's buttons. Very large text stops growing where it would run into them, and on the narrowest
+   phones it's a step smaller, so "28 September" keeps to one line. */
+/* Like a page's title, a sheet's stops growing with the text at some point: cut to one letter it says nothing. */
+@utility sheet-title {
+  font-size: min(var(--text-body), 5vw);
+  line-height: 1.25;
+  font-weight: 600;
+}
+@utility page-title {
+  font-size: min(var(--text-title), 9vw);
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: var(--text-title--letter-spacing);
+  @media (width < 360px) {
+    font-size: min(1.25rem, 9vw);
+  }
 }
 
 /* Every pressable thing answers the finger at once. */

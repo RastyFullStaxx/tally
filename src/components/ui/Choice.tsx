@@ -12,12 +12,12 @@ export function Segments<T extends string>({ label, value, options, onChange }: 
           <label
             key={o.value}
             className={cx(
-              "flex h-10 items-center justify-center rounded-control text-row transition-colors has-focus-visible:outline-2 has-focus-visible:outline-gold",
-              on ? "bg-raised font-semibold text-ink" : "text-muted active:text-ink"
+              "flex min-h-11 items-center justify-center rounded-control py-1 text-center text-row leading-tight transition-colors has-focus-visible:outline-2 has-focus-visible:outline-gold",
+              on ? "bg-chosen font-semibold text-ink ring-1 ring-rule" : "text-muted active:text-ink"
             )}
           >
             <input type="radio" name={label} value={o.value} checked={on} onChange={() => onChange(o.value)} className="sr-only" />
-            <span className="truncate px-1">{o.label}</span>
+            <span className="min-w-0 px-1">{o.label}</span>
           </label>
         )
       })}

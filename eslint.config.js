@@ -20,6 +20,8 @@ export default defineConfig([
     },
     rules: {
       'react-refresh/only-export-components': 'off',
+      // `const { own: _, ...rest } = entry` is how a field is left out.
+      '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
     },
   },
 ])

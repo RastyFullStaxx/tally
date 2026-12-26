@@ -2,7 +2,7 @@
 // stays the fast first copy. The two fail in different ways (a damaged localStorage file is silently deleted by Safari,
 // and IndexedDB has hung on some iOS versions), so either one can bring the other back. Both go when the app's icon is
 // deleted: only a file kept elsewhere survives that.
-import type { Data } from "@/lib/model"
+import { isEmpty, type Data } from "@/lib/model"
 
 const NAME = "tally"
 const DAYS_KEPT = 14
@@ -29,7 +29,10 @@ function open() {
     settle(request).then((db) => {
       // A closed or replaced connection is opened again next time.
       db.onclose = () => (opening = null)
-      db.onversionchange = () => db.close()
+      db.onversionchange = () => {
+        opening = null // closing it here doesn't count as closed
+        db.close()
+      }
       resolve(db)
     }, reject)
   }).catch((error: unknown) => {
@@ -67,24 +70,24 @@ async function run<T>(mode: IDBTransactionMode, work: (tx: IDBTransaction) => Pr
   }
 }
 
-/** The latest version kept here, or null when there's none or it can't be read. */
-export async function readMirror(): Promise<Data | null> {
-  try {
-    return (await run("readonly", (tx) => settle(tx.objectStore("current").get("notebook")))) ?? null
-  } catch {
-    return null
-  }
-}
+/** The latest version kept here as it was written, or undefined when there's none. Rejects when it doesn't answer. */
+export const readMirror = (): Promise<unknown> => run("readonly", (tx) => settle(tx.objectStore("current").get("notebook")))
 
-/** Keeps this version, and the day's first version as that day's snapshot. True once it's on disk. */
-export async function writeMirror(data: Data, day: string, before: Data | null): Promise<boolean> {
+/**
+ * Writes the notebook, and as it was before the day's first change as that day's snapshot. True once it's on disk. `meet`
+ * gets what's here and says what to write, all in one step: another tab may have kept something only here.
+ */
+export async function writeMirror(before: { day: string; data: Data } | null, meet: (there: unknown) => Data): Promise<boolean> {
   try {
     await run("readwrite", async (tx) => {
-      tx.objectStore("current").put(data, "notebook")
+      const current = tx.objectStore("current")
+      current.put(meet(await settle(current.get("notebook"))), "notebook")
+      if (!before || isEmpty(before.data)) return
       const snapshots = tx.objectStore("snapshots")
       const days = (await settle(snapshots.getAllKeys())) as string[]
-      if (before && !days.includes(day)) snapshots.put({ day, at: Date.now(), data: before } satisfies Snapshot)
-      for (const old of days.sort().slice(0, Math.max(0, days.length - DAYS_KEPT + 1))) if (old !== day) snapshots.delete(old)
+      if (days.includes(before.day)) return
+      snapshots.put({ ...before, at: Date.now() } satisfies Snapshot)
+      for (const old of days.sort().slice(0, 1 - DAYS_KEPT)) snapshots.delete(old)
     })
     return true
   } catch {

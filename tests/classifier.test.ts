@@ -57,6 +57,8 @@ test("the thing says more than the place, the last word more than the first, and
     ["regalo para sa birthday", "shopping"],
     ["gamot ng pusa", "health"],
     ["chicken rice", "food"],
+    ["hulugan cellphone", "bills"],
+    ["hulog sa laptop", "bills"],
   ]
   for (const [note, want] of cases) assert.equal(category([], note), want, note)
 })

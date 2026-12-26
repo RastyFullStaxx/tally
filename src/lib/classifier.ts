@@ -2,7 +2,8 @@
 // a note weighs both, the list as if it were a few entries of yours, and the words then vote. The model is rebuilt from the
 // entries whenever they change and never stored, so a correction counts from the next line on.
 // Pure: no DOM, no storage, no network.
-import { EXPENSES, isExpense, isLoan, isRefund, isSaving, type CategoryId, type Entry, type ExpenseId } from "./model.ts"
+import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
+import { isExpense, isLoan, isRefund, isSaving, type Entry } from "./model.ts"
 import { KNOWN, MARKETS, MERCHANTS, SPELLINGS, canonical, squash, wordsOf } from "./words.ts"
 
 const DAY = 86_400_000
@@ -17,6 +18,8 @@ const PLACE = 0.7
 const DETAIL = 0.5
 /** A word that is only spelled like one Tally knows counts half. */
 const SPELLED_LIKE = 0.5
+/** Paying for something bit by bit is a bill, whatever the thing is: "hulugan cellphone" is no longer about the phone. */
+const BY_TURNS = new Set(["hulugan", "hulog", "installment", "home credit"])
 /** The last word names the thing: "movie snacks" are snacks, "gym shoes" are shoes. Only enough to settle a tie. */
 const LATER = 0.05
 /** "grab" already explains why "grab to office" is Transport, so "office" learns this much from it. */
@@ -24,20 +27,22 @@ const EXPLAINED = 0.1
 /** Under ₱100, water is a bottle; above it, a bill. */
 const BOTTLE = 100_00
 
-const LEADS = new Set("to for from with w sa kay ni kina para pang papunta at in on via ng of".split(" "))
+const LEADS = new Set("to for from with w sa kay ni kina para pang papunta at in on via ng of galing".split(" "))
 // Words that say nothing about the category, forms of address among them: "aling" and "kuya" come before any name.
-const EMPTY = new Set("the a an my ko ang mga si na and pa lang po muna i aling mang ate kuya tita tito manang manong".split(" "))
+const EMPTY = new Set("the a an my ko ang mga si na and pa lang po muna i tulong bangko aling mang ate kuya tita tito manang manong".split(" "))
 const REFUND = new Set("refund refunded cashback".split(" "))
 
 /** What your entries say about one word: how many had it, and how they split between categories, recent ones counting more. */
 type Evidence = { entries: number; split: number[] }
 
 export type CategoryModel = {
-  exact: Map<string, { category: CategoryId; at: number }> // the category last given to each exact note
+  keys: readonly string[] // the categories, in the order `split` counts them
+  named: ReadonlyMap<string, string> // the names of your own categories, which say what they are
+  exact: Map<string, { category: string; at: number }> // the category last given to each exact note
   words: Map<string, Evidence> // also whole notes run together, so "titamel" finds "tita mel store"
 }
 
-export type Prediction = { category: CategoryId; confidence: number; source: "repeat" | "learned" | "known" | "similar" | "default" }
+export type Prediction = { category: string; confidence: number; source: "repeat" | "learned" | "known" | "similar" | "default" }
 
 type Word = { key: string; weight: number }
 
@@ -54,72 +59,81 @@ function meaningful(words: string[]): Word[] {
     if (!known && LEADS.has(key)) detail = out.length > 0
     if (!known && (LEADS.has(key) || EMPTY.has(key) || /^\d+(x|pc|pcs|kg|g|ml|l)?$/.test(key))) continue
     const destination = out.length > 0 && known !== "food" && KNOWN.get(out[0].key) === "transport"
-    out.push({ key, weight: detail || destination ? DETAIL : 1 })
+    out.push({ key, weight: BY_TURNS.has(key) ? 2 : detail || destination ? DETAIL : 1 })
   }
   return out
 }
 
-export function trainCategoryModel(entries: readonly Entry[]): CategoryModel {
-  const model: CategoryModel = { exact: new Map(), words: new Map() }
+type Read = { note: string; words: Word[]; whole: string }
+/** Every note taken apart so far. Most notes repeat, and what's in one never changes, so it's kept from one training to the next. */
+const read = new Map<string, Read>()
+function takeApart(note: string, refund: boolean): Read {
+  const key = refund ? `${note} (refund)` : note
+  let seen = read.get(key)
+  if (!seen) {
+    const words = refund ? wordsOf(note).filter((w) => !REFUND.has(w)) : wordsOf(note)
+    const text = words.join(" ")
+    read.set(key, (seen = { note: text, words: meaningful(words), whole: squash(text) }))
+  }
+  return seen
+}
+
+export function trainCategoryModel(entries: readonly Entry[], categories: Categories = BUILT_IN): CategoryModel {
+  const keys = categories.all.map((c) => c.key)
+  const place = new Map(keys.map((key, i) => [key, i]))
+  const model: CategoryModel = { keys, named: new Map(categories.all.filter((c) => c.own).flatMap((c) => wordsOf(c.name).map((w) => [canonical(w), c.key]))), exact: new Map(), words: new Map() }
   const touched = (e: Entry) => e.updatedAt ?? e.createdAt
   const newest = entries.reduce((n, e) => Math.max(n, touched(e)), 0)
   const learn = (key: string, category: number, weight: number, share: number) => {
     let seen = model.words.get(key)
-    if (!seen) model.words.set(key, (seen = { entries: 0, split: EXPENSES.map(() => 0) }))
+    if (!seen) model.words.set(key, (seen = { entries: 0, split: keys.map(() => 0) }))
     seen.entries += share
     seen.split[category] += weight * share
   }
-  // Most notes repeat, so each different one is taken apart once.
-  const read = new Map<string, { note: string; words: Word[]; whole: string }>()
   for (const e of entries) {
     // Savings say so in their own words, a loan isn't spending, and a receipt in parts has no single category.
     if (isSaving(e) || isLoan(e) || e.parts?.length) continue
     const refund = isRefund(e)
-    const typed = refund ? `${e.note} (refund)` : e.note
-    let seen = read.get(typed)
-    if (!seen) {
-      const words = refund ? wordsOf(e.note).filter((w) => !REFUND.has(w)) : wordsOf(e.note)
-      const note = words.join(" ")
-      read.set(typed, (seen = { note, words: meaningful(words), whole: squash(note) }))
-    }
-    const { note, words, whole } = seen
+    const { note, words, whole } = takeApart(e.note, refund)
     if (!note) continue
     const at = touched(e)
     // Income is remembered by its exact note only: log "+200 ana payment" once, and the next one needs no plus.
     const last = model.exact.get(note)
-    if (!last || last.at <= at) model.exact.set(note, { category: e.category, at })
+    if (!last || last.at <= at) model.exact.set(note, { category: keyOf(e), at })
     if (!isExpense(e) && !refund) continue
 
-    const category = EXPENSES.indexOf(e.category as ExpenseId)
+    // One of yours that was removed on another phone counts as the built-in one it was like.
+    const category = place.get(keyOf(e)) ?? place.get(e.category)!
     const weight = Math.max(1e-6, 0.5 ** ((newest - at) / (HALF_LIFE_DAYS * DAY)))
-    const explained = words.some((w) => KNOWN.get(w.key) === e.category)
+    const explained = words.some((w) => (model.named.get(w.key) ?? KNOWN.get(w.key)) === keyOf(e))
     for (const { key } of words) learn(key, category, weight, explained && KNOWN.get(key) !== e.category ? EXPLAINED : 1)
     if (words.length > 1) learn(whole, category, weight, 1)
   }
   return model
 }
 
-const listed = (key: string, amount: number) => ((key === "water" || key === "tubig") && amount < BOTTLE ? "food" : KNOWN.get(key))
+const listed = (model: CategoryModel, key: string, amount: number) => model.named.get(key) ?? ((key === "water" || key === "tubig") && amount < BOTTLE ? "food" : KNOWN.get(key))
 
 /** The words' vote. Each one's evidence is the list's entries plus yours; the surer it is of one category, the louder. */
 function vote(model: CategoryModel, words: Word[], amount: number): Omit<Prediction, "source"> | null {
-  const score = EXPENSES.map(() => 0)
+  const { keys } = model
+  const score = keys.map(() => 0)
   words.forEach(({ key, weight }, i) => {
     const yours = model.words.get(key)
-    const known = listed(key, amount)
+    const known = listed(model, key, amount)
     if (!yours && !known) return
     const n = yours?.entries ?? 0
     // Time weighs your entries against each other, not against the list: a habit doesn't fade because you stopped a while.
     const all = yours?.split.reduce((a, b) => a + b, 0) ?? 1
-    const odds = EXPENSES.map((c, k) => (((yours?.split[k] ?? 0) / all) * n + (known === c ? LIST_WORTH : 0) + DOUBT / EXPENSES.length) / (n + (known ? LIST_WORTH : 0) + DOUBT))
+    const odds = keys.map((c, k) => (((yours?.split[k] ?? 0) / all) * n + (known === c ? LIST_WORTH : 0) + DOUBT / keys.length) / (n + (known ? LIST_WORTH : 0) + DOUBT))
     const top = Math.max(...odds)
-    let say = weight * (top - 1 / EXPENSES.length) * (1 + LATER * i)
+    let say = weight * (top - 1 / keys.length) * (1 + LATER * i)
     // Rice comes with a meal as often as in a sack.
-    if (MERCHANTS.has(key) || MARKETS.has(key) || key === "rice") say *= known === EXPENSES[odds.indexOf(top)] ? PLACE : 1 / PLACE
+    if (MERCHANTS.has(key) || MARKETS.has(key) || key === "rice") say *= known === keys[odds.indexOf(top)] ? PLACE : 1 / PLACE
     odds.forEach((p, k) => (score[k] += p * say))
   })
   const best = Math.max(...score)
-  return best > 0 ? { category: EXPENSES[score.indexOf(best)], confidence: best / score.reduce((a, b) => a + b, 0) } : null
+  return best > 0 ? { category: keys[score.indexOf(best)], confidence: best / score.reduce((a, b) => a + b, 0) } : null
 }
 
 /** One letter added, dropped, changed or swapped with its neighbour, the first letter apart. */
@@ -153,9 +167,9 @@ export function predictCategory(model: CategoryModel, note: string, amount: numb
 
   const words = meaningful(typed)
   const learned = words.some((w) => model.words.has(w.key))
-  const known = words.some((w) => KNOWN.has(w.key))
+  const known = words.some((w) => KNOWN.has(w.key) || model.named.has(w.key))
   const near = (w: Word) => alike(model, w.key).map((key) => ({ key, weight: w.weight * SPELLED_LIKE }))
-  const voters = words.flatMap((w) => (model.words.has(w.key) || KNOWN.has(w.key) ? w : near(w)))
+  const voters = words.flatMap((w) => (model.words.has(w.key) || KNOWN.has(w.key) || model.named.has(w.key) ? w : near(w)))
   if (!voters.length && words.length > 1) voters.push(...near({ key: squash(typed.join(" ")), weight: 1 }))
   const found = vote(model, voters, amount)
   if (!found) return { category: "other", confidence: 0, source: "default" }

@@ -13,9 +13,9 @@ export function SettingsButton() {
       title={label}
       onPointerDown={() => void loadSheets().catch(() => {})}
       onClick={() => openSheet({ kind: "settings" })}
-      className="relative -mr-1 flex size-11 shrink-0 pressable items-center justify-center rounded-full"
+      className="relative -mr-1 flex size-[44px] shrink-0 pressable items-center justify-center rounded-full"
     >
-      <img src="/art/face.webp" alt="" width={36} height={36} draggable={false} className="size-9 rounded-full bg-track object-cover" />
+      <img src="/art/face.webp" alt="" width={36} height={36} draggable={false} className="size-[36px] rounded-full bg-track object-cover" />
       {ready && <span aria-hidden className="absolute top-0.5 right-0.5 size-3 rounded-full border-2 border-bg bg-coral" />}
     </button>
   )

@@ -10,8 +10,10 @@ one thing worth knowing. It works offline, and everything stays on the phone.
 | `coffee 120`, `120 coffee`, `grab 1,250.50`, `rent 12k` | An expense. The largest number is the amount |
 | `lunch 150, coffee 90` | Two entries |
 | `+25000 salary` | Money that came in |
-| `save 1000`, `ipon 1000 laptop`, `withdraw 500` | Into savings or back out. Neither is spending |
-| `yesterday grab 120`, `lunch 150 kahapon`, `dec 20 gifts 900`, `3 days ago load 100` | Another day. The date goes at the start or the end |
+| `save 1000`, `ipon 1000 laptop`, `save 500 laptop, 300 japan` | Into savings, for the goal it names. Not spending |
+| `withdraw 500`, `withdraw 500 laptop`, `transfer 500 from laptop to japan` | Back out of savings, or from one goal to another |
+| `laptop 45000 from savings`, `laptop 45000, 30000 from savings`, `ticket 8000 from japan trip` | Something bought that savings paid for. What they cover stays out of the month's budget |
+| `yesterday grab 120`, `lunch 150 kahapon`, `dec 20 gifts 900`, `3 days ago load 100` | Another day. One still to come, like `dentist dec 18 1500`, is kept with your bills and not counted as spent |
 | `puregold 2000: food 1500, health 500` | One receipt, several categories. `puregold 2000: medicine 500` leaves the rest as groceries |
 | `dinner 1200 split 3`, `dinner 1200 split with ana, ben`, `dinner 1200 ana owes 500` | A shared bill. Only your share counts, and Tally keeps who owes the rest |
 | `ana borrowed 500`, `lent ana 500`, `ana owes me 500`, `utang ni ana 500` | Lent. Not spending |
@@ -31,21 +33,39 @@ on its chip, and the next guess is better for it.
 - Limits for the categories you'd like to watch. The rest share "everything else".
 - Bills are found from your payments or added by hand, and the daily amount leaves room for them. Tap one to change it.
 - An installment is a bill with a number of payments. It counts them down, says what's left to pay, and stops by itself.
-- A savings goal, what people owe you, and what's in hand.
+- **Savings goals**, as many as you like: a name, and if you want an amount with a date, or an amount a month. They share one pot, so the
+  parts always add up. One can be kept back from the budget before anything is spent.
+- What people owe you, and what's in hand.
+- Budget goes one month ahead, to plan it. A change can hold for one month only.
+
+## Categories
+
+Eight to start with. Rename them, stop using one, or add up to twelve of your own with a picture. A new one can take the past entries that name it.
+Mark one as a need, and Tally won't suggest spending less on it.
 
 ## Insights
 
-A sentence on how the month is likely to end, a chart, and at most three cards. "Why?" shows the sums. **Can I afford it?** takes a price and checks it
-against the budget, your cash and your goal. Tapping a category or a day opens what's in it.
+A sentence on how the month is likely to end, a chart, and at most three cards. The advice looks ahead to your next payday, counts the bills on the way,
+and knows December costs more. "Why?" shows the sums, and any official rule it rests on, with its source and the day it was checked.
+
+**Can I afford it?** takes a price and checks it against the budget, your cash and your goals. Beside it are the questions your notebook can answer today:
+whether money lasts until payday, what changed, what could give, how much to put aside.
+
+"Choose what Tally watches" turns topics off, and money news on: up to three headlines about prices, fares and pay. It's off until you ask for it, and
+nothing from the notebook is sent.
 
 ## Search
 
 The round button beside the tabs. Words, amounts and dates together: `grab last month`, `over 500`, `medicine oct`, `245`. Typos are fine.
 
+Days can be open-ended or a weekday (`since dec 10`, `before november`, `weekend jollibee`), and `biggest december` or `cheapest lunch` sorts by amount. A goal's
+name finds what it paid for, and `from savings` finds all of it.
+
 ## Your data
 
-Two copies on the phone, and a daily snapshot for two weeks. If the first copy is lost, the second one takes over by itself. Neither survives a lost phone
-or a deleted icon, so **make a backup**: tap the cat, then Back up. Restoring adds what's missing and never removes anything.
+Two copies on the phone, and a daily snapshot for two weeks. If one copy loses something, the other brings it back by itself. An entry you deleted waits
+in Settings for two weeks. Neither copy survives a lost phone or a deleted icon, so **make a backup**: tap the cat, then Back up. Restoring adds what's
+missing, says what else the file brings, and never removes anything.
 
 On an iPhone, use Tally from its Home Screen icon. A Safari tab keeps its own separate notebook, which Safari may clear. It needs iOS 16.4 or later.
 

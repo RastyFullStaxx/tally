@@ -2,49 +2,59 @@
 // and categories, and all of them have to match. Everything slow is done once per notebook, in the index, so a keystroke
 // only walks short lists.
 import { between, bookOf } from "./book.ts"
+import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { dayInMonth, dayOf, daysBetween, isRealDay, monthName, monthOf, shiftDay, shiftMonth, shortDate, weekday } from "./dates.ts"
 import { capitalize, count, formatPeso } from "./format.ts"
-import { CATEGORIES, isLoan, isRefund, mine, spending, type CategoryId, type Entry, type ExpenseId } from "./model.ts"
+import { fromSavings, isLoan, isRefund, isSaving, mine, spending, type Entry, type SavingGoal } from "./model.ts"
 import { parseAmount } from "./parse.ts"
 import { isShared, peopleOf } from "./people.ts"
 import { readDate } from "./when.ts"
-import { fold, wordsOf } from "./words.ts"
+import { KNOWN, alsoCalled, canonical, fold, wordsOf } from "./words.ts"
 
 /** One filter. Amounts are centavos and dates are days, both ends included. */
 export type Token =
-  | { kind: "category"; category: CategoryId }
+  | { kind: "category"; category: string }
   | { kind: "amount"; min: number; max: number; label: string }
   | { kind: "date"; from: string; to: string; label: string }
   | { kind: "person"; name: string }
-  | { kind: "type"; type: "refund" | "shared" | "split" }
+  | { kind: "weekday"; days: readonly number[]; label: string }
+  | { kind: "type"; type: "refund" | "shared" | "split" | "drawn" }
 
 /**
  * An entry that was found, and what of it counts: your own share, or only the part of a split receipt that matched.
  * Below zero for a refund and for money taken out of savings, as in the Book. For a loan or a payback it's the amount
  * that moved. `part` names the category when a single part matched.
  */
-export type Hit = { entry: Entry; amount: number; part: ExpenseId | null }
+export type Hit = { entry: Entry; amount: number; part: string | null }
 
-/** `corrected` is the text that was really searched, when a misspelt word had to be replaced. */
-export type Result = { hits: Hit[]; spent: number; income: number; saved: number; average: number; corrected: string | null }
+/**
+ * `corrected` is the text that was really searched, when a misspelt word had to be replaced. `ignored` are the words left
+ * out of it, because nothing in the notebook has them and the rest was enough to go on.
+ */
+export type Result = { hits: Hit[]; spent: number; income: number; saved: number; average: number; corrected: string | null; ignored: string[]; order: Order | null }
+/** By amount, when that's what was asked: "biggest", "cheapest lunch". */
+export type Order = "big" | "small"
 
 /** Picking one adds `token` to the filters, when it has one, and leaves `text` in the box (nothing when it's missing). */
 export type Suggestion = { id: string; label: string; detail?: string; token?: Token; text?: string }
 
-const CATEGORY_IDS = Object.keys(CATEGORIES) as CategoryId[]
+// What a row is, one bit each.
+const INCOME = 1 << 0
+const SAVED = 1 << 1
+const REFUND = 1 << 2
+const SHARED = 1 << 3
+const SPLIT = 1 << 4
+const LENT = 1 << 5
+const BORROWED = 1 << 6
+const LOAN = 1 << 7
+const DRAWN = 1 << 8
 
-// What a row is, one bit each: the ten categories first.
-const bit = (category: CategoryId) => 1 << CATEGORY_IDS.indexOf(category)
-const INCOME = bit("income")
-const SAVED = bit("savings")
-const REFUND = 1 << 10
-const SHARED = 1 << 11
-const SPLIT = 1 << 12
-const LENT = 1 << 13
-const BORROWED = 1 << 14
-const LOAN = 1 << 15
-
-const TYPES = { refund: { flag: REFUND, label: "Money back" }, shared: { flag: SHARED, label: "Shared" }, split: { flag: SPLIT, label: "Split" } } as const
+const TYPES = {
+  drawn: { flag: DRAWN, label: "From savings" },
+  refund: { flag: REFUND, label: "Money back" },
+  shared: { flag: SHARED, label: "Shared" },
+  split: { flag: SPLIT, label: "Split" },
+} as const
 /** The same said in a search. A bill split with friends is a split too, and lent and borrowed have no filter of their own. */
 const TYPE_WORDS = new Map<string, { flags: number; type?: keyof typeof TYPES }>([
   ["refund", { flags: REFUND, type: "refund" }],
@@ -54,14 +64,61 @@ const TYPE_WORDS = new Map<string, { flags: number; type?: keyof typeof TYPES }>
   ["split", { flags: SPLIT | SHARED, type: "split" }],
   ["lent", { flags: LENT }],
   ["borrowed", { flags: BORROWED }],
+  ["owes", { flags: LENT | BORROWED }],
+  ["owe", { flags: LENT | BORROWED }],
+  ["owes me", { flags: LENT }],
+  ["owe me", { flags: LENT }],
+  ["i owe", { flags: BORROWED }],
+  ...["from savings", "from my savings", "paid from savings", "used savings", "kuha sa ipon", "galing sa ipon"].map((said): [string, { flags: number; type: "drawn" }] => [
+    said,
+    { flags: DRAWN, type: "drawn" },
+  ]),
+])
+/** What puts the list in another order than the newest first. */
+const ORDER_WORDS = new Map<string, Order>([
+  ...["biggest", "largest", "highest", "priciest", "most expensive", "pinakamahal", "pinakamalaki"].map((w): [string, Order] => [w, "big"]),
+  ...["smallest", "lowest", "cheapest", "least expensive", "pinakamura", "pinakamaliit"].map((w): [string, Order] => [w, "small"]),
+])
+/** Days of the week as filters. "Linggo" is left out: it's a week as often. */
+const WEEKDAYS = new Map<string, { days: readonly number[]; label: string }>([
+  ...["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].map((d, i): [string, { days: number[]; label: string }] => [d, { days: [i], label: `${capitalize(d)}s` }]),
+  ...["", "lunes", "martes", "miyerkules", "huwebes", "biyernes", "sabado"].flatMap((d, i): [string, { days: number[]; label: string }][] => (d ? [[d, { days: [i], label: capitalize(d) }]] : [])),
+  ["weekend", { days: [0, 6], label: "Weekends" }],
+  ["weekday", { days: [1, 2, 3, 4, 5], label: "Weekdays" }],
 ])
 
-/** Words that only make it a question: "how much did I spend on grab". */
-const FILLER = new Set("how much did i spend spent on in for the my total magkano ang sa ko gastos".split(" "))
+/** Words that only make it a question: "how much did I spend on grab", "magkano yung kape ngayong buwan". */
+const FILLER = new Set("how much did i spend spent on in for the that my total magkano ilan ang yung ung iyong sa ng mga ko gastos nagastos nung noong every each tuwing expense expenses".split(" "))
+/** Filler too beside a word that says more: "that shopee order", "binili sa lazada". */
+const ASIDE = new Set("order orders bought buy binili bumili nabili".split(" "))
 
 const PERIODS = ["today", "yesterday", "this week", "last week", "this month", "last month", "last 30 days"]
 /** What a phrase starts with. Half typed at the end of the text, it isn't a word to look for yet. */
-const OPENINGS = [...PERIODS, "over", "above", "under", "below", "more than", "less than"]
+const OPENINGS = [
+  ...PERIODS,
+  ...ORDER_WORDS.keys(),
+  ...TYPE_WORDS.keys(),
+  "before",
+  "since",
+  "after",
+  "until",
+  "between",
+  "over",
+  "above",
+  "under",
+  "below",
+  "more than",
+  "less than",
+  ...["linggo", "buwan", "taon"].flatMap((t) => [`ngayong ${t}`, `nakaraang ${t}`]),
+]
+/** "Ngayong taon" is this year, and "nakaraang buwan" and "noong isang buwan" are last month. */
+const TAGALOG: [RegExp, string][] = [
+  [/^(?:ngayong|itong) /, "this "],
+  [/^(?:nakaraang|n(?:oo|u)ng (?:nakaraang|isang)) /, "last "],
+  [/ linggo$/, " week"],
+  [/ buwan$/, " month"],
+  [/ taon$/, " year"],
+]
 
 /** The words of a text, with each emoji as a word of its own. */
 const terms = (text: string) => [...wordsOf(text), ...(text.match(/\p{Extended_Pictographic}/gu) ?? [])]
@@ -77,7 +134,8 @@ const dayText = (date: string, today: string) => (date.slice(0, 4) === today.sli
 const oneDay = (date: string, today: string): Period => ({ from: date, to: date, label: date === today ? "Today" : date === shiftDay(today, -1) ? "Yesterday" : dayText(date, today) })
 
 /** "last week", "october", "oct 2026", "oct 3", "2026", "last 30 days", "kahapon". A month or a day is the latest one that isn't ahead. */
-function readPeriod(text: string, today: string): Period | null {
+function readPeriod(phrase: string, today: string): Period | null {
+  const text = TAGALOG.reduce((t, [said, means]) => t.replace(said, means), phrase)
   if (isRealDay(text)) return oneDay(text, today)
   const thisYear = Number(today.slice(0, 4))
   const near = /^(this|last) (week|month|year)$/.exec(text)
@@ -110,11 +168,27 @@ function readPeriod(text: string, today: string): Period | null {
   return day?.startsWith(year) ? oneDay(day, today) : null
 }
 
+/** "before december", "since dec 10", "after dec 20", "dec 20 onwards": a period with one end open. */
+const OPEN = /^(before|bago|until|up to|hanggang|since|mula|simula|after) (.+)$/
+const [EARLIEST, LATEST] = ["1970-01-01", "2999-12-31"]
+function openPeriod(phrase: string, today: string): Period | null {
+  const [, way, said] = OPEN.exec(phrase.replace(/^(?:from )?(.+) (?:onwards?|pataas)$/, "since $1")) ?? []
+  const p = said ? readPeriod(said, today) : null
+  if (!p) return null
+  if (/^(?:before|bago)$/.test(way)) return { from: EARLIEST, to: shiftDay(p.from, -1), label: `Before ${dayText(p.from, today)}` }
+  if (/^(?:until|up to|hanggang)$/.test(way)) return { from: EARLIEST, to: p.to, label: `Until ${dayText(p.to, today)}` }
+  return way === "after" ? { from: shiftDay(p.to, 1), to: LATEST, label: `After ${dayText(p.to, today)}` } : { from: p.from, to: LATEST, label: `Since ${dayText(p.from, today)}` }
+}
+/** "between 100 and 200", as a range is written. */
+const between2 = (phrase: string) => phrase.replace(/^between (.+) and (.+)$/, "$1 to $2")
+
 const RANGE = /^(.+?)(?: (?:to|-|hanggang) |(?<=\w)-(?=\w))(.+)$/
 
 /** A period, or two with everything between them: "oct 3 to oct 10", "oct 3-10", "october to december". */
 function readDates(phrase: string, today: string): Period | null {
-  const text = phrase.replace(/^from /, "")
+  const open = openPeriod(phrase, today)
+  if (open) return open
+  const text = between2(phrase.replace(/^from /, ""))
   const range = isRealDay(text) ? null : RANGE.exec(text)
   if (!range) return readPeriod(text, today)
   // The month may be said once: "oct 3 to 10", "3 to 10 oct".
@@ -141,7 +215,7 @@ const under = (n: number) => amountToken(1, n - 1, `Under ${formatPeso(n)}`)
 
 /** "245", "over 500", "<200", "500-1000", "500 to 1000". */
 function readAmount(phrase: string): AmountToken | null {
-  const text = phrase.replace(/ (?:pesos?|php)$/, "")
+  const text = between2(phrase.replace(/ (?:pesos?|php)$/, ""))
   const edge = /^(over |above |more than |>|under |below |less than |<)(=?)(.+)$/.exec(text)
   if (edge) {
     const n = parseAmount(edge[3])
@@ -159,20 +233,36 @@ function readAmount(phrase: string): AmountToken | null {
  * One thing the text asks for. With only a `word`, the notes must have it. With only a `token`, it's a filter. With both,
  * `either` says that both kinds of match count, and without it the word wins if the notebook uses it (see `isWord`).
  */
-type Clause = { at: number; word?: string; token?: Token; flags?: number; either?: boolean; unfinished?: boolean }
+type Clause = { at: number; word?: string; token?: Token; flags?: number; either?: boolean; unfinished?: boolean; order?: Order }
 
-function readPhrase(phrase: string, today: string): Omit<Clause, "at"> | null {
+function readPhrase(phrase: string, today: string, names: Names): Omit<Clause, "at"> | null {
   const word = phrase.includes(" ") ? undefined : phrase.replace(/^[^\p{L}\p{N}]+/u, "")
   const dates = readDates(phrase, today)
   if (dates) return { token: { kind: "date", ...dates }, word }
+  const order = ORDER_WORDS.get(phrase)
+  if (order) return { order, word }
   const amount = readAmount(phrase)
   if (amount) return { token: amount, word, either: !!word && amount.min === amount.max }
-  if (!word) return null
-  const category = CATEGORY_IDS.find((c) => word.length >= 4 && fold(CATEGORIES[c]).startsWith(word))
+  const said = TYPE_WORDS.get(phrase)
+  if (!word) {
+    const whole = names.find((n) => n.name === phrase)
+    if (whole) return { token: { kind: "category", category: whole.key } }
+    return said ? { token: said.type && { kind: "type", type: said.type }, flags: said.flags } : null
+  }
+  const day = WEEKDAYS.get(word) ?? WEEKDAYS.get(word.replace(/s$/, ""))
+  if (day) return { token: { kind: "weekday", ...day }, word, either: true }
+  const category = /^saved?$/.test(word) ? "savings" : named(names, word)
   if (category) return { token: { kind: "category", category }, word, either: true }
-  const said = TYPE_WORDS.get(word)
   return said ? { token: said.type && { kind: "type", type: said.type }, flags: said.flags, word, either: true } : null
 }
+
+/** The categories a search can name, by folded name: yours first, so your own Coffee wins. */
+type Names = readonly { key: string; name: string }[]
+const NONE = 255
+const namesOf = (categories: Categories): Names => [...categories.all, categories.get("income"), categories.get("savings")].map((c) => ({ key: c.key, name: fold(c.name) }))
+const BUILT_IN_KEYS: ReadonlySet<string> = new Set(namesOf(BUILT_IN).map((n) => n.key))
+/** The category a word names, whole or by at least its first four letters. */
+const named = (names: Names, word: string) => names.find((n) => n.name === word || (word.length >= 4 && n.name.startsWith(word)))?.key
 
 /** The typed words. A sign stays with its number: "> 500". */
 const split = (text: string) =>
@@ -192,7 +282,7 @@ const plainWords = (typed: string[]) =>
 const LONGEST = 8
 
 /** Reads the text from the left, the longest phrase first. */
-function read(text: string, today: string): { typed: string[]; clauses: Clause[] } {
+function read(text: string, today: string, names: Names): { typed: string[]; clauses: Clause[] } {
   const typed = split(text)
   const plain = plainWords(typed)
   const clauses: Clause[] = []
@@ -201,7 +291,7 @@ function read(text: string, today: string): { typed: string[]; clauses: Clause[]
     let found: Omit<Clause, "at"> | null = null
     for (; next > i; next--) {
       const phrase = plain.slice(i, next).join(" ")
-      found = readPhrase(phrase, today)
+      found = readPhrase(phrase, today, names)
       // "grab last m": nothing to look for until the phrase is finished.
       if (!found && next === plain.length && phrase.length >= 4 && OPENINGS.some((o) => o.startsWith(phrase))) found = { word: phrase, unfinished: true }
       if (found) break
@@ -210,7 +300,7 @@ function read(text: string, today: string): { typed: string[]; clauses: Clause[]
     else for (const word of terms(typed[i])) clauses.push({ at: i, word })
     i = Math.max(next, i + 1)
   }
-  const asked = clauses.filter((c) => c.token || c.flags || !FILLER.has(c.word!))
+  const asked = clauses.filter((c) => c.token || c.flags || c.order || !FILLER.has(c.word!))
   return { typed, clauses: asked.length ? asked : clauses }
 }
 
@@ -221,12 +311,33 @@ const isMay = (c: Clause) => c.word === "may"
  * What a text says before looking at the notebook: the filters in it, and the words left to look for. `search` also checks
  * the notebook, so there a category's name or a bare number matches notes that have it as well.
  */
-export function readQuery(text: string, today: string): { tokens: Token[]; words: string[] } {
-  const { clauses } = read(text, today)
-  return { tokens: clauses.flatMap((c) => (c.token && !isMay(c) ? [c.token] : [])), words: clauses.flatMap((c) => (c.word && (!c.token || isMay(c)) ? [c.word] : [])) }
+export function readQuery(text: string, today: string, categories: Categories = BUILT_IN): { tokens: Token[]; words: string[] } {
+  const { clauses } = read(text, today, namesOf(categories))
+  return { tokens: clauses.flatMap((c) => (c.token && !isMay(c) ? [c.token] : [])), words: clauses.flatMap((c) => (c.word && !c.order && (!c.token || isMay(c)) ? [c.word] : [])) }
 }
 
 // ---- The index
+
+/**
+ * Words that open the name of something in another category: the "electric" of "electric fan", the "milk" of "milk tea".
+ * The last word names the thing, so "bottled water" still is water. So are groceries by their first: "water refill", "coffee beans".
+ */
+const OPENERS: ReadonlyMap<string, RegExp> = (() => {
+  const all = new Map<string, string[]>()
+  for (const [phrase, category] of KNOWN) {
+    for (const word of phrase.split(" ").slice(0, -1)) {
+      const own = KNOWN.get(canonical(word))
+      if (own && own !== category && category !== "groceries") all.set(word, [...(all.get(word) ?? []), phrase])
+    }
+  }
+  return new Map([...all].map(([word, phrases]) => [word, new RegExp(` (?:${phrases.join("|")})(?:e?s)?(?= )`, "g")]))
+})()
+
+/** Whether a word of a note is only there as part of another thing's name. */
+function opensAnother(words: readonly string[], word: string): boolean {
+  const names = OPENERS.get(word)
+  return !!names && !` ${words.join(" ")} `.replace(names, "").includes(` ${word} `)
+}
 
 type Vocabulary = { word: string; rows: number[] }[]
 
@@ -238,17 +349,23 @@ type Vocabulary = { word: string; rows: number[] }[]
 type Index = {
   rows: Hit[]
   flags: Uint16Array
+  category: Uint8Array // where in `labels` each row's category is, NONE for a row without one
+  labels: Names
   own: Float64Array // the amount of each hit
   moved: Float64Array // all the money that moved, or a part's own amount
   words: Map<string, number[]> // the rows each word is on, in order
+  inNames: Map<string, Set<number>> // the rows where a word only opens another thing's name: "electric" in "electric fan"
   vocabulary: Vocabulary
   people: Map<string, { name: string; rows: number[] }> // by folded name
   names: Set<string> // the words in people's names
-  used: Map<CategoryId, number> // entries in each category
+  used: Map<string, number> // entries in each category
   items: [item: string, times: number][] // what entries are about (see items.ts), most used first
 }
 
-function build(entries: readonly Entry[]): Index {
+function build(entries: readonly Entry[], categories: Categories, goals: readonly SavingGoal[]): Index {
+  const goalNames = new Map(goals.map((g) => [g.id, g.name]))
+  const labels = namesOf(categories)
+  const placeOf = new Map(labels.map((n, i) => [n.key, i]))
   const newest = [...entries].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt))
   const everyone = peopleOf(entries)
   // Lending and being paid back look the same on their own. What was owed before tells them apart.
@@ -263,7 +380,9 @@ function build(entries: readonly Entry[]): Index {
 
   const rows: Hit[] = []
   const flags: number[] = []
+  const places: number[] = []
   const words = new Map<string, number[]>()
+  const inNames: Index["inNames"] = new Map()
   const people: Index["people"] = new Map(everyone.map((p) => [p.key, { name: p.name, rows: [] }]))
   const used: Index["used"] = new Map()
   const seen = new Map<string, string[]>() // notes repeat
@@ -272,14 +391,17 @@ function build(entries: readonly Entry[]): Index {
     if (!list) seen.set(note, (list = terms(note)))
     return list
   }
-  const add = (hit: Hit, flag: number, texts: string[]) => {
+  const add = (hit: Hit, flag: number, key: string | null, texts: string[]) => {
     const row = rows.push(hit) - 1
     flags.push(flag)
+    places.push(key === null ? NONE : (placeOf.get(key) ?? placeOf.get("other")!))
     for (const text of texts) {
-      for (const word of termsOf(text)) {
+      const said = termsOf(text)
+      for (const word of said) {
         const list = words.get(word)
         if (!list) words.set(word, [row])
         else if (list[list.length - 1] !== row) list.push(row)
+        if (opensAnother(said, word)) inNames.set(word, (inNames.get(word) ?? new Set()).add(row))
       }
     }
     for (const share of hit.entry.people ?? []) people.get(fold(share.name.trim()))!.rows.push(row)
@@ -287,30 +409,41 @@ function build(entries: readonly Entry[]): Index {
 
   for (const entry of newest) {
     const loan = isLoan(entry)
-    const names = (entry.people ?? []).map((p) => p.name)
+    const people = (entry.people ?? []).map((p) => p.name)
     const pieces = entry.parts?.length ? spending(entry) : []
-    const kind = (loan ? LOAN : 0) | (isRefund(entry) ? REFUND : 0) | (isShared(entry) && !entry.income ? SHARED : 0) | (pieces.length ? SPLIT : 0) | (lending.get(entry) ?? 0)
+    const kind =
+      (loan ? LOAN : entry.category === "income" ? INCOME : entry.category === "savings" ? SAVED : 0) |
+      (isRefund(entry) ? REFUND : 0) |
+      (isShared(entry) && !entry.income ? SHARED : 0) |
+      (pieces.length ? SPLIT : 0) |
+      (fromSavings(entry) > 0 || (isSaving(entry) && entry.income) ? DRAWN : 0) |
+      (lending.get(entry) ?? 0)
     const amount = loan ? entry.amount : entry.income && entry.category !== "income" ? -mine(entry) : mine(entry)
     const whole: Hit = { entry, amount, part: null }
+    // What a goal paid for is found by the goal: "baguio trip" finds the bus too.
+    const goal = entry.goal ? (goalNames.get(entry.goal) ?? "") : ""
     // Money that only passed through isn't in any category.
-    const categories = loan ? [] : pieces.length ? pieces.map((p) => p.category) : [entry.category]
-    for (const c of new Set(categories)) used.set(c, (used.get(c) ?? 0) + 1)
+    const keys = loan ? [] : pieces.length ? pieces.map(keyOf) : [keyOf(entry)]
+    for (const c of new Set(keys)) used.set(c, (used.get(c) ?? 0) + 1)
     if (!pieces.length) {
-      add(whole, loan ? kind : kind | bit(entry.category), [entry.note, ...names, ...categories.map((c) => CATEGORIES[c])])
+      add(whole, kind, loan ? null : keys[0], [entry.note, goal, ...people, ...keys.map((c) => categories.get(c).name)])
       continue
     }
     // The whole receipt has the words of every part but no category: "health over 1000" is about the health part.
-    add(whole, kind, [entry.note, ...names, ...pieces.map((p) => p.note ?? "")])
-    for (const p of pieces) add({ entry, amount: p.amount, part: p.category }, kind | bit(p.category), [entry.note, ...names, p.note ?? "", CATEGORIES[p.category]])
+    add(whole, kind, null, [entry.note, goal, ...people, ...pieces.map((p) => p.note ?? "")])
+    for (const p of pieces) add({ entry, amount: p.amount, part: keyOf(p) }, kind, keyOf(p), [entry.note, goal, ...people, p.note ?? "", categories.get(keyOf(p)).name])
   }
 
   const book = bookOf(entries)
   return {
     rows,
     flags: Uint16Array.from(flags),
+    category: Uint8Array.from(places),
+    labels,
     own: Float64Array.from(rows, (hit) => hit.amount),
     moved: Float64Array.from(rows, (hit) => (hit.part ? hit.amount : hit.entry.amount)),
     words,
+    inNames,
     vocabulary: Array.from(words, ([word, list]) => ({ word, rows: list })),
     people,
     names: new Set(everyone.flatMap((p) => terms(p.name))),
@@ -324,17 +457,18 @@ function tally(lists: { id: string; item: string }[][]): Index["items"] {
   const times = new Map<string, number>()
   for (const list of lists) {
     list.forEach(({ id, item }, i) => {
-      if (id !== list[i - 1]?.id && !Object.hasOwn(CATEGORIES, item)) times.set(item, (times.get(item) ?? 0) + 1)
+      if (id !== list[i - 1]?.id && !BUILT_IN_KEYS.has(item)) times.set(item, (times.get(item) ?? 0) + 1)
     })
   }
   return [...times].sort((a, b) => b[1] - a[1])
 }
 
-const indexes = new WeakMap<readonly Entry[], Index>()
-function indexOf(entries: readonly Entry[]): Index {
-  let index = indexes.get(entries)
-  if (!index) indexes.set(entries, (index = build(entries)))
-  return index
+const NO_GOALS: readonly SavingGoal[] = []
+const indexes = new WeakMap<readonly Entry[], { categories: Categories; goals: readonly SavingGoal[]; index: Index }>()
+function indexOf(entries: readonly Entry[], categories: Categories, goals: readonly SavingGoal[]): Index {
+  let found = indexes.get(entries)
+  if (found?.categories !== categories || found.goals !== goals) indexes.set(entries, (found = { categories, goals, index: build(entries, categories, goals) }))
+  return found.index
 }
 
 // ---- Matching
@@ -356,6 +490,22 @@ function lookUp(index: Index, word: string): Ranks | null {
     found ??= new Uint8Array(index.rows.length)
     const rank = at ? 3 : known.word.length === word.length ? 1 : 2
     for (const row of known.rows) if (!found[row] || found[row] > rank) found[row] = rank
+  }
+  return found
+}
+
+/**
+ * Adds the rows that have another name for the word: "kape" finds coffee, and "mcdo" finds McDonald's. "Kuryente" doesn't
+ * find an electric fan.
+ */
+function withOtherNames(index: Index, word: string, own: Ranks | null): Ranks | null {
+  let found = own
+  for (const name of alsoCalled(word)) {
+    const rows = name === word ? undefined : index.words.get(name)
+    if (!rows) continue
+    found ??= new Uint8Array(index.rows.length)
+    const other = index.inNames.get(name)
+    for (const row of rows) if (!other?.has(row)) found[row] = 1
   }
   return found
 }
@@ -432,13 +582,17 @@ const isWord = (index: Index, word: string) => (word === "may" || /[-/]/.test(wo
  * How well each row matches everything that was asked, from `lo` up to `hi`. Amounts are apart, because a receipt can fit
  * one as a whole.
  */
-type Ask = { about: Ranks; amounts: Ranks; lo: number; hi: number; corrected: string | null }
+type Ask = { about: Ranks; amounts: Ranks; lo: number; hi: number; corrected: string | null; ignored: string[]; order: Order | null }
 
-/** Null when nothing was asked, or when a word is nowhere in the notebook. */
+/** Null when nothing was asked, or when nothing in the notebook has any of it. */
 function ask(index: Index, text: string, tokens: readonly Token[], today: string): Ask | null {
-  const { typed, clauses } = read(text, today)
-  if (!clauses.length && !tokens.length) return null
-  const { rows, flags, own, moved } = index
+  const { typed, clauses: all } = read(text, today, index.labels)
+  if (!all.length && !tokens.length) return null
+  const { rows, flags, own, moved, category, labels } = index
+  // A note can have the word too: "cheapest" is an order until something is called that.
+  const orders = all.filter((c) => c.order && !(c.word && index.words.has(c.word)))
+  const order = orders.at(-1)?.order ?? null
+  const clauses = all.filter((c) => !orders.includes(c))
   const isFilter = ({ token, either, word }: Clause) => !!token && !either && !(word && isWord(index, word))
   const filters = [...tokens, ...clauses.filter(isFilter).map((c) => c.token!)]
 
@@ -459,45 +613,75 @@ function ask(index: Index, text: string, tokens: readonly Token[], today: string
       return (yours >= min && yours <= max) || (moved[row] >= min && moved[row] <= max)
     }, found)
 
+  // Rows of one day stand together, so each day is only looked up once.
+  const onDays = (days: readonly number[], found: Ranks | null = null) => {
+    let [date, is] = ["", false]
+    return test((row) => {
+      const day = rows[row].entry.date
+      if (day !== date) [date, is] = [day, days.includes(weekday(day))]
+      return is
+    }, found)
+  }
+
   const about: Ranks[] = []
   const amounts: Ranks[] = []
-  let categories = 0
+  const wanted = new Set<string>() // categories
   if (periods.length > 1) about.push(test((row) => periods.some((d) => rows[row].entry.date >= d.from && rows[row].entry.date <= d.to)))
   for (const token of filters) {
-    if (token.kind === "category") categories |= bit(token.category)
+    if (token.kind === "category") wanted.add(token.category)
     else if (token.kind === "amount") amounts.push(fits(token))
+    else if (token.kind === "weekday") about.push(onDays(token.days))
     else if (token.kind === "type") about.push(test((row) => (flags[row] & TYPES[token.type].flag) > 0))
     else if (token.kind === "person") about.push(marks(index, index.people.get(fold(token.name.trim()))?.rows))
   }
 
-  const picked = categories
-  const named: number[][] = [] // rows with a category's name in the note
+  const picked = new Set(wanted)
+  const withName: number[][] = [] // rows with a category's name in the note
   let corrected: string | null = null
+  const ignored: string[] = []
+  let known = filters.length
   for (const clause of clauses) {
     if (isFilter(clause)) continue
     const { at, word = "", token, flags: kinds, either, unfinished } = clause
     if (token?.kind === "category") {
       // Already a filter: "food" typed next to Food adds nothing.
-      if (picked & bit(token.category)) continue
-      categories |= bit(token.category)
-      named.push(index.words.get(word) ?? [])
-    } else if (kinds) about.push(test((row) => (flags[row] & kinds) > 0, marks(index, index.words.get(word))))
+      if (picked.has(token.category)) continue
+      wanted.add(token.category)
+      withName.push(index.words.get(word) ?? [])
+    } else if (ASIDE.has(word) && clauses.some((c) => !isFilter(c) && !ASIDE.has(c.word!))) continue
+    else if (token?.kind === "weekday") about.push(onDays(token.days, marks(index, index.words.get(word))))
+    else if (kinds) about.push(test((row) => (flags[row] & kinds) > 0, marks(index, index.words.get(word))))
     else {
-      const found = lookUp(index, word)
+      const own = lookUp(index, word)
+      const found = withOtherNames(index, word, own)
       if (either && token?.kind === "amount") amounts.push(fits(token, found))
-      else if (found) about.push(found)
+      else if (own) about.push(found!)
       else {
         if (unfinished && clauses.length + tokens.length > 1) continue
         const meant = unfinished ? null : closest(index, word)
-        if (!meant) return null
-        about.push(lookUp(index, meant)!)
-        typed[at] = meant
-        corrected = typed.join(" ")
+        if (meant && (!found || alsoCalled(word).includes(meant))) {
+          about.push(withOtherNames(index, meant, lookUp(index, meant))!)
+          typed[at] = meant
+          corrected = typed.join(" ")
+        } else if (found) about.push(found)
+        else {
+          // One word nobody wrote shouldn't hide what the others find. A number is too exact to leave out.
+          if (/\d/.test(word)) return null
+          ignored.push(typed[at])
+          continue
+        }
       }
     }
+    known++
   }
+  // "Biggest december" is about what was bought. Pay and savings are only in it when they're asked for.
+  if (order && !about.length && !wanted.size) about.push(test((row) => !(flags[row] & (LOAN | INCOME | SAVED))))
+  else if (!known) return null
   // Several categories are a choice between them. Everything else has to hold.
-  if (categories) about.push(test((row) => (flags[row] & categories) > 0, marks(index, named.flat())))
+  if (wanted.size) {
+    const fitting = Uint8Array.from({ length: NONE + 1 }, (_, i) => Number(i < labels.length && wanted.has(labels[i].key)))
+    about.push(test((row) => fitting[category[row]] > 0, marks(index, withName.flat())))
+  }
 
   /** The weakest of each row's ranks, or 0 when one of them is missing. */
   const weakest = (list: Ranks[]): Ranks => {
@@ -505,7 +689,7 @@ function ask(index: Index, text: string, tokens: readonly Token[], today: string
     for (const ranks of list) for (let row = lo; row < hi; row++) out[row] = out[row] && ranks[row] && Math.max(out[row], ranks[row])
     return out
   }
-  return { about: weakest(about), amounts: weakest(amounts), lo, hi, corrected }
+  return { about: weakest(about), amounts: weakest(amounts), lo, hi, corrected, ignored, order }
 }
 
 const rankOf = ({ about, amounts }: Ask, row: number) => about[row] && amounts[row] && Math.max(about[row], amounts[row])
@@ -528,15 +712,21 @@ function foundReceipt({ rows }: Index, asked: Ask, row: number, parts: number[])
   return rank ? { hit: rows[row], rank } : null
 }
 
+/** Hits by amount, the newest first among equals. */
+export function inOrder(hits: readonly Hit[], order: Order): Hit[] {
+  const size = (h: Hit) => Math.abs(h.amount)
+  return hits.map((h, i) => ({ h, i })).sort((a, b) => (order === "big" ? size(b.h) - size(a.h) : size(a.h) - size(b.h)) || a.i - b.i).map(({ h }) => h) // prettier-ignore
+}
+
 /**
  * The entries that match the text and the filters already picked. Better matches come first (a whole word, the start of one,
  * inside one), and the newest first among equals. The totals are of everything found. `average` is for one purchase, so
  * money back stays out of it.
  */
-export function search(entries: readonly Entry[], text: string, tokens: readonly Token[], today: string): Result {
-  const index = indexOf(entries)
+export function search(entries: readonly Entry[], text: string, tokens: readonly Token[], today: string, categories: Categories = BUILT_IN, goals = NO_GOALS): Result {
+  const index = indexOf(entries, categories, goals)
   const asked = ask(index, text, tokens, today)
-  const result: Result = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: asked?.corrected ?? null }
+  const result: Result = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: asked?.corrected ?? null, ignored: asked?.ignored ?? [], order: asked?.order ?? null }
   if (!asked) return result
   const { rows, flags, own } = index
   const ranked: Hit[][] = [[], [], []]
@@ -567,7 +757,8 @@ export function search(entries: readonly Entry[], text: string, tokens: readonly
       }
     }
   }
-  result.hits = ranked[0].concat(ranked[1], ranked[2])
+  const hits = ranked[0].concat(ranked[1], ranked[2])
+  result.hits = asked.order ? inOrder(hits, asked.order) : hits
   result.average = purchases ? Math.round(bought / purchases) : 0
   return result
 }
@@ -588,23 +779,27 @@ function tokenId(t: Token): string {
   if (t.kind === "category") return `category:${t.category}`
   if (t.kind === "amount") return `amount:${t.min}:${t.max}`
   if (t.kind === "date") return `date:${t.from}:${t.to}`
+  if (t.kind === "weekday") return `weekday:${t.days.join()}`
   return t.kind === "person" ? `person:${fold(t.name)}` : `type:${t.type}`
 }
 
-const tokenLabel = (t: Token) => (t.kind === "category" ? CATEGORIES[t.category] : t.kind === "person" ? t.name : t.kind === "type" ? TYPES[t.type].label : t.label)
+const tokenLabel = (t: Token, categories: Categories) => (t.kind === "category" ? categories.get(t.category).name : t.kind === "person" ? t.name : t.kind === "type" ? TYPES[t.type].label : t.label)
 
 const times = (n: number) => count(n, "time")
 
 /** The filters and items that the end of the text could be turned into, the likeliest first. */
 function* offers(index: Index, entries: readonly Entry[], phrase: string, today: string): Generator<{ token?: Token; item?: string; times?: number }> {
   if (!phrase) return
-  const read = readPhrase(phrase, today)?.token
+  const read = readPhrase(phrase, today, index.labels)?.token
   if (read?.kind === "amount" && read.min === read.max) {
     yield { token: read }
     yield { token: over(read.min) }
     yield { token: under(read.min) }
   } else if (read && read.kind !== "category") yield { token: read }
-  for (const [category, n] of index.used) if (fold(CATEGORIES[category]).startsWith(phrase)) yield { token: { kind: "category", category }, times: n }
+  for (const { key: category, name } of index.labels) {
+    const n = index.used.get(category)
+    if (n && name.startsWith(phrase)) yield { token: { kind: "category", category }, times: n }
+  }
   // The start of any word in it: "inasal" offers Mang Inasal.
   const inside = (name: string) => ` ${name}`.includes(` ${phrase}`)
   for (const [key, { name, rows }] of index.people) if (key && inside(key)) yield { token: { kind: "person", name }, times: new Set(rows.map((r) => index.rows[r].entry)).size }
@@ -622,15 +817,15 @@ function* offers(index: Index, entries: readonly Entry[], phrase: string, today:
     if (++items === 4) break
   }
   if (phrase.length < 3) return
-  for (const type of ["refund", "shared", "split"] as const) if (type.startsWith(phrase)) yield { token: { kind: "type", type } }
+  for (const type of ["refund", "shared", "split", "drawn"] as const) if (fold(TYPES[type].label).startsWith(phrase) || type.startsWith(phrase)) yield { token: { kind: "type", type } }
   for (const p of PERIODS) if (p.startsWith(phrase)) yield { token: { kind: "date", ...readPeriod(p, today)! } }
 }
 
 /** Something to tap instead of typing: what you log most, or what the end of the text could mean. Each one finds something. */
-export function suggest(entries: readonly Entry[], text: string, today: string): Suggestion[] {
-  const index = indexOf(entries)
+export function suggest(entries: readonly Entry[], text: string, today: string, categories: Categories = BUILT_IN, goals = NO_GOALS): Suggestion[] {
+  const index = indexOf(entries, categories, goals)
   const typed = split(text)
-  const category = (id: CategoryId, n: number): Suggestion => ({ id: `category:${id}`, label: CATEGORIES[id], detail: times(n), token: { kind: "category", category: id } })
+  const category = (id: string, n: number): Suggestion => ({ id: `category:${id}`, label: categories.get(id).name, detail: times(n), token: { kind: "category", category: id } })
 
   if (!typed.length) {
     const recent = between(bookOf(entries).spends, shiftDay(today, -89), today).filter((s) => s.amount > 0)
@@ -647,7 +842,7 @@ export function suggest(entries: readonly Entry[], text: string, today: string):
       const id = token ? tokenId(token) : `item:${item}`
       const left = [rest, item].filter(Boolean).join(" ")
       if (kept.has(id) || !finds(index, left, token ? [token] : [], today)) continue
-      kept.set(id, { id, label: token ? tokenLabel(token) : capitalize(item!), ...(uses && { detail: times(uses) }), ...(token && { token }), ...(left && { text: left }) })
+      kept.set(id, { id, label: token ? tokenLabel(token, categories) : capitalize(item!), ...(uses && { detail: times(uses) }), ...(token && { token }), ...(left && { text: left }) })
       if (kept.size === MOST) break
     }
     if (kept.size) return [...kept.values()]
