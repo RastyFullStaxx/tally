@@ -1234,7 +1234,7 @@ await flow("a restore says what else the file brings, and brings it", coffees, a
 })
 
 await flow("a goal made in a tab and one made in the installed app are both there after a restore", null, async (page) => {
-  const begin = async (goal) => {
+  const begin = async (goal, pesos) => {
     await type(page, "lunch 200")
     await tab(page, "Budget")
     await page.getByRole("button", { name: "Set a goal" }).click()
@@ -1244,19 +1244,20 @@ await flow("a goal made in a tab and one made in the installed app are both ther
     await page.keyboard.press("Escape")
     await sheet(page).waitFor({ state: "detached" })
     await tab(page, "Today")
-    await type(page, `save 700 ${goal}`)
+    await type(page, `save ${pesos}`)
     return stored(page)
   }
-  const inTab = await begin("Baguio trip")
+  const inTab = await begin("Baguio trip", 700)
   await anew(page)
-  await begin("Laptop")
+  await begin("Laptop", 5000)
   await settings(page)
   await give(page, inTab)
   await sheet(page).getByText("It also has 1 goal.").waitFor()
   await sheet(page).getByRole("button", { name: "Restore", exact: true }).click()
-  const { entries, goals } = await stored(page)
-  const saved = goals.map((g) => [g.name, entries.filter((e) => e.goal === g.id).length]).sort()
-  assert.deepEqual(saved, [["Baguio trip", 1], ["Laptop", 1]]) // prettier-ignore
+  // Each took the savings that name no goal, and still has its own.
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: /Baguio trip.*₱700/ }).waitFor()
+  await page.getByRole("button", { name: /Laptop.*₱5,000/ }).waitFor()
 })
 
 await flow("an old file adds its entries and leaves the budget and the goal here alone", { ...coffees, budget: 3000000, goal: { name: "Laptop", amount: 3000000 } }, async (page) => {

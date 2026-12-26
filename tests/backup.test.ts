@@ -7,6 +7,7 @@ import test from "node:test"
 import { bringBack, restoreBackup, toBackup, toCsv } from "../src/lib/backup.ts"
 import { bookOf } from "../src/lib/book.ts"
 import { editEntry, removeEntries } from "../src/lib/ledger.ts"
+import { savingsOf } from "../src/lib/goals.ts"
 import { readData } from "../src/lib/merge.ts"
 import type { Data, Entry } from "../src/lib/model.ts"
 import { sampleNotebook } from "../scripts/sample-notebook.ts"
@@ -115,6 +116,27 @@ test("a file from the first version never replaces the budget, the goal or an an
   assert.equal(restoreBackup({ entries: [], budget: 500000 }, old(900000, "Phone", "b")).data.budget, 500000)
   // A setting that says it's newer does come.
   assert.equal(restoreBackup(here, { ...old(900000, "Phone", "b"), stamps: { goal: 5 } }).data.goal?.name, "Phone")
+})
+
+test("restoring another notebook leaves each goal the savings it had, also the ones that name none", () => {
+  const saved = (id: string, pesos: number, goal?: string) => entry(id, pesos, { category: "savings", note: "", ...(goal ? { goal } : {}) })
+  const held = (d: Data) => Object.fromEntries(savingsOf(d, "2026-12-10").goals.map((g) => [g.goal.name, g.saved / 100]))
+  const here: Data = { entries: [saved("a", 5000)], budget: 0, goals: [{ id: "x", name: "Laptop", amount: 4500000, rest: true, at: 5 }] }
+  const trip = { id: "y", name: "Baguio trip", amount: 1200000, rest: true, at: 9 }
+  const tab = file({ entries: [saved("b", 700), saved("c", 300, "gone")], budget: 0, goals: [trip, { ...trip, id: "z", name: "Bag", rest: undefined }] })
+  const once = restoreBackup(here, tab)
+  assert.deepEqual(held(once.data), { Laptop: 5000, "Baguio trip": 1000, Bag: 0 })
+  assert.deepEqual([restoreBackup(once.data, tab).updated, restoreBackup(once.data, tab).also], [0, []], "twice changes nothing")
+  assert.deepEqual(held(restoreBackup({ ...EMPTY, entries: here.entries }, tab).data), { "Baguio trip": 6000, Bag: 0 }, "with no goal here, the file's goes on taking them")
+  // In one notebook it's a choice, and the newest is the one that counts, whichever side it's on.
+  const moved: Data = {
+    ...here,
+    goals: [
+      { ...here.goals![0], rest: undefined, at: 20 },
+      { ...trip, at: 20 },
+    ],
+  }
+  for (const [older, newer] of [[here, moved], [moved, here]]) assert.deepEqual(held(restoreBackup(older, file(newer)).data), { Laptop: 0, "Baguio trip": 5000 }) // prettier-ignore
 })
 
 test("restoring never removes anything, also when the file says it was deleted", () => {

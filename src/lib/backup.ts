@@ -3,6 +3,7 @@ import { isEmpty, isExpense, isIncome, isLoan, isSaving, paidOfMine, spending, t
 import { BUILT_IN, keyOf, type Categories } from "./categories.ts"
 import { pad } from "./dates.ts"
 import { count } from "./format.ts"
+import { goalOf, restOf } from "./goals.ts"
 import { changedAt, restoreEntries } from "./ledger.ts"
 import { changed, merge, readData } from "./merge.ts"
 
@@ -38,6 +39,21 @@ const holds = (more: unknown, less: unknown): boolean =>
   less && typeof less === "object" ? !!more && typeof more === "object" && Object.entries(less).every(([k, v]) => holds((more as Record<string, unknown>)[k], v)) : more === less
 /** A later change to an entry, or the same one with what an older version of the app leaves out when it saves: its goal, its category. */
 const improves = (theirs: Entry, ours: Entry) => changedAt(theirs) > changedAt(ours) || (changedAt(theirs) === changedAt(ours) && holds(theirs, ours) && !holds(ours, theirs))
+
+/**
+ * A file from another notebook can have its own goal that takes the savings naming none. The one here goes on doing that,
+ * and what the file's goal took gets its name: "save 700" for Baguio trip isn't for Laptop, nor the other way around.
+ */
+function withItsOwnGoal(here: Data, file: Data): Data {
+  const [mine, theirs] = [restOf(here.goals ?? []), restOf(file.goals ?? [])]
+  // One that knows the goal here, or has an older version of its own, is this notebook. There the newest choice counts.
+  if (!mine || !theirs || file.goals!.some((g) => g.id === mine.id) || here.goals!.some((g) => g.id === theirs.id && g.at > theirs.at)) return file
+  return {
+    ...file,
+    goals: file.goals!.map(({ rest, ...g }) => (rest && g.id !== theirs.id ? { ...g, rest } : g)),
+    entries: file.entries.map((e) => (isSaving(e) && goalOf(e, file.goals!) === theirs.id ? { ...e, goal: theirs.id } : e)),
+  }
+}
 
 /**
  * The file without what would replace something newer here, or remove it. A setting with no time on it is from before Tally
@@ -117,7 +133,7 @@ const isDeep = (x: unknown, left = 100): boolean => !!x && typeof x === "object"
 export function restoreBackup(current: Data, file: unknown): Restore {
   const read = isDeep(file) ? null : readData(file)
   if (!read) throw new Error("That file isn't a Tally backup.")
-  const { data: incoming, skipped } = read
+  const incoming = withItsOwnGoal(current, read.data)
   const promised = (file as { contains?: { entries?: unknown } }).contains?.entries
   if (typeof promised === "number" && promised !== (file as { entries: unknown[] }).entries.length) throw new Error("That backup is incomplete. Try the original file again.")
   if (isEmpty(incoming)) throw new Error("That backup is empty: it has no entries.")
@@ -130,7 +146,7 @@ export function restoreBackup(current: Data, file: unknown): Restore {
     added: data.entries.filter((e) => !here.has(e.id)).length,
     updated: data.entries.filter((e) => here.has(e.id) && theirs.has(e.id) && improves(e, here.get(e.id)!)).length,
     also: alsoBrings(current, data),
-    skipped: Math.max(skipped, incoming.unread?.length ?? 0),
+    skipped: Math.max(read.skipped, incoming.unread?.length ?? 0),
     unreadable: (data.unread?.length ?? 0) - (current.unread?.length ?? 0),
     deletedHere: incoming.entries.filter((e) => !now.has(e.id) && !here.has(e.id)),
   }

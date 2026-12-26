@@ -45,6 +45,8 @@ wreck the month [2][3].
 - **Every new goal has an id of its own.** The first one used to be called `goal` in every notebook, for versions that knew no other. Restoring
   a tab's notebook into the icon's then put Baguio trip in the place of Laptop, with the money saved for it. A notebook that has a goal
   with that id keeps it, and `Data.goal` is still written equal to it. A version from before there were several shows no goal for a new one.
+- **Restoring another notebook leaves each goal what it held.** Both can have a goal that takes the savings naming none. The one here goes on
+  doing that, and what the file's goal took is written down under its name.
 
 ## Alternatives
 
