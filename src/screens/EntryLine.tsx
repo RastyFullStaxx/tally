@@ -19,7 +19,7 @@ import { peopleOf } from "@/lib/people"
 import { usualLines } from "@/lib/usuals"
 import { halfTyped, keepHalfTyped } from "@/store/device"
 import { useCategories, useNotebook } from "@/store/notebook"
-import { openSheet, useUi } from "@/store/ui"
+import { openSheet, startLine, useUi } from "@/store/ui"
 
 /** What it could be about somebody else paying. Asked of every line while it's typed, so it's quick. */
 const WHO_PAID = /\b(?:paid|nagbayad|bumayad|muna|owe)\b/i
@@ -253,12 +253,13 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
         ) : why ? (
           <p className="line-clamp-2 text-small text-muted">{why}</p>
         ) : usuals.length ? (
-          <div className="-mr-3 -ml-1 no-bar flex min-w-0 flex-1 gap-1.5 overflow-x-auto pr-6 pl-1" role="group" aria-label="Things you log often">
+          <div className="-mr-3 -ml-1 no-bar flex min-w-0 flex-1 items-center gap-1.5 self-stretch overflow-x-auto overflow-y-hidden pr-6 pl-1" role="group" aria-label="Things you log often">
             {usuals.map((u) => (
               <button
                 key={u.note}
                 type="button"
                 onClick={() => {
+                  startLine() // in the tap itself: a frame later iPhone keeps the keyboard down
                   setText(`${u.note} ${u.amount / 100}`)
                   requestAnimationFrame(() => selectAmount(input.current))
                 }}

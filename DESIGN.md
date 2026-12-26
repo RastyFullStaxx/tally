@@ -47,6 +47,8 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
   a title or header, `danger` to remove. Pick a kind; a colour passed in a class loses to the kind's own.
 - **Large text.** Rows, titles and buttons wrap, and `Hero` figures shrink to one line. Everything fits at 320 px, and at
   390 px with text at 200%: an entry's category goes under its name, and its amount under both, when they don't fit side by side.
+  The phone's own text size reaches the page through `src/app/textSize.ts`, from the usual size up to twice that.
+- **More contrast.** For whoever asks the phone for it, fields, lines and quiet text get stronger tokens, and nothing else changes.
 - **Fields.** A picker has an arrow, so it isn't taken for a text field. A tap on an amount selects it, so typing replaces it.
   An empty amount shows a 0 with a gold line under it and says what to do.
 - **Lists of dates.** A bill starts with its date as a small calendar leaf (`DateTile`): eight bills are eight days, not eight
@@ -54,7 +56,8 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
 - **Motion.** 160 ms for feedback, 200 to 300 ms for things that arrive, one curve. Sheets follow the finger and settle
   with its speed. Another month slides in from its own side, bars grow once when their screen opens, and the tab bar's
   highlight glides to where you went. Saving a line gets a short fade and nothing more, because it happens many times a day.
-  With reduced motion only fades remain.
+  A sheet slides in, but Search doesn't: its field takes the cursor inside the tap, and an iPhone moves the page to
+  wherever the field is at that moment. With reduced motion only fades remain, and a sheet still follows the finger.
 
 ## Colour
 
@@ -122,5 +125,5 @@ Modelled in Blender from `scripts/art`, rendered to WebP by `npm run art`. One c
 ## Targets and reach
 
 Anything pressable is at least 44 px, or reaches past its edges to 44. The main action of a sheet is in its header, where
-the keyboard can't cover it. The first-launch sheet keeps its button at the foot, in view on the shortest phone. Fields are
+the keyboard can't cover it, and a message sits right above the keyboard while you type. The first-launch sheet keeps its button at the foot, in view on the shortest phone. Fields are
 at least 16 px, so iPhone doesn't zoom in.

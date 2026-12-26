@@ -7,13 +7,14 @@ import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
 import { goalNews, overdrew, refundOf } from "@/lib/goals"
 import { addEntries, editEntry, logMissing, newEntry, removeEntries, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
 import { isLoan, othersShare, type Check, type Data, type Entry } from "@/lib/model"
-import { payerOf } from "@/lib/describe"
+import { categoriesOf } from "@/lib/categories"
+import { amountOf, labelOf, payerOf } from "@/lib/describe"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/line/reading"
 import { peopleOf } from "@/lib/people"
 import { unwritten, type Unwritten } from "@/lib/unwritten"
 import { change, currentData } from "@/store/notebook"
-import { hush, openSheet, say, showDay } from "@/store/ui"
+import { hush, openSheet, say, showDay, tell } from "@/store/ui"
 
 export const make = (draft: Draft, date: string) => newEntry(draft, date, crypto.randomUUID(), Date.now())
 
@@ -131,6 +132,8 @@ export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: st
   }
   const entry = make(reading.draft, reading.date ?? day)
   change((d) => addEntries(d, [entry]))
+  const label = labelOf(entry, categoriesOf(currentData().categories))
+  tell(`Saved. ${entry.note ? `${entry.note}, ` : ""}${amountOf(entry).text}, ${label}`)
   afterSaving(entry, day)
 }
 

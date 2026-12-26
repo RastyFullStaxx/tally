@@ -370,6 +370,9 @@
   background: var(--dim);
   opacity: calc(1 - var(--drawer-swipe-progress, 0));
   transition: opacity 300ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+  }
   @supports (-webkit-touch-callout: none) {
     position: absolute;
     min-height: 100dvh;
@@ -385,6 +388,14 @@
 .sheet {
   transform: translateY(var(--drawer-swipe-movement-y, 0px));
   transition: transform 380ms var(--ease-out);
+  @starting-style {
+    transform: translateY(100%);
+  }
+  &[data-still] {
+    @starting-style {
+      transform: none;
+    }
+  }
   &[data-starting-style],
   &[data-ending-style] {
     transform: translateY(100%);
@@ -411,6 +422,24 @@
   mix-blend-mode: normal;
 }
 
+/* For whoever asks the phone for more contrast: what's only hinted at is drawn, and quiet text is less quiet. */
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #d3dcec;
+    --faint: #c4cfe3;
+    --rule: rgb(148 170 214 / 50%);
+    --press: rgb(255 255 255 / 16%);
+    --track: #3b507f;
+  }
+  :root.light {
+    --muted: #2c3549;
+    --faint: #363f54;
+    --rule: rgb(26 34 54 / 50%);
+    --press: rgb(26 34 54 / 14%);
+    --track: #c9bfa8;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -420,10 +449,15 @@
     transition-property: opacity, color, background-color !important;
     transition-duration: 120ms !important;
   }
+  /* Following the finger isn't an animation, so that stays. Opening and closing fade. */
   .sheet {
-    transform: none !important;
+    @starting-style {
+      transform: none;
+      opacity: 0;
+    }
     &[data-starting-style],
     &[data-ending-style] {
+      transform: translateY(var(--drawer-swipe-movement-y, 0px));
       opacity: 0;
     }
   }

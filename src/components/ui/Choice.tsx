@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx"
 /** A segmented control: a few exclusive choices, all visible. */
 export function Segments<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void }) {
   return (
-    <div role="radiogroup" aria-label={label} className="grid rounded-control bg-press p-0.5" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+    <div role="radiogroup" aria-label={label} className="grid rounded-control bg-press p-0.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(5em, 100%), 1fr))" }}>
       {options.map((o) => {
         const on = o.value === value
         return (

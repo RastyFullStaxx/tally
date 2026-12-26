@@ -19,6 +19,12 @@ type Props = {
   children: ReactNode
 }
 
+/** A tapped amount is selected whole, and the drawer won't follow a finger while text is. A touch on the top lets go of it. */
+function unselect() {
+  const at = document.activeElement
+  if (at instanceof HTMLInputElement && at.selectionStart !== null) at.setSelectionRange(at.value.length, at.value.length)
+}
+
 /** The inside of every sheet: a grip, a title between Close and the one main action, and a body that scrolls. */
 export function Frame({ title, action, back, tall, foot, children }: Props) {
   const root = useRef<HTMLDivElement>(null)
@@ -29,7 +35,7 @@ export function Frame({ title, action, back, tall, foot, children }: Props) {
   return (
     <div ref={root} className={cx("flex min-h-0 flex-col", tall && "h-dvh")}>
       <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-track" />
-      <header className="grid shrink-0 grid-cols-[minmax(60px,auto)_minmax(0,1fr)_minmax(60px,auto)] items-center gap-x-1.5 px-4 pt-1 pb-2">
+      <header onTouchStart={unselect} className="grid shrink-0 grid-cols-[minmax(60px,auto)_minmax(0,1fr)_minmax(60px,auto)] items-center gap-x-1.5 px-4 pt-1 pb-2">
         {/* The circle lines up with what's under it, and its target reaches past it. */}
         <IconButton label={back ? "Back" : "Close"} onClick={back ?? closeSheet} className="group -ml-1.5 size-[44px] active:bg-transparent">
           <span className="flex size-[32px] items-center justify-center rounded-full bg-press group-active:opacity-70">

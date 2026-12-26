@@ -6,8 +6,16 @@ What's next, and what was left out on purpose. What shipped is in the git histor
 
 ## Next
 
-1. **Try it on a real iPhone**, installed: typing with the keyboard up, the sheets, a backup through the share sheet, an update, a day
-   offline, and news switched on. Everything so far was checked in Chromium at iPhone size.
+1. **Try it on a real iPhone**, installed, and note the iOS version: 27.3 is the first where the page shrinks for the keyboard, and before
+   it the keyboard lies over the page. Everything so far was checked in Chromium at iPhone size. In this order:
+   - Type `dentist` with a day still to come and a price: is the message above the keyboard?
+   - Tap a chip under the line: does the keyboard come up with the amount selected?
+   - Close Tally in the app switcher, open it, tap Search: is the keyboard there on the first try, and the title still at the top?
+   - Close the keyboard: is the tab bar back at the bottom edge?
+   - Budget, a goal, tap an amount low in the sheet: is it in view?
+   - Settings of the phone, Display, Text Size up, and back to Tally: is everything larger, and nothing cut off?
+   - With VoiceOver: save a line, delete one, undo it, open and close a sheet.
+   - A backup through the share sheet, an update, a day offline, and news switched on.
 2. **Safari's engine in the browser checks.** `npm run e2e -- webkit` is ready; it needs Playwright's WebKit installed.
 3. **Signing in** (ADR 0008), once a provider is chosen. The steps are in [src/sync/README.md](../src/sync/README.md).
 

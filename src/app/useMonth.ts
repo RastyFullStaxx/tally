@@ -1,6 +1,7 @@
 import { useState } from "react"
 
 import { monthName, monthOf, shiftMonth } from "@/lib/dates"
+import { tell } from "@/store/ui"
 
 /**
  * The month a screen shows, with the header that steps through them. `turn` is the motion for what's under it, so another
@@ -11,7 +12,10 @@ export function useMonth(today: string, ahead = 0) {
   const last = shiftMonth(now, ahead)
   const [{ picked, turn }, set] = useState<{ picked: string | null; turn: string }>({ picked: null, turn: "" }) // null: this month, whichever that is
   const month = picked && picked <= last ? picked : now
-  const show = (next: string) => set({ picked: next === now ? null : next, turn: next > month ? "animate-ahead" : "animate-back" })
+  const show = (next: string) => {
+    set({ picked: next === now ? null : next, turn: next > month ? "animate-ahead" : "animate-back" })
+    tell(`${monthName(next)} ${next.slice(0, 4)}`)
+  }
   return {
     month,
     turn,

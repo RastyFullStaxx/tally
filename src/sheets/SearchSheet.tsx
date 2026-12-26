@@ -71,7 +71,7 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
   }, [text, tokens])
   // Straight to typing, unless it was opened with something to find.
   useEffect(() => {
-    if (start === undefined) input.current?.focus()
+    if (start === undefined) input.current?.focus({ preventScroll: true })
   }, [start])
 
   const update = (next: string, chips = tokens) => {
@@ -197,7 +197,7 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
           )}
         </div>
         {(tokens.length > 0 || (active && ideas.length > 0)) && (
-          <div className="-mx-3 mt-2 no-bar flex gap-1.5 overflow-x-auto px-3" role="group" aria-label="Filters">
+          <div className="-mx-3 mt-1 -mb-1 no-bar flex gap-1.5 overflow-x-auto overflow-y-hidden px-3 py-1" role="group" aria-label="Filters">
             {tokens.map((t, i) => (
               <button
                 key={i}
@@ -264,9 +264,10 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
         </>
       )}
 
-      {found && (
-        <>
-          <div aria-live="polite" className="pt-1 pb-2 text-small text-muted money">
+      {/* There before the first result: a region that arrives with its text isn't read out. */}
+      <div aria-live="polite" className={cx("text-small text-muted money", found && "pt-1 pb-2")}>
+        {found && (
+          <>
             {found.ignored.length > 0 && <p>Nothing has “{found.ignored.join("”, “")}”, so it was left out</p>}
             {found.corrected && found.hits.length > 0 && (
               <p>
@@ -283,7 +284,11 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
                 )}
               </div>
             )}
-          </div>
+          </>
+        )}
+      </div>
+      {found && (
+        <>
           {over && over.months.length > 1 && <MonthRow {...over} today={today} pick={(month) => update(over.rest, month === over.picked ? over.others : [...over.others, monthToken(month)])} />}
           {months.map(({ month, hits }) => (
             <section key={month} aria-label={month ? `${monthName(month)} ${month.slice(0, 4)}` : "By amount"}>

@@ -42,6 +42,22 @@ test("text is at least 4.5 to 1 on every surface, in both themes", () => {
   }
 })
 
+test("more contrast is more, in both themes", () => {
+  const more = css.slice(css.indexOf("@media (prefers-contrast: more)"))
+  for (const [name, selector] of [
+    ["night", ":root"],
+    ["paper", ":root.light"],
+  ] as const) {
+    const from = more.indexOf(`\n  ${selector} {`)
+    const stronger = Object.fromEntries([...more.slice(from, more.indexOf("\n  }", from)).matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]]))
+    const [t, press] = [THEMES[name], name === "night" ? over(WHITE, 0.16, rgb(THEMES[name].raised)) : over(rgb(THEMES[name].ink), 0.14, rgb(THEMES[name].raised))]
+    for (const ink of ["muted", "faint"]) {
+      assert.ok(contrast(rgb(stronger[ink]), rgb(t.card)) > contrast(rgb(t[ink]), rgb(t.card)), `${name}: ${ink}`)
+      assert.ok(contrast(rgb(stronger[ink]), press) >= 4.5, `${name}: ${ink} on a stronger field is ${contrast(rgb(stronger[ink]), press).toFixed(2)}`)
+    }
+  }
+})
+
 test("the chosen option of a few stands out from its track, and carries its label", () => {
   const { night, paper } = THEMES
   const track = over(WHITE, 0.06, rgb(night.card))

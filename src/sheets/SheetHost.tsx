@@ -14,7 +14,7 @@ import { SearchSheet } from "@/sheets/SearchSheet"
 import { RestoreSheet, SettingsSheet } from "@/sheets/SettingsSheet"
 import { WatchSheet } from "@/sheets/WatchSheet"
 import type { Data } from "@/lib/model"
-import { closeSheet, forgetSheet, sheetOpener, useUi, type Sheet } from "@/store/ui"
+import { closeSheet, forgetSheet, screenTitle, sheetOpener, useUi, type Sheet } from "@/store/ui"
 
 function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string }) {
   switch (sheet.kind) {
@@ -55,7 +55,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
  */
 function focusAfter() {
   const now = document.activeElement
-  return !now || now === document.body || now.closest("[role=dialog]") ? sheetOpener() : false
+  return !now || now === document.body || now.closest("[role=dialog]") ? (sheetOpener() ?? screenTitle()) : false
 }
 
 /** Every sheet opens here, one at a time, in one drawer that follows the finger. */
@@ -74,6 +74,7 @@ export function SheetHost({ data, today }: { data: Data; today: string }) {
               ref={popup}
               initialFocus={popup}
               finalFocus={focusAfter}
+              data-still={sheet?.kind === "search" || undefined}
               className="sheet relative flex max-h-[calc(100dvh-env(safe-area-inset-top)-0.5rem)] w-full max-w-md flex-col rounded-t-sheet bg-card outline-none"
             >
               {sheet && <Body key={sheet.key} sheet={sheet} data={data} today={today} />}

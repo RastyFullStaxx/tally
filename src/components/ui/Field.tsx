@@ -3,7 +3,7 @@ import { useId, type ChangeEvent, type ComponentProps, type CSSProperties, type 
 import { DownIcon } from "@/components/icons"
 import { cx } from "@/lib/cx"
 
-const BOX = "h-11 w-full min-w-0 rounded-control bg-press px-3 text-ink outline-none focus-visible:outline-2 focus-visible:outline-gold"
+const BOX = "h-11 w-full min-w-0 rounded-control bg-press px-3 text-ink focus-visible:outline-2 focus-visible:outline-gold"
 
 /** A labelled text field. The label stays visible, so what a filled field means never has to be remembered. */
 export function Field({ label, hint, error, className, ...props }: ComponentProps<"input"> & { label: string; hint?: ReactNode; error?: string | null }) {

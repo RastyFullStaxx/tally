@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { LeftIcon, RightIcon } from "@/components/icons"
 import { SettingsButton } from "@/components/SettingsButton"
 import { IconButton } from "@/components/ui/Button"
+import { toTitle } from "@/store/ui"
 
 type Props = {
   over: ReactNode // the small line above: a weekday, a year
@@ -27,14 +28,16 @@ export function ScreenHeader({ over, title, previous, next, home }: Props) {
           {home && (
             <button
               type="button"
-              onClick={home.go}
+              onClick={() => (home.go(), toTitle())}
               className="relative z-10 shrink-0 animate-fade font-medium text-gold after:absolute after:-inset-x-2.5 after:-top-5 after:-bottom-1.5 active:opacity-70"
             >
               {home.label}
             </button>
           )}
         </p>
-        <h1 className="page-title">{title}</h1>
+        <h1 tabIndex={-1} className="page-title">
+          {title}
+        </h1>
       </div>
       <IconButton label={previous.label} onClick={previous.go} className="-mr-1 size-[44px]">
         <LeftIcon />

@@ -33,13 +33,7 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
       <ScreenHeader
         over={`${dayName(date)}${date.slice(0, 4) === today.slice(0, 4) ? "" : `, ${date.slice(0, 4)}`}`}
         title={
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-label={`${longDate(date)}. Pick another day`}
-            onClick={() => openSheet({ kind: "calendar" })}
-            className="-my-2 max-w-full py-2 text-left active:opacity-70"
-          >
+          <button type="button" aria-label={`${longDate(date)}. Pick another day`} onClick={() => openSheet({ kind: "calendar" })} className="-my-2 max-w-full py-2 text-left active:opacity-70">
             {dayOf(date)}{" "}
             <span className="whitespace-nowrap">
               {monthName(date)}

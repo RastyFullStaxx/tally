@@ -5,6 +5,13 @@ let tallest = 0
 
 const height = () => window.visualViewport?.height ?? window.innerHeight
 
+/** Up to iOS 27.2 the keyboard lies over the page. `--covered` is how much of it, for what has to stay above. */
+function cover() {
+  const view = window.visualViewport
+  const { clientHeight, style } = document.documentElement
+  if (view) style.setProperty("--covered", `${Math.max(0, Math.round(clientHeight - view.height - view.offsetTop))}px`)
+}
+
 function watch(change: () => void) {
   // Turning the phone changes the full height too.
   const turned = () => {
@@ -12,9 +19,11 @@ function watch(change: () => void) {
     change()
   }
   window.visualViewport?.addEventListener("resize", change)
+  for (const type of ["resize", "scroll"]) window.visualViewport?.addEventListener(type, cover)
   window.addEventListener("orientationchange", turned)
   return () => {
     window.visualViewport?.removeEventListener("resize", change)
+    for (const type of ["resize", "scroll"]) window.visualViewport?.removeEventListener(type, cover)
     window.removeEventListener("orientationchange", turned)
   }
 }
