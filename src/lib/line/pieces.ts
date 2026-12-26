@@ -1,6 +1,6 @@
 // Cutting a line into the things it says: "lunch 150 coffee 90", with what shared or paid for each.
 import { fold, listed, thingIn, wordsOf } from "../words.ts"
-import { isAmount, takeAmount, timesOf, worth } from "./amounts.ts"
+import { isAmount, pulledApart, takeAmount, timesOf, worth } from "./amounts.ts"
 import { holdSources } from "./goal-line.ts"
 import { HELD, countOf, maybeSize, prices } from "./prices.ts"
 import { TURNS, isMonthName, readDate } from "./when.ts"
@@ -35,7 +35,11 @@ const shared = (all: string, before: string, amount: string, among: string, _at:
 }
 
 /** Typed words, cut at 200 characters: a long run of dots makes the patterns crawl, and this runs on every key. */
-export const split = (text: string) =>
+export function split(text: string): string[] {
+  const words = cut(text)
+  return words.some(isAmount) ? words : pulledApart(words)
+}
+const cut = (text: string) =>
   fromMessage(text.trim())
     // The microphone key writes "Grab 180 pesos, jeep 13 pesos.": the word would part each price from its comma.
     .replace(/(\d)\s+(?:pesos?|piso|php)\b/gi, "$1")

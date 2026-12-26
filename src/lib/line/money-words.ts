@@ -30,6 +30,8 @@ const BESIDE = wordSet(
 const SOLD = wordSet("sold nagbenta nagbebenta ibinenta benta nabenta naibenta binenta nakabenta")
 const WON = wordSet("nanalo napanalunan panalo won")
 export const RECEIVED = wordSet("received natanggap nakatanggap tinanggap napamaskuhan namasko kumita kinita")
+/** "collected 300 from ana", "nasingil ko si ana 300". */
+export const GOT_FROM = /^(?:collected|nasingil|nakasingil)\b(?! ako ni\b).* (?:from|kay|si) /
 // Somebody else's pay: "sweldo ni yaya", "driver salary".
 const PAID_TO = wordSet("to kay ni kina nina para mga yaya kasambahay katulong maid nanny helper driver tauhan staff employee employees workers labandera karpintero")
 const PAYERS = wordSet("boss amo client customer company employer work")
@@ -78,7 +80,7 @@ export function onlyFee(words: string[]): string[] | null {
 /** A line about money that never was yours to log, or null. */
 function nothingToLog(words: string[]): string | null {
   const text = words.join(" ")
-  if (/\b(?:ni)?libre (?:ako|kami|tayo)\b|\blibre ni\b|\btreated (?:me|us)\b/.test(text) && !words.includes("ko") && words[0] !== "i") return "It cost you nothing, so there's nothing to log"
+  if (/\b(?:ni)?libre (?:ako|kami|tayo)\b|\b(?:libre|sagot) ni\b|\btreated (?:me|us)\b/.test(text) && !words.includes("ko") && words[0] !== "i") return "It cost you nothing, so there's nothing to log"
   return words[0] === "sukli" && !words.includes("kulang") ? "Change from what you paid, so there's nothing to log" : null
 }
 
@@ -106,7 +108,7 @@ export function reimbursed(words: string[]): { owed: true } | { owed: false; by:
   // "Reimburse ana 500" and "reimbursed ana 500" are what you gave her.
   if (!/\b(?:reimbursed|reimbursement|na-?(?:ire)?reimburse)\b/.test(text)) return null
   const about = words.filter((w) => !new RegExp(`reimburs|^(?:i|just|finally|got|received|natanggap|my|us|me|for|from|by|ng|yung|ang|sa|the|ko|na|ako|${OFFICE})$`).test(w))
-  return /^reimbursed (?!by )/.test(text) && about.length && !listed(about) ? null : { owed: false, by: null, about: about.join(" ") }
+  return (/^reimbursed (?!by )/.test(text) && about.length && !listed(about)) || /^i reimbursed (?!by |from )/.test(text) ? null : { owed: false, by: null, about: about.join(" ") }
 }
 
 /** How to write something taken back to the shop, or null. */
@@ -161,7 +163,7 @@ export function readBudget(words: string[], today: string, categories: Categorie
   const amount = words.map(parseAmount).find((n) => n !== null)
   if (!amount || amount < 50000) return null
   const about = plain.filter((w) => !BUDGET_WORDS.has(w) && !BUDGET_FILLER.has(w) && !isAmount(w)).join(" ")
-  const category = about && categories.shown.find((c) => wordsOf(c.name).join(" ") === about || c.key === about)
+  const category = about && categories.shown.find((c) => [about, about.replace(/y$/, "ies")].includes(wordsOf(c.name).join(" ")) || c.key === about)
   if (about ? !category : plain.includes("limit")) return null
   // Only the month after this one can be planned ahead.
   const next = shiftMonth(monthOf(today), 1)

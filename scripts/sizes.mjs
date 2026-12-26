@@ -8,7 +8,7 @@ const files = readdirSync(DIR)
 const PARTS = {
   // Everything the first line typed needs, when pay comes included. React is half of it, and reading a line a quarter: that
   // part grows with every way of writing it understands. What only the sheets and other screens use belongs in the rest.
-  "to open": { most: 134, files: files.filter((f) => /^index-.*\.js$/.test(f)) },
+  "to open": { most: 135, files: files.filter((f) => /^index-.*\.js$/.test(f)) },
   // Budget, Insights, the sheets and what they share, fetched once the phone is idle. Search is a good part of it: the ways
   // people ask for something, in two languages.
   "the rest": { most: 122, files: files.filter((f) => f.endsWith(".js") && !f.startsWith("index-")) },

@@ -1290,6 +1290,67 @@ test("no line at all breaks it, or gives an amount that wasn't typed", () => {
   }
 })
 
+table("money from a bank came in, and a loan by itself is one being paid", {
+  "borrowed 50000 from bdo": "from BDO 50000",
+  "nag loan ako sa bdo 50000": "from BDO 50000",
+  "nagloan ako sa sss 20000": "from SSS 20000",
+  "got a loan from bdo 50000": "from BDO 50000",
+  "took out a loan from sss 20000": "from SSS 20000",
+  "hiram 500 from savings": "from savings 500 (hiram)",
+  "loan bdo 5000": "Bills 5000 (loan bdo)",
+  "loan payment bdo 5000": "Bills 5000 (loan payment bdo)",
+  "paid loan bdo 5000": "Bills 5000 (paid loan bdo)",
+})
+
+table(
+  "who owes, who collected and who treated whom",
+  {
+    "owe ana 200": "from Ana 200",
+    "owe 200": "Other 200 (owe)",
+    "collected 300 from ana": "from Ana 300",
+    "nasingil ko si ana 300": "from Ana 300",
+    "nasingil ako ni ana 300": "Other 300 (nasingil ako ni ana)",
+    "collected 300 for party": "Leisure 300 (collected for party)",
+    "received 300 from ana for lunch": "from Ana 300",
+    "yaya paid back 500": "from Yaya 500",
+    "bdo paid back 500": "in 500 (bdo paid back)",
+    "i reimbursed yaya 500": "Bills 500 (i reimbursed yaya)",
+    "sagot ni ana lunch 200": "? It cost you nothing...",
+    "sagot ko lunch ni ana 200": "Food 200 (sagot ko lunch ni ana)",
+    "dinner 1200 /4": "Food 1200 (dinner), others 900",
+    "dinner 1200 divided by 4": "Food 1200 (dinner), others 900",
+    "cake 1/2 kilo 300": "Food 300 (cake 1/2 kilo)",
+    "jeep 13 / trike 20": "Transport 13 (jeep) + Transport 20 (trike)",
+    "checkup 800 lab 1200": "Health 800 (checkup) + Health 1200 (lab)",
+  },
+  [{ name: "Ana", balance: 50000 }]
+)
+
+table(
+  "a loan that's written down is paid back, whatever the payment is called",
+  { "bdo loan 5000": "to BDO 5000", "loan payment bdo 5000": "to BDO 5000", "paid bdo 5000": "to BDO 5000", "nag loan ako sa bdo 5000": "from BDO 5000", "sss 760": "Bills 760 (sss)" },
+  [{ name: "BDO", balance: -5000000 }]
+)
+
+const ADD = "? Add an amount, like coffee 120"
+table("a space a quick thumb left out is put back, and a size or a model is no price", {
+  lunch150: "Food 150 (lunch)",
+  "lunch:150": "Food 150 (lunch)",
+  "lunch=150": "Food 150 (lunch)",
+  "150lunch": "Food 150 (lunch)",
+  "lunch 150!!": "Food 150 (lunch)",
+  grab180: "Transport 180 (grab)",
+  "rice 5kg": ADD,
+  "3pcs siomai": ADD,
+  iphone16: ADD,
+  "covid19 test": ADD,
+  b1t1: ADD,
+  "covid-19 test": ADD,
+  "lunch-150 coffee-90": "Food 150 (lunch) + Food 90 (coffee)",
+  "lunch150, coffee90": "Food 150 (lunch) + Food 90 (coffee)",
+  "netflix 2026": "...",
+})
+
 const PESOS = "? Tally counts in pesos. Type what it came to in pesos"
 table("a price in another money is asked for in pesos", {
   "hotel 300 usd": PESOS,
@@ -1314,6 +1375,7 @@ table("a line about the budget opens it, and one about food that's called budget
   "food budget 5000": '2026-12 budget {"food":500000}',
   "budget for groceries 6000": '2026-12 budget {"groceries":600000}',
   "limit shopping 3000": '2026-12 budget {"shopping":300000}',
+  "grocery budget 3000": '2026-12 budget {"groceries":300000}',
   "budget meal 150": "Food 150 (budget meal)",
   "budget food 120": "Food 120 (budget food)",
   "budget airline 2500": "...",

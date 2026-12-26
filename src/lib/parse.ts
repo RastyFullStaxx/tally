@@ -11,6 +11,7 @@ import {
   DUE,
   EARNS,
   FEES,
+  GOT_FROM,
   HAPPENED,
   NOT_PAY,
   RECEIVED,
@@ -168,7 +169,7 @@ function readWords(words: string[], context: Inside): Reading {
     return entry({ amount, income: true, note, ...(claim.about ? spentOn(claim.about, amount) : { category: "other" as const }) })
   }
 
-  const plus = (found.plus ||= RECEIVED.has(lower[0]) && !lower.includes("si"))
+  const plus = (found.plus ||= (RECEIVED.has(lower[0]) && !lower.includes("si")) || GOT_FROM.test(lower.join(" ")))
   const passed = found.rest.length ? readPeople(found, note, people) : null
   if (passed && passed !== "maybe") return "hint" in passed ? hint(passed.hint) : entry(passed)
 

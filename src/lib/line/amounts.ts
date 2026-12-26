@@ -11,7 +11,7 @@ const AMOUNT = /^\+?(?:₱|php|p)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(k?)(?:php
 
 /** "1,250.50" → 125050, "p150" → 15000, "25k" → 2500000, "120+80" → 20000; anything else, or past the maximum → null. */
 export function parseAmount(word: string): number | null {
-  const text = word.trim().replace(/[,:;.)]+$/, "")
+  const text = word.trim().replace(/[,:;.)!?]+$/, "")
   if (/^\d[\d,.]*(\+\d[\d,.]*)+$/.test(text)) {
     const sum = text.split("+").reduce<number>((n, part) => n + (parseAmount(part) ?? NaN), 0)
     return sum <= MAX_AMOUNT ? sum : null
@@ -34,6 +34,19 @@ export function timesOf(word: string): number | null {
 export const worth = (word: string) => parseAmount(word) ?? timesOf(word)
 export const isAmount = (word: string) => worth(word) !== null
 
+/**
+ * "lunch150", "lunch:150", "150lunch": the space a quick thumb leaves out. Only for a line that has no amount without it, and
+ * only beside a word Tally knows, or "rice 5kg" would cost ₱5 and "iphone15" ₱15.
+ */
+export function pulledApart(words: string[]): string[] {
+  return words.flatMap((w) => {
+    const [, name, sign, after] = /^(\p{L}[\p{L}'’]*)([:=]|-?)((?:₱|php)?\d[\d,.]*k?)[!?]*$/iu.exec(w) ?? []
+    if (name && (/[:=]/.test(sign) || (KNOWN.has(canonical(fold(name))) && (parseAmount(after) ?? 0) >= 2000))) return [name, after]
+    const [, before, thing] = /^(\d[\d,.]*)(\p{L}{3,},?)$/u.exec(w) ?? []
+    return before && KNOWN.has(canonical(fold(thing))) ? [before, thing] : [w]
+  })
+}
+
 /** Why a line has no amount Tally can use, in words that say what to type instead. */
 const MONEYS = "usd|dollars?|yen|jpy|sgd|hkd|krw|twd|ntd|eur|euros?|gbp|aud|cny|rmb|myr|thb"
 export const FOREIGN = new RegExp(`^(?:${MONEYS})$`, "i")
@@ -51,7 +64,7 @@ export function missingAmountHint(text: string): string {
 export const noteOf = (words: string[]) =>
   words
     .join(" ")
-    .replace(/^[+&–—:=-]+\s+|^\+/, "")
+    .replace(/^[+&–—:=/-]+\s+|^\+/, "")
     .replace(/\s+[–—:=-]+$|[,:;]+$/, "")
     .trim()
 

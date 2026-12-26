@@ -42,7 +42,7 @@ export const PLACES: List = {
 /** Food nobody counts by the dozen, and what's done for your body, which nobody counts at all: 25 before one of these is a price. */
 const MEALS = "food, meal, lunch, dinner, breakfast, brunch, almusal, tanghalian, hapunan, merienda, snack, baon, ulam, coffee, kape"
 const CARE = `doctor, doktor, dr, dra, clinic, klinika, hospital, ospital, check up, consultation, medical, pedia, derma, dermatologist, therapy, therapist, psychiatrist, counseling, dentist, dental, tooth extraction, bunot,
-    pasta sa ngipin, teeth cleaning, root canal, x-ray, ultrasound, laboratory, lab test, blood test, swab test, vaccine, bakuna, flu shot, anti rabies, vet, veterinary, eye exam, gym, workout, fitness, yoga, pilates,
+    pasta sa ngipin, teeth cleaning, root canal, x-ray, ultrasound, laboratory, lab, lab test, blood test, swab test, vaccine, bakuna, flu shot, anti rabies, vet, veterinary, eye exam, gym, workout, fitness, yoga, pilates,
     zumba, haircut, gupit, pagupit, barber, barbershop, salon, parlor, rebond, hair color, hair treatment, manicure, pedicure, mani pedi, spa, massage, masahe, hilot, facial, eyelash`
 
 /**
