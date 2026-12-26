@@ -269,6 +269,20 @@ await flow("after weeks away, the page says how to pick it up, and what's missin
   await page.getByText("₱10,000 less ₱1,000 overspent in November").waitFor() // over is over, so that's carried by itself
 })
 
+const paidTwice = ["2026-09-30", "2026-10-15", "2026-10-30", "2026-11-15"].map((date, i) => entry(`p${i}`, date, 15000, "salary", { income: true, category: "income" }))
+const unpaid = { budget: 0, entries: paidTwice, checks: [{ id: "c", of: "cash", date: "2026-11-20", at: 1, amount: 1000000 }] }
+await flow("a balance asks about pay that was due and never written down", unpaid, async (page) => {
+  await type(page, "balance 5000")
+  await notice(page).getByText("Did your pay of ₱15,000 come on 30 November? Then ₱20,000 went out without being logged.").waitFor()
+  await notice(page).getByRole("button", { name: "Log both" }).click()
+  await notice(page).getByText("Logged ₱15,000 in and ₱20,000 out.").waitFor()
+  const logged = (await stored(page)).entries.slice(-2)
+  assert.deepEqual(logged.map((e) => [e.date, e.amount, e.income, e.note]), [["2026-11-30", 1500000, true, "salary"], ["2026-11-30", 2000000, false, "not logged"]]) // prettier-ignore
+  await notice(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(100)
+  assert.equal((await stored(page)).entries.length, 4)
+})
+
 await flow("a budget split into limits can't pass its total, and leaves last month's alone", november, async (page) => {
   await tab(page, "Budget")
   await page.getByRole("button", { name: "Edit", exact: true }).click()

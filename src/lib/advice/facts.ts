@@ -1,8 +1,8 @@
 // What the advisor knows, worked out once per look at Insights. Every figure here comes from the notebook, and the ones
 // that need more history than there is are null, so a rule can't speak from numbers it doesn't have.
-import { between, bookOf, monthBook, spentOn, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
+import { between, bookOf, gapsIn, monthBook, spentOn, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
 import { comingBills, dueThisMonth, dueTotal, installmentPaid, type Bill, type Due } from "../bills.ts"
-import { budgetPlan, type BudgetPlan, type LimitRow } from "../budget.ts"
+import { AWAY, budgetPlan, type BudgetPlan, type LimitRow } from "../budget.ts"
 import { categoriesOf, type Categories } from "../categories.ts"
 import { cashNow, savingsNow, type Balance } from "../cash.ts"
 import { completeness, forecastMonth, type Completeness, type Forecast } from "../forecast.ts"
@@ -47,6 +47,7 @@ export type Facts = {
   odd: Spend[] // big buys that aren't part of everyday life, oldest first
   forecast: Forecast
   complete: Completeness
+  unwritten: number // the most days in a row without a line since the money was last counted, or since pay came
   cash: Balance
   savings: Balance
   pots: Savings // the same money, by goal
@@ -164,6 +165,8 @@ export function factsOf(data: Data, today: string): Facts {
 
   const pay = payFacts(book, today, full)
   const ahead = aheadOf(coming, today, pay?.next && pay.due ? { next: pay.next, due: pay.due } : null, basics)
+  const cash = cashNow(data, today)
+  const counted = cash.since ?? pay?.last.date ?? shiftDay(today, -28)
 
   return {
     data,
@@ -181,7 +184,8 @@ export function factsOf(data: Data, today: string): Facts {
     odd,
     forecast: forecastMonth(data, today, bills),
     complete: completeness(data, today),
-    cash: cashNow(data, today),
+    unwritten: Math.max(0, ...gapsIn(data, [shiftDay(counted, 1), book.first ?? today].sort()[1], shiftDay(today, -1)).map((run) => run.length)),
+    cash,
     savings: savingsNow(data, today),
     pots: savingsOf(data, today),
     people: peopleOf(data.entries).filter((p) => p.balance !== 0),
@@ -192,6 +196,12 @@ export function factsOf(data: Data, today: string): Facts {
     pay,
   }
 }
+
+/**
+ * Whether days were forgotten since the money was counted. What they cost is still in that count, so nothing can be promised
+ * from it, though what it can't cover it still can't.
+ */
+export const isStale = (f: Pick<Facts, "unwritten">) => f.unwritten >= AWAY
 
 export type Compared = { category: string; spent: number; usual: number }
 

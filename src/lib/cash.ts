@@ -1,7 +1,5 @@
 // Money in hand. A log alone can't know it: the notebook starts at zero on its first day, and you didn't. Once you type
 // a real balance ("balance 12000"), every figure starts from there, and what the log missed shows up as a difference.
-import { longestGap } from "./book.ts"
-import { shiftDay } from "./dates.ts"
 import { fromSavings, isSaving, type Check, type Data, type Entry } from "./model.ts"
 
 export type Balance = {
@@ -28,18 +26,3 @@ export const cashNow = (data: Pick<Data, "entries" | "checks">, today: string) =
 export const cashSince = (data: Pick<Data, "entries">, from: string, today: string) => data.entries.reduce((n, e) => (e.date >= from && e.date <= today ? n + toCash(e) : n), 0)
 
 export const savingsNow = (data: Pick<Data, "entries" | "checks">, today: string) => balance(data, "savings", today, (e) => (isSaving(e) ? (e.income ? -e.amount : e.amount) : -fromSavings(e)))
-
-/** What a new balance says the log missed: above zero, that much went out without being written down. Null the first time. */
-export function unlogged(data: Pick<Data, "entries" | "checks">, check: Check, today: string): number | null {
-  const before = check.of === "cash" ? cashNow(data, today) : savingsNow(data, today)
-  return before.known ? before.amount - check.amount : null
-}
-
-/**
- * When money that a balance found missing most likely went out: the middle of the longest stretch nobody wrote down since
- * the balance before it (`since`), from three days on. Without one it's that same day.
- */
-export function whenMissing(data: Pick<Data, "entries" | "quiet">, since: string, today: string): string {
-  const gap = longestGap(data, shiftDay(since, 1), shiftDay(today, -1))
-  return gap.length >= 3 ? gap[gap.length >> 1] : today
-}

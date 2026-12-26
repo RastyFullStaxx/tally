@@ -38,8 +38,9 @@ fill them in, and nothing is carried from it without an answer, also when carryi
 nothing to write down. A month that ended over is over all the same, because forgotten days can only have cost something.
 
 **A real balance can be typed** (`balance 12000`). Cash in hand is counted from it, and the next one shows what wasn't logged. It's never asked for.
-What it found missing is logged in the middle of the longest stretch nobody wrote down since the last balance, from three days on, and not on
-the day you came back: that day would have paid for all of them.
+What it found missing is logged in the middle of the days nobody wrote down, when you've just come back from three or more of them, and not on
+the day you came back: that day would have paid for all of it. When a payday went by without a line, it asks about that pay first, because
+what went out is that much more than the two balances say (`src/lib/unwritten.ts`).
 
 ## Consequences
 

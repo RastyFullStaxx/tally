@@ -163,16 +163,16 @@ export function loggedOn(data: Written): (date: string) => boolean {
   return (date) => logged.has(date) || quiet.has(date)
 }
 
-/** The longest run of days nobody wrote down, from one day to another. */
-export function longestGap(data: Written, from: string, to: string): string[] {
+/** The runs of days nobody wrote down, from one day to another, in order. */
+export function gapsIn(data: Written, from: string, to: string): string[][] {
   const isLogged = loggedOn(data)
-  let longest: string[] = []
+  const gaps: string[][] = []
   let run: string[] = []
   for (let day = from; day <= to; day = shiftDay(day, 1)) {
     if (isLogged(day)) run = []
-    else if (run.push(day) > longest.length) longest = run
+    else if (run.push(day) === 1) gaps.push(run)
   }
-  return longest
+  return gaps
 }
 
 /**
@@ -181,9 +181,9 @@ export function longestGap(data: Written, from: string, to: string): string[] {
  */
 export function blankDays(data: Written, month: string): number {
   const days = daysIn(month)
-  const isLogged = loggedOn(data)
-  const blank = Array.from({ length: days }, (_, i) => dayInMonth(month, i + 1)).filter((day) => !isLogged(day)).length
-  return blank * 2 > days || longestGap(data, `${month}-01`, dayInMonth(month, days)).length >= 7 ? blank : 0
+  const gaps = gapsIn(data, `${month}-01`, dayInMonth(month, days))
+  const blank = gaps.reduce((n, run) => n + run.length, 0)
+  return blank * 2 > days || gaps.some((run) => run.length >= 7) ? blank : 0
 }
 
 /** The last day before this one that was written down. */

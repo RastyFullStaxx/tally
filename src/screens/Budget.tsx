@@ -148,7 +148,7 @@ function CloseMonth({ month, left, moves, blank, early }: Closing & { month: str
 
 /** The month in one figure, on the page itself: the same one Today gives. The line under it says what of that is spoken for. */
 function Left({ plan, current, likely }: { plan: BudgetPlan; current: boolean; likely: number }) {
-  const { left, due, spent, available, carried, kept } = plan
+  const { left, due, spent, available, carried, kept, blank } = plan
   const over = left < 0
   const before = monthName(shiftMonth(plan.month, -1))
   const ahead = plan.pace - spent
@@ -169,17 +169,20 @@ function Left({ plan, current, likely }: { plan: BudgetPlan; current: boolean; l
           <Hero room="66vw" className={over ? "text-coral" : undefined}>
             {pesos(Math.abs(left))}
           </Hero>
-          <span className="block text-row">{over ? "over budget" : current ? `left in ${monthName(plan.month)}` : "left at the end"}</span>
+          <span className="block text-row">{over ? "over budget" : current ? `left in ${monthName(plan.month)}` : blank.days ? "left by what's written" : "left at the end"}</span>
         </h2>
         {current ? (
           <Button kind="plain" size="small" onClick={() => openSheet({ kind: "budget", month: plan.month })} className="-mr-2">
             Edit
           </Button>
         ) : (
-          <Cat pose={over ? "reassurance" : "celebration"} size={96} className="-mb-9" />
+          <Cat pose={over ? "reassurance" : blank.days ? "thinking" : "celebration"} size={96} className="-mb-9" />
         )}
       </div>
       <p className="text-small text-muted money">{state}</p>
+      {blank.days > 0 && (
+        <p className="text-small text-muted">{current ? `${blank.days} days are blank. What a day can take leaves room for them.` : `${blank.days} days are blank, so it may have cost more.`}</p>
+      )}
       {carried !== 0 && (
         <p className="text-small text-muted money">
           {carried > 0 ? `${pesos(plan.amount)} + ${pesos(carried)} from ${before}` : `${pesos(plan.amount)} less ${pesos(-carried)} overspent in ${before}`}

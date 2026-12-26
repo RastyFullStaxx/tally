@@ -50,6 +50,10 @@ three months of steady entries behind them, and worst where it matters most:
 - **A limit gets followed up,** and so does what you owe, as plain facts.
 - **"Under budget" needs most days logged.** Forgotten days can only add spending, so "over" doesn't. In the same way "it lasts",
   "safe to put aside" and "yes, with room to spare" need half of them, and the warnings don't.
+- **Four blank days in a row were forgotten, not quiet.** Today's figure is what's left over the days to go, so every day away made it
+  bigger: ₱570 on the day someone stopped writing, ₱3,300 eleven days later. Those days now take what a day took in the four weeks before.
+  Money counted before such a gap has the gap's spending in it still, so nothing is promised from it: not that it lasts, not an
+  amount to put aside, not "with room to spare". A balance typed since settles both. What the money can't cover, it still can't.
 - **Slow truths take turns.** A card that stays true for weeks shows for three days and rests for six or more.
 - **Yes, tight, or no.** No means the money isn't there: past the budget, or cash that bills and needs take before pay comes,
   whatever the budget says. When only the days after get thinner, the answer is yes, with what's left a day. "With room to spare"

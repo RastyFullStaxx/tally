@@ -1259,3 +1259,27 @@ test("an installment that ended says what it frees", () => {
   assert.match(kind(data, "2026-12-20", "paid-off")!.reason, /₱1,500 every month/)
   assert.equal(kind(data, "2026-11-20", "paid-off"), undefined)
 })
+
+test("money counted before days that were forgotten is promised to nobody", () => {
+  // Pay twice a month, ₱300 a day, and ₱20,000 counted on the 1st. Written down until the 10th or the 18th.
+  const pays = ["2026-10-15", "2026-10-30", "2026-11-15", "2026-11-30", "2026-12-15"].map((d) => entry(d, 15000, "salary", { income: true, category: "income" }))
+  const until = (last: string, checks: Data["checks"]) =>
+    book([...Array.from({ length: 80 }, (_, i) => entry(shiftDay("2026-10-05", i), 300)).filter((e) => e.date <= last), ...pays.filter((e) => e.date <= last)], { budget: 2000000, checks })
+  const count = (date: string, at: number) => ({ id: date, of: "cash" as const, date, at, amount: 2000000 })
+  const today = "2026-12-18"
+  const kept = until("2026-12-17", [count("2026-12-01", 1)])
+  const away = until("2026-12-12", [count("2026-12-01", 1)])
+  assert.match(answer(kept, today, "lasts")!.headline, /^Yes/)
+  assert.match(answer(kept, today, "save")!.headline, /is safe to put aside$/)
+  assert.equal(afford(1000, kept, today).verdict, "yes")
+  assert.equal(answer(away, today, "lasts")!.headline, "Too much is blank to tell")
+  assert.equal(answer(away, today, "lasts")!.detail, "5 days in a row have nothing written since 1 December. Type balance and what you have, then ask again.")
+  assert.equal(answer(away, today, "save")!.headline, "Too much is blank to tell")
+  assert.deepEqual([afford(1000, away, today).verdict, afford(1000, away, today).headline], ["tight", "Yes, going by what's written"])
+  assert.equal(cards(away, today).filter((c) => c.kind === "aside" || c.kind === "payday").length, 0, "and nothing is asked for")
+  // Money that isn't there still isn't, whatever was forgotten.
+  assert.equal(afford(30000, away, today).verdict, "no")
+  // Counting it again settles it.
+  const back = until("2026-12-12", [count("2026-12-01", 1), count(today, 9e12)])
+  assert.match(answer(back, today, "save")!.headline, /is safe to put aside$/)
+})

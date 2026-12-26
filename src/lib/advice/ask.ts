@@ -7,7 +7,7 @@ import { completeness, ENOUGH_DAYS, forecastMonth, MOST_DAYS } from "../forecast
 import { formatPesoWhole as pesos, roundDown } from "../format.ts"
 import type { Cadence } from "../model.ts"
 import { billRows, budgetDay, days, dueOn, dueRow, keptApart, list, nameOf, row, payWaits, rows, short, thenDue, untilPay, up, type Line } from "./card.ts"
-import { fullMonths, type Facts } from "./facts.ts"
+import { fullMonths, isStale, type Facts } from "./facts.ts"
 import { surprisesOf, trim } from "./habits.ts"
 import { isOff, perDay, runsOut } from "./safety.ts"
 import { dayCost, inGoal, LEAST, nextGoal, reachText, restOfToday, spare } from "./saving.ts"
@@ -17,6 +17,12 @@ export type Reply = { headline: string; detail: string; sums: Line[]; ask?: stri
 export type Question = { id: string; ask: string; reply: Reply }
 
 const PER_MONTH: Record<Cadence, number> = { week: 52 / 12, fortnight: 26 / 12, halfmonth: 2, month: 1, quarter: 1 / 3, year: 1 / 12 }
+
+const tooBlank = ({ cash, unwritten }: Facts): Reply => ({
+  headline: "Too much is blank to tell",
+  detail: `${days(unwritten)} in a row have nothing written since ${longDate(cash.since!)}. Type balance and what you have, then ask again.`,
+  sums: [["Counted from", longDate(cash.since!)], ["In hand by the log", pesos(cash.amount)]], // prettier-ignore
+})
 
 /**
  * Whether what's in hand lasts until pay comes, and what each day can take. Needs a balance you typed. Without a payday it's
@@ -28,6 +34,7 @@ function lasts(f: Facts): Reply | null {
   if (isOff(f)) return { headline: "The count is below zero, so it can't tell", detail: "Type balance and what you have in hand, then ask again.", sums: [["Counted from", longDate(cash.since!)], ["In hand by the log", pesos(cash.amount)]] } // prettier-ignore
   const out = runsOut(f)
   // Days nobody logged only make needs look smaller: a no still holds, and a yes doesn't.
+  if (!out && isStale(f)) return tooBlank(f)
   if (!out && f.complete.share < ENOUGH_DAYS) return null
   const { payday, after } = ahead
   const until = untilPay(f)
@@ -238,6 +245,7 @@ function goalWhen(f: Facts): Reply | null {
 /** What could be put aside today without touching what the days until pay need. */
 function saveNow(f: Facts): Reply | null {
   const free = spare(f)
+  if (free === null && f.cash.known && isStale(f)) return tooBlank(f)
   if (free === null || f.basics === null) return null
   const { payday, dueTotal, after, days: ahead } = f.ahead
   const until = untilPay(f)

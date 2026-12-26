@@ -2,9 +2,9 @@
 // Carry-over is worked out from the entries every time and never stored, so an entry added late for last month
 // corrects this month by itself.
 import { type BudgetRow, type Data } from "./model.ts"
-import { between, blankDays, bookOf, monthBook, spentOn, type Spend } from "./book.ts"
+import { between, blankDays, bookOf, gapsIn, lastWritten, monthBook, spentOn, type Book, type Spend } from "./book.ts"
 import { categoriesOf } from "./categories.ts"
-import { dayOf, daysIn, monthOf, shiftMonth } from "./dates.ts"
+import { dayOf, daysBetween, daysIn, monthOf, shiftDay, shiftMonth } from "./dates.ts"
 import { keptFor } from "./goals.ts"
 import { stamp } from "./ledger.ts"
 
@@ -89,6 +89,7 @@ export type BudgetPlan = {
   due: number // bills still to come this month
   perDay: number // what each day left can take, after bills. Can be negative
   pace: number // where even spending would be by now, bills apart
+  blank: { days: number; cost: number } // days that were forgotten, and what they likely took of this month so far
   limits: LimitRow[]
 }
 
@@ -103,8 +104,46 @@ export function everyday(day: readonly Spend[]): number {
   return [...cost.values()].reduce((n, x) => n + Math.max(0, x), 0)
 }
 
+/**
+ * What a day costs you, bills apart, going by the 28 before this one: the middle one, one of the lightest, and how many of
+ * them had anything on them. Null before there are 7.
+ */
+export function usualDays(book: Book, date: string): { usual: number; light: number; share: number } | null {
+  const byDay = new Map<string, Spend[]>()
+  const from = shiftDay(date, -28)
+  for (const s of between(book.spends, from, shiftDay(date, -1))) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s])
+  const days = [...byDay.values()]
+    .map(everyday)
+    .filter((n) => n > 0)
+    .sort((a, b) => a - b)
+  if (days.length < 7) return null
+  return { usual: days[days.length >> 1], light: days[days.length >> 2], share: days.length / daysBetween(book.first! > from ? book.first! : from, date) }
+}
+
+/** This many days in a row without a line weren't all quiet ones. */
+export const AWAY = 4
+
+/**
+ * The days of this month nobody wrote down, four or more in a row, and what they likely cost: what a day took in the four
+ * weeks before them. Without that, every blank day would add its share to today's. A balance typed since settles them,
+ * because it said what was missing.
+ */
+function forgotten(data: Data, today: string): BudgetPlan["blank"] {
+  const book = bookOf(data.entries)
+  const counted = (data.checks ?? []).reduce((last, c) => (c.of === "cash" && c.date <= today && c.date >= last ? shiftDay(c.date, 1) : last), "")
+  const from = [`${monthOf(today)}-01`, book.first ?? today, counted].sort()[2]
+  const gaps = gapsIn(data, from, shiftDay(today, -1)).filter((run) => run.length >= AWAY)
+  const cost = gaps.map((run) => {
+    // It may have begun in the month before.
+    const last = lastWritten(data, run[0])
+    const each = last && usualDays(book, shiftDay(last, 1))
+    return each ? run.length * each.usual * each.share : 0
+  })
+  return { days: gaps.reduce((n, run) => n + run.length, 0), cost: Math.round(cost.reduce((a, b) => a + b, 0)) }
+}
+
 /** What each day after today can take, bills set aside. Null on the last day of the month. */
-export const fromTomorrow = (plan: BudgetPlan) => (plan.daysLeft > 1 ? Math.max(0, (plan.left - plan.due) / (plan.daysLeft - 1)) : null)
+export const fromTomorrow = (plan: BudgetPlan) => (plan.daysLeft > 1 ? Math.max(0, (plan.left - plan.blank.cost - plan.due) / (plan.daysLeft - 1)) : null)
 
 /** Everything the Budget screen and the advisor need about one month's budget. Null without a budget. */
 export function budgetPlan(data: Data, month: string, today: string, due = 0): BudgetPlan | null {
@@ -121,6 +160,7 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
   const daysLeft = current ? days - day + 1 : 0
   const { bills } = m
   const spentToday = current ? everyday(between(m.spends, today, today)) : 0
+  const blank = current ? forgotten(data, today) : { days: day && available > m.spent ? blankDays(data, month) : 0, cost: 0 }
   const limits: LimitRow[] = []
   let limited = 0
   let inLimits = 0
@@ -149,8 +189,9 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
     day,
     daysLeft,
     due,
-    perDay: daysLeft ? Math.floor((available - (m.spent - spentToday) - due) / daysLeft) : 0,
+    perDay: daysLeft ? Math.floor((available - (m.spent - spentToday) - blank.cost - due) / daysLeft) : 0,
     pace: Math.round(bills + (Math.max(0, available - bills - due) * day) / days),
+    blank,
     limits,
   }
 }

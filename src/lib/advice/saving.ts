@@ -15,7 +15,7 @@ import { wordsOf } from "../words.ts"
 import type { Action, Line, Rule } from "./card.ts"
 import { budgetDay, days, down, dueRow, line, row, rows, seeDue, short, untilPay, up } from "./card.ts"
 import { SALARY } from "../pay.ts"
-import { fullMonths, type Facts } from "./facts.ts"
+import { fullMonths, isStale, type Facts } from "./facts.ts"
 import { cashShort } from "./safety.ts"
 
 /** How many paydays there still are up to a date, or null when nobody knows when pay comes. */
@@ -37,13 +37,13 @@ export const LEAST = 5000
 /**
  * What's free today once bills and the days until the next payday are covered, and without a payday the bills right after the
  * days looked at too. Null when the notebook can't say: before it's known what a day of needs costs, and with half of the
- * days missing, unless even the needs that were logged are too much.
+ * days missing or a stretch of them since the money was counted, unless even the needs that were logged are too much.
  */
 export function spare(f: Facts): number | null {
   const have = inHand(f)
   if (have === null || f.basics === null) return null
   const free = have - f.ahead.dueTotal - dayCost(f) * f.ahead.days - restOfToday(f) - total(f.ahead.after)
-  return free > 0 && f.complete.share < ENOUGH_DAYS ? null : free
+  return free > 0 && (f.complete.share < ENOUGH_DAYS || isStale(f)) ? null : free
 }
 
 /** Pay of the last days, that nothing was put aside from yet: the payday card is about this one. */

@@ -13,7 +13,7 @@ import { oldLoans } from "../tidy.ts"
 import type { Line, Rule } from "./card.ts"
 import { days, down, isChoice, label, line, list, nameOf, short, stop, SUBSCRIPTION } from "./card.ts"
 import type { Reply } from "./ask.ts"
-import { againstUsual, fullMonths, risen, topItems, type Facts } from "./facts.ts"
+import { againstUsual, fullMonths, isStale, risen, topItems, type Facts } from "./facts.ts"
 import { shortfall } from "./saving.ts"
 
 /** Meals are needs, wherever they're eaten, so "have them half as often" isn't advice. */
@@ -262,7 +262,7 @@ export const surprises: Rule = (f) => {
 
 export const gaps: Rule = (f) => {
   const missing = f.complete.days - f.complete.logged
-  if (f.complete.days < 14 || f.complete.share >= 0.6) return null
+  if (f.complete.days < 14 || (f.complete.share >= 0.6 && !isStale(f))) return null
   return {
     id: `gaps:${f.month}`,
     group: "look",

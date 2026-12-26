@@ -2,16 +2,16 @@
 // says so with an Undo. What the sheets change is in `edits.ts`, which comes with them.
 import { alreadyDue, keptFor, mayHavePaid } from "@/lib/bills"
 import { bookOf } from "@/lib/book"
-import { cashNow, unlogged, whenMissing } from "@/lib/cash"
 import { localDate, fullDate, longDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
 import { goalNews, overdrew, refundOf } from "@/lib/goals"
 import { addEntries, editEntry, logMissing, newEntry, removeEntries, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
-import { isLoan, othersShare, type Data, type Entry } from "@/lib/model"
+import { isLoan, othersShare, type Check, type Data, type Entry } from "@/lib/model"
 import { payerOf } from "@/lib/describe"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/line/reading"
 import { peopleOf } from "@/lib/people"
+import { unwritten, type Unwritten } from "@/lib/unwritten"
 import { change, currentData } from "@/store/notebook"
 import { hush, openSheet, say, showDay } from "@/store/ui"
 
@@ -94,6 +94,28 @@ function keep({ draft, date }: Extract<Reading, { kind: "later" }>) {
   say(`${formatPeso(draft.amount)} kept for ${longDate(date)}. Log it when you pay.`, { label: "Undo", run: () => (change((d) => withoutPlanned(d, kept.id, Date.now())), hush()) })
 }
 
+/** Offers to write down what a balance says was missed, pay that was due first. Tells whether there was anything. */
+function askMissing({ pays, out, day }: Unwritten, check: Check): boolean {
+  const some = Math.abs(out) >= 100
+  if (!pays.length && !some) return false
+  const paid = pays.reduce((n, p) => n + p.amount, 0)
+  const log = () => {
+    const entries = pays.map(({ date, amount, note }) => make({ amount, income: true, note, category: "income" }, date))
+    // Even more in hand than the pay explains says nothing about where that came from.
+    if (some && (out > 0 || !paid)) entries.push(make({ amount: Math.abs(out), income: out < 0, note: "not logged", category: out < 0 ? "income" : "other" }, day))
+    change((d) => entries.reduce((next, e) => logMissing(next, e, check.id), d))
+    const when = day === check.date ? "" : `, on ${longDate(day)}`
+    const said = !paid
+      ? `${formatPeso(Math.abs(out))} ${out > 0 ? "in Other" : "as money that came in"}${when}`
+      : `${formatPeso(paid)} in${entries.length > pays.length ? ` and ${formatPeso(out)} out` : ""}`
+    say(`Logged ${said}.`, { label: "Undo", run: () => removeMany(entries) })
+  }
+  const went = `${formatPeso(Math.abs(out))} ${out > 0 ? "went out without being logged" : "more than Tally counted came in"}`
+  const text = !paid ? `${went}.` : `Did your pay of ${formatPeso(paid)} come${pays.length > 1 ? " in the meantime" : ` on ${longDate(pays[0].date)}`}?${out >= 100 ? ` Then ${went}.` : ""}`
+  say(text, { label: paid && out >= 100 ? "Log both" : "Log it", run: log }, 10_000)
+  return true
+}
+
 /** Saves a line read on Today. `day` is the page it was typed on; the line itself may name another. */
 export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: string) {
   // A message about the line before would read as one about this line.
@@ -101,22 +123,11 @@ export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: st
   if (reading.kind === "later") return keep(reading)
   if (reading.kind === "balance") {
     const check = { id: crypto.randomUUID(), of: reading.of, date: localDate(), at: Date.now(), amount: reading.amount }
-    const before = currentData()
-    const missing = unlogged(before, check, check.date)
+    const missed = reading.of === "cash" ? unwritten(currentData(), check) : null
     change((d) => withCheck(d, check))
+    if (missed && askMissing(missed, check)) return
     const what = reading.of === "cash" ? "In hand" : "In savings"
-    if (reading.of === "cash" && missing && missing >= 100)
-      say(`${formatPeso(missing)} went out without being logged.`, {
-        label: "Log it",
-        run: () => {
-          const day = whenMissing(before, cashNow(before, check.date).since!, check.date)
-          const entry = make({ amount: missing, income: false, note: "not logged", category: "other" }, day)
-          change((d) => logMissing(d, entry, check.id))
-          say(`Logged ${formatPeso(missing)} in Other${day === check.date ? "" : `, on ${longDate(day)}`}.`, { label: "Undo", run: () => removeMany([entry]) })
-        },
-      })
-    else say(`${what}: ${formatPeso(reading.amount)}. Tally counts from here.`, { label: "Undo", run: () => (change((d) => withoutCheck(d, check.id, Date.now())), hush()) })
-    return
+    return say(`${what}: ${formatPeso(reading.amount)}. Tally counts from here.`, { label: "Undo", run: () => (change((d) => withoutCheck(d, check.id, Date.now())), hush()) })
   }
   const entry = make(reading.draft, reading.date ?? day)
   change((d) => addEntries(d, [entry]))

@@ -6,7 +6,7 @@ import { daysBetween, monthName, shiftDay, shiftMonth } from "../dates.ts"
 import { formatPesoWhole as pesos } from "../format.ts"
 import { addEntries, newEntry } from "../ledger.ts"
 import { days, dueRow, keptApart, payWaits, row, rows, short, thenDue, untilPay, type Line } from "./card.ts"
-import { factsOf, type Facts } from "./facts.ts"
+import { factsOf, isStale, type Facts } from "./facts.ts"
 import { budgetHeading, budgetOver, cashPace, cashShort, isOff } from "./safety.ts"
 import { nextGoal } from "./saving.ts"
 
@@ -124,6 +124,13 @@ export function canAfford(price: number, f: Facts): Answer {
         verdict: "tight",
         headline: "Yes, going by what's left",
         detail: `It leaves about ${lastDay ? `${pesos(room)} ${leaves}` : `${pesos(each)} a day for ${days(side.days)}`}.${kept} Too little is logged to know what your days usually take.`,
+        sums,
+      }
+    if (each >= usual && isStale(f))
+      return {
+        verdict: "tight",
+        headline: "Yes, going by what's written",
+        detail: `${days(f.unwritten)} in a row are blank, so there may be less. Type balance and what you have to be sure.`,
         sums,
       }
     if (each >= usual && !warnsAfter(price, f)) return { verdict: "yes", headline: "Yes, with room to spare", detail: `Your usual days still fit after it.${kept}`, sums }

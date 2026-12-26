@@ -69,8 +69,10 @@ export function nextAfter(checks: readonly Paycheck[], gap: number, date: string
  * - **From there on any payment of about that size on a day pay is due is that pay,** whatever its note. A bonus or 13th
  *   month pay a little early isn't, because pay is still to come.
  * - Pay that's due today or up to 3 days late counts as coming tomorrow, and `due` keeps the day it should have come.
+ *
+ * `missed` are the days it was due, before today, with nothing written down about then.
  */
-export function paysOf(incomes: readonly Money[], today: string): { checks: Paycheck[]; rhythm: Rhythm | null } {
+export function paysOf(incomes: readonly Money[], today: string): { checks: Paycheck[]; rhythm: Rhythm | null; missed: string[] } {
   const recent = between(incomes, shiftDay(today, -180), today)
   const plain = recent.filter((m) => !isExtra(m))
   const sources = new Map<string, Money[]>()
@@ -79,7 +81,7 @@ export function paysOf(incomes: readonly Money[], today: string): { checks: Payc
   const most = sized(total(again) * 4 >= total(plain) ? again : plain)
   const smaller = [...sources.values()].filter((list) => list.length > 1 && total(list) * 10 >= total(plain)).sort((a, b) => total(b) - total(a))
   const checks = [most, ...smaller.map(sized)].find((days) => rhythmOf(days) !== null)
-  if (!checks) return { checks: most, rhythm: null }
+  if (!checks) return { checks: most, rhythm: null, missed: [] }
 
   const gap = rhythmOf(checks)!
   const size = median(checks.map((c) => c.amount)) * 0.4
@@ -90,15 +92,24 @@ export function paysOf(incomes: readonly Money[], today: string): { checks: Payc
       .filter((d) => d.amount >= size)
       .sort((a, b) => Math.abs(daysBetween(a.date, due)) - Math.abs(daysBetween(b.date, due)))[0]
   let last = checks[checks.length - 1].date
-  for (let missed = false; ;) {
+  const missed: string[] = []
+  for (let late = false; ;) {
     const next = nextAfter(checks, gap, last)
     const came = cameBy(next, last)
+    if (!came && next < today) missed.push(next)
     if (came) checks.push(came)
-    else if (next > today) return { checks, rhythm: { gap, next, due: next } }
-    else if (!missed && daysBetween(next, today) <= 3) return { checks, rhythm: { gap, next: shiftDay(today, 1), due: next } }
+    else if (next > today) return { checks, rhythm: { gap, next, due: next }, missed }
+    else if (!late && daysBetween(next, today) <= 3) return { checks, rhythm: { gap, next: shiftDay(today, 1), due: next }, missed }
     last = came?.date ?? next
-    missed = !came
+    late = !came
   }
+}
+
+/** What usually comes on a payday about this day of the month: the 15th and the 30th often bring different amounts. */
+export function usualPay(checks: readonly Paycheck[], date: string): number {
+  const apart = (c: Paycheck) => Math.abs(((dayOf(c.date) - dayOf(date) + 46) % 31) - 15)
+  const alike = checks.filter((c) => apart(c) <= 5)
+  return median((alike.length >= 2 ? alike : checks).map((c) => c.amount))
 }
 
 /** From today to the day before the next payday, or for two weeks when nobody knows when that is. */
