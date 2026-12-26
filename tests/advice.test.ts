@@ -801,6 +801,9 @@ test("old lines that were loans can be put right in one tap", () => {
   const card = kind(data, "2026-12-05", "lent-before")!
   assert.match(card.headline, /One old line/)
   assert.equal(card.action?.do.type, "loans")
+  // Until then they aren't what a month costs either: a budget isn't worked out from money you get back.
+  const month = book([...daily("2026-11-01", "2026-12-04", 200), entry("2026-11-10", 9000, "ana borrowed", { category: "other" })], { budget: 100000 })
+  assert.deepEqual([factsOf(month, "2026-12-05").lastMonth, factsOf(markLoans(month, 99), "2026-12-05").lastMonth], [{ key: "2026-11", spent: 600000 }, { key: "2026-11", spent: 600000 }]) // prettier-ignore
   const fixed = markLoans(data, 99)
   assert.deepEqual(fixed.entries[0].people, [{ name: "Ana", amount: 300000 }])
   assert.equal(fixed.entries[1].people, undefined)

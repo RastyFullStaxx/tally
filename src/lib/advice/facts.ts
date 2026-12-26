@@ -8,7 +8,7 @@ import { cashNow, savingsNow, type Balance } from "../cash.ts"
 import { completeness, forecastMonth, type Completeness, type Forecast } from "../forecast.ts"
 import { dayInMonth, dayOf, daysBetween, monthOf, shiftDay, shiftMonth } from "../dates.ts"
 import { savingsOf, type Savings } from "../goals.ts"
-import type { Data } from "../model.ts"
+import type { Data, Entry } from "../model.ts"
 import { basicsIn, dayOfNeeds, median, unusual } from "../needs.ts"
 import { EXTRA, SALARY, aheadOf, nextAfter, paysOf, type Ahead } from "../pay.ts"
 import { peopleOf, type Person } from "../people.ts"
@@ -52,6 +52,7 @@ export type Facts = {
   pots: Savings // the same money, by goal
   people: Person[]
   usual: Usual | null
+  lastMonth: { key: string; spent: number } | null // the last full month and what it cost
   basics: number | null // what a day of needs costs, bills and one-offs apart
   window: Window | null // the last 90 days, once there are 28
   pay: Pay | null
@@ -123,6 +124,12 @@ function payFacts(book: Book, today: string, full: MonthBook[]): Pay | null {
   }
 }
 
+/** What spending comes to without old lines that were really loans (`lent`): they aren't what a month costs, or a big buy. */
+export function costOf(entries: readonly Entry[]) {
+  const lent = new Set(oldLoans(entries).map((e) => e.id))
+  return { lent, cost: (spends: readonly Spend[]) => total(spends.filter((s) => !lent.has(s.id))) }
+}
+
 export function factsOf(data: Data, today: string): Facts {
   const book = bookOf(data.entries)
   const categories = categoriesOf(data.categories)
@@ -135,13 +142,12 @@ export function factsOf(data: Data, today: string): Facts {
 
   const from = [first, shiftDay(today, -89)].sort()[1]
   const days = daysBetween(from, today) + 1
+  const { lent, cost } = costOf(data.entries)
   const window: Window | null =
-    book.first && days >= 28 ? { days, income: total(between(book.incomes, from, today)), spent: total(between(book.spends, from, today)), saved: total(between(book.savings, from, today)) } : null
+    book.first && days >= 28 ? { days, income: total(between(book.incomes, from, today)), spent: cost(between(book.spends, from, today)), saved: total(between(book.savings, from, today)) } : null
 
   const big = unusual(data, today, bills)
   const strange = new Set(big)
-  // An old line that was really a loan isn't a big buy. The card about those comes first.
-  const lent = new Set(oldLoans(data.entries).map((e) => e.id))
   const odd = big.filter((s) => !lent.has(s.id))
   const basics = dayOfNeeds(data, today, big)
 
@@ -149,7 +155,7 @@ export function factsOf(data: Data, today: string): Facts {
     full.length >= 2
       ? {
           months: full.length,
-          spent: median(full.map((m) => m.spent)),
+          spent: median(full.map((m) => cost(m.spends))),
           income: median(full.map((m) => m.income)),
           lean: Math.min(...full.map((m) => m.income)),
           essentials: median(full.map((m) => m.bills + basicsIn(m.spends, 1, categories, strange))),
@@ -180,6 +186,7 @@ export function factsOf(data: Data, today: string): Facts {
     pots: savingsOf(data, today),
     people: peopleOf(data.entries).filter((p) => p.balance !== 0),
     usual,
+    lastMonth: full[0] ? { key: full[0].key, spent: cost(full[0].spends) } : null,
     basics,
     window,
     pay,

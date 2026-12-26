@@ -6,7 +6,7 @@ import { PlusIcon } from "@/components/icons-more"
 import { Button, IconButton } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
 import { BigPeso, PesoField } from "@/components/ui/Field"
-import { fullMonths } from "@/lib/advice/facts"
+import { costOf, fullMonths } from "@/lib/advice/facts"
 import { bookOf, spentOn } from "@/lib/book"
 import { budgetFor, carryInto, setBudget } from "@/lib/budget"
 import { monthName, monthOf, shiftMonth } from "@/lib/dates"
@@ -59,7 +59,8 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
   // What you usually spend, to start from: the middle of the last full months, all together and per category.
   const usual = useMemo(() => {
     const full = fullMonths(bookOf(data.entries), monthOf(today), 3)
-    return full.length >= 1 ? { spent: median(full.map((m) => m.spent)), by: (c: string) => median(full.map((m) => spentOn(m, c))) } : null
+    const { cost } = costOf(data.entries)
+    return full.length >= 1 ? { spent: median(full.map((m) => cost(m.spends))), by: (c: string) => median(full.map((m) => spentOn(m, c))) } : null
   }, [data.entries, today])
 
   const total = parseAmount(text)

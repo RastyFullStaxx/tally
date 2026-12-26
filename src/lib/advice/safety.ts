@@ -7,7 +7,7 @@ import { capitalize, formatPesoWhole as pesos, roundDown } from "../format.ts"
 import { MOST_DAYS } from "../forecast.ts"
 import type { Card, Line, Rule } from "./card.ts"
 import { billRows, CREDIT_CARD, days, down, isChoice, label, LENDING_APP, list, nameOf, payLine, payWaits, row, seeDue, short, stop, untilPay, up } from "./card.ts"
-import { againstUsual, fullMonths, risen, type Facts } from "./facts.ts"
+import { againstUsual, risen, type Facts } from "./facts.ts"
 
 /** Whether the cash counted from the last balance typed can't be right. */
 export const isOff = ({ cash }: Facts) => cash.known && cash.amount <= -5000
@@ -176,8 +176,7 @@ export const billsDue: Rule = (f) => {
 }
 
 /** Your usual month, from whole months only: half a month times two is a guess nobody should be held to. */
-const wholeMonth = (f: Facts) => fullMonths(f.book, f.month)[0]
-const usualSpent = (f: Facts): number | null => f.usual?.spent ?? wholeMonth(f)?.spent ?? null
+const usualSpent = (f: Facts): number | null => f.usual?.spent ?? f.lastMonth?.spent ?? null
 
 /** A budget that fits how you live: your usual month less a tenth, within what a lean month brings in, needs at least. */
 export function realistic(f: Facts): number | null {
@@ -202,8 +201,8 @@ const doesntFit = (f: Facts, amount: number, group: Card["group"]): Omit<Card, "
   reason: `They usually come to about ${pesos(usualSpent(f)!)}. A budget near that can tell you something each day.`,
   action: { label: `Try ${pesos(amount)}`, do: { type: "budget", amount } },
   why: [
-    ["Your usual month", f.usual ? `${pesos(f.usual.spent)}, the middle of your last ${f.usual.months}` : `${pesos(usualSpent(f)!)}, in ${monthName(wholeMonth(f).key)}`],
-    ["Suggested", f.usual ? "Your usual month less a tenth, needs and bills at least" : `What ${monthName(wholeMonth(f).key)} came to`],
+    ["Your usual month", f.usual ? `${pesos(f.usual.spent)}, the middle of your last ${f.usual.months}` : `${pesos(usualSpent(f)!)}, in ${monthName(f.lastMonth!.key)}`],
+    ["Suggested", f.usual ? "Your usual month less a tenth, needs and bills at least" : `What ${monthName(f.lastMonth!.key)} came to`],
   ],
 })
 
@@ -381,7 +380,7 @@ export const noBudget: Rule = (f) => {
     headline: `Give ${monthName(f.month)} a budget`,
     reason: spent ? `You usually spend about ${pesos(spent)} a month. With a budget Tally can say what's safe each day.` : "Then Tally can say what's safe to spend each day.",
     action: { label: amount ? `Start with ${pesos(amount)}` : "Set a budget", do: { type: "budget", ...(amount ? { amount } : {}) } },
-    why: f.usual ? [["Your usual month", `${pesos(f.usual.spent)}, the middle of your last ${f.usual.months}`]] : spent ? [[monthName(wholeMonth(f).key), pesos(spent)]] : [],
+    why: f.usual ? [["Your usual month", `${pesos(f.usual.spent)}, the middle of your last ${f.usual.months}`]] : spent ? [[monthName(f.lastMonth!.key), pesos(spent)]] : [],
   }
 }
 
