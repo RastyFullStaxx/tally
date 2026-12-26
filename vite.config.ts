@@ -33,6 +33,8 @@ export default defineConfig({
       },
     }),
   ],
+  // Safari 16 doesn't preload modules. There the service worker has them, so it needs no stand-in for it.
+  build: { modulePreload: { polyfill: false } },
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "./src"),
