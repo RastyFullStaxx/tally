@@ -2,7 +2,7 @@
 // Carry-over is worked out from the entries every time and never stored, so an entry added late for last month
 // corrects this month by itself.
 import { type BudgetRow, type Data } from "./model.ts"
-import { between, bookOf, monthBook, spentOn, type Spend } from "./book.ts"
+import { between, blankDays, bookOf, monthBook, spentOn, type Spend } from "./book.ts"
 import { categoriesOf } from "./categories.ts"
 import { dayOf, daysIn, monthOf, shiftMonth } from "./dates.ts"
 import { keptFor } from "./goals.ts"
@@ -41,9 +41,6 @@ export const MOST_BACK = 0.5
 /** What was left (or overspent) as far as a month with this budget can take it. */
 export const carryable = (left: number, budget: number) => Math.max(-Math.round(budget * MOST_BACK), Math.min(left, budget))
 
-/** Whether the notebook covers a month from about its start. Days before the first entry were never logged. */
-const isWhole = (first: string, month: string) => month > monthOf(first) || dayOf(first) <= 7
-
 /** What `month` starts with on top of its budget: left over from the month before, or (negative) overspent in it. */
 export function carryInto(data: Data, month: string): number {
   const book = bookOf(data.entries)
@@ -61,8 +58,8 @@ export function carryInto(data: Data, month: string): number {
     else {
       // What went to a goal that comes first was put aside, so it isn't left over.
       const left = had.amount + carried - monthBook(book, before).spent - keptFor(data, before, `${m}-01`)
-      // Half a first month looks like money left over. That's carried only when you say so yourself.
-      carried = left > 0 && !said && !isWhole(book.first, before) ? 0 : carryable(left, has.amount)
+      // Days nobody wrote down look like money left over. That's carried only when you say so yourself.
+      carried = left > 0 && !said && blankDays(data, before) ? 0 : carryable(left, has.amount)
     }
   }
   return carried

@@ -32,7 +32,14 @@ corrects December by itself, which a stored figure can't do [2]. Three limits of
 of the next budget is taken back, and a month with nothing logged passes nothing on. It's off until you say so, once or for every month, and it's
 always shown on its own line, because a hidden carry is what people complain about most [3].
 
+**Days nobody wrote down aren't money left over.** A week in a row, or more than half a month, is a gap: a person came back from two weeks
+away and was told December closed ₱9,964 under, and had it added to January. Now such a month says how many days are blank and offers to
+fill them in, and nothing is carried from it without an answer, also when carrying over is automatic. A blank day here and there had
+nothing to write down. A month that ended over is over all the same, because forgotten days can only have cost something.
+
 **A real balance can be typed** (`balance 12000`). Cash in hand is counted from it, and the next one shows what wasn't logged. It's never asked for.
+What it found missing is logged in the middle of the longest stretch nobody wrote down since the last balance, from three days on, and not on
+the day you came back: that day would have paid for all of them.
 
 ## Consequences
 

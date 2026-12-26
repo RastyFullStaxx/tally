@@ -6,8 +6,9 @@ import { DownIcon } from "@/components/icons"
 import { ScreenHeader } from "@/components/ScreenHeader"
 import { Button } from "@/components/ui/Button"
 import { Hero } from "@/components/ui/Hero"
-import { between, bookOf, total } from "@/lib/book"
+import { between, bookOf, lastWritten, total } from "@/lib/book"
 import { budgetFor } from "@/lib/budget"
+import { cashNow } from "@/lib/cash"
 import { dayName, dayOf, longDate, monthName, monthOf, shiftDay } from "@/lib/dates"
 import { dayLine } from "@/lib/day"
 import { count, formatPeso } from "@/lib/format"
@@ -15,7 +16,7 @@ import { withoutQuiet, withQuiet } from "@/lib/ledger"
 import { type Data } from "@/lib/model"
 import { EntryLine } from "@/screens/EntryLine"
 import { change } from "@/store/notebook"
-import { goTo, openSheet, showDay, startLine, useUi } from "@/store/ui"
+import { goTo, openSheet, showDay, startLine, useUi, writeLine } from "@/store/ui"
 
 /** The launch screen: one ruled page per day, and the first line is where you type. */
 export function Today({ data, today, typing, catMoves }: { data: Data; today: string; typing: boolean; catMoves: boolean }) {
@@ -25,7 +26,6 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
   const lines = useMemo(() => data.entries.filter((e) => e.date === date).sort((a, b) => b.createdAt - a.createdAt), [data.entries, date])
   const line = useMemo(() => dayLine(data, date, today), [data, date, today])
   const spent = total(between(bookOf(data.entries).spends, date, date))
-  const quiet = data.quiet?.includes(date)
   const show = (next: string) => showDay(next >= today ? null : next)
 
   return (
@@ -90,21 +90,48 @@ export function Today({ data, today, typing, catMoves }: { data: Data; today: st
             </p>
           </>
         ) : (
-          <div className="flex min-h-22 items-center justify-between gap-3 border-b border-rule pr-4 pl-9">
-            <p className="min-w-0 text-small text-muted">
-              <span className="block text-row font-medium text-ink">{quiet ? "Nothing spent" : date === today ? "A fresh page" : "Nothing written here"}</span>
-              {quiet ? "Tally counts this day as a zero." : data.entries.length ? "Type a line, or mark the day." : "Type your first line above."}
-            </p>
-            {data.entries.length > 0 && (
-              <Button kind="quiet" size="small" onClick={() => change((d) => (quiet ? withoutQuiet(d, date, Date.now()) : withQuiet(d, date, Date.now())))}>
-                {quiet ? "Undo" : "Nothing spent"}
-              </Button>
-            )}
-          </div>
+          <Empty data={data} date={date} today={today} />
         )}
         {/* The empty page is what the thumb reaches: a tap anywhere on it starts a line. */}
         <div aria-hidden onClick={startLine} className="ruled min-h-44 flex-1" />
       </div>
+    </div>
+  )
+}
+
+/** From this many days without a line, the page helps you pick it up again. */
+const AWAY = 4
+
+/** A page with nothing on it: what to do with it, by why it's empty. */
+function Empty({ data, date, today }: { data: Data; date: string; today: string }) {
+  const quiet = data.quiet?.includes(date)
+  // A balance typed today is picking it up again.
+  const last = date === today && !quiet && !data.checks?.some((c) => c.date === today) ? lastWritten(data, today) : null
+  const away = last && last <= shiftDay(today, -AWAY) ? `Last written on ${longDate(last)}` : null
+  const none = !data.entries.length
+  // What you have now says what the days in between cost, so nobody has to remember them all.
+  const catchUp = !!away && cashNow(data, today).known
+  const [title, text] = quiet
+    ? ["Nothing spent", "Tally counts this day as a zero."]
+    : none
+      ? ["A fresh page", "Type your first line above, or bring a notebook back."]
+      : away
+        ? [away, catchUp ? "Type what you have now, and Tally works out the rest." : "Carry on from today. What you remember can go on its own day."]
+        : [date === today ? "A fresh page" : "Nothing written here", "Type a line, or mark the day."]
+  const [label, run] = none
+    ? ["Restore", () => openSheet({ kind: "settings" })]
+    : catchUp
+      ? ["Catch up", () => (writeLine("balance "), startLine())]
+      : [quiet ? "Undo" : "Nothing spent", () => change((d) => (quiet ? withoutQuiet(d, date, Date.now()) : withQuiet(d, date, Date.now())))]
+  return (
+    <div className="flex min-h-22 items-center justify-between gap-3 border-b border-rule py-2 pr-4 pl-9">
+      <p className="min-w-0 text-small text-muted">
+        <span className="block text-row font-medium text-ink">{title}</span>
+        {text}
+      </p>
+      <Button kind="quiet" size="small" onClick={run}>
+        {label}
+      </Button>
     </div>
   )
 }

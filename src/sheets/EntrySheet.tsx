@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type FormEvent } from "react"
 
-import { removeEntry, repeatEntry, saveEdit } from "@/app/actions"
+import { removeEntry, repeatEntry, saveEdit } from "@/app/edits"
 import { CloseIcon } from "@/components/icons"
 import { PeopleIcon, PlusIcon, RepeatIcon, TrashIcon } from "@/components/icons-more"
 import { Button, IconButton } from "@/components/ui/Button"

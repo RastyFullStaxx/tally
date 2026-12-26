@@ -1,22 +1,21 @@
-// What the buttons do. Ids and clock readings are made here, away from rendering, and every change that can be undone
-// says so with an Undo.
+// What saving a line does. Ids and clock readings are made here, away from rendering, and every change that can be undone
+// says so with an Undo. What the sheets change is in `edits.ts`, which comes with them.
 import { alreadyDue, keptFor, mayHavePaid } from "@/lib/bills"
 import { bookOf } from "@/lib/book"
-import { unlogged } from "@/lib/cash"
+import { cashNow, unlogged, whenMissing } from "@/lib/cash"
 import { localDate, fullDate, longDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole } from "@/lib/format"
 import { goalNews, overdrew, refundOf } from "@/lib/goals"
-import { addEntries, editEntry, intoGoal, logMissing, newEntry, removeEntries, restoreEntries, withCheck, withGoal, withoutCheck, withoutGoal, withoutPlanned, withPlanned } from "@/lib/ledger"
-import { FIRST_GOAL, isLoan, isSaving, othersShare, type Data, type Entry, type SavingGoal } from "@/lib/model"
+import { addEntries, editEntry, logMissing, newEntry, removeEntries, withCheck, withGoal, withoutCheck, withoutPlanned, withPlanned } from "@/lib/ledger"
+import { isLoan, othersShare, type Data, type Entry } from "@/lib/model"
 import { payerOf } from "@/lib/describe"
 import { describeOdd, oddAmount } from "@/lib/odd"
 import type { Draft, Reading } from "@/lib/line/reading"
 import { peopleOf } from "@/lib/people"
-import { rememberDeleted } from "@/store/device"
 import { change, currentData } from "@/store/notebook"
 import { hush, openSheet, say, showDay } from "@/store/ui"
 
-const make = (draft: Draft, date: string) => newEntry(draft, date, crypto.randomUUID(), Date.now())
+export const make = (draft: Draft, date: string) => newEntry(draft, date, crypto.randomUUID(), Date.now())
 
 /** What to say after saving, when there's something worth saying. Most lines just appear. */
 function afterSaving(entry: Entry, shown: string) {
@@ -102,16 +101,18 @@ export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: st
   if (reading.kind === "later") return keep(reading)
   if (reading.kind === "balance") {
     const check = { id: crypto.randomUUID(), of: reading.of, date: localDate(), at: Date.now(), amount: reading.amount }
-    const missing = unlogged(currentData(), check, check.date)
+    const before = currentData()
+    const missing = unlogged(before, check, check.date)
     change((d) => withCheck(d, check))
     const what = reading.of === "cash" ? "In hand" : "In savings"
     if (reading.of === "cash" && missing && missing >= 100)
       say(`${formatPeso(missing)} went out without being logged.`, {
         label: "Log it",
         run: () => {
-          const entry = make({ amount: missing, income: false, note: "not logged", category: "other" }, check.date)
+          const day = whenMissing(before, cashNow(before, check.date).since!, check.date)
+          const entry = make({ amount: missing, income: false, note: "not logged", category: "other" }, day)
           change((d) => logMissing(d, entry, check.id))
-          say(`Logged ${formatPeso(missing)} in Other.`, { label: "Undo", run: () => removeMany([entry]) })
+          say(`Logged ${formatPeso(missing)} in Other${day === check.date ? "" : `, on ${longDate(day)}`}.`, { label: "Undo", run: () => removeMany([entry]) })
         },
       })
     else say(`${what}: ${formatPeso(reading.amount)}. Tally counts from here.`, { label: "Undo", run: () => (change((d) => withoutCheck(d, check.id, Date.now())), hush()) })
@@ -131,53 +132,9 @@ export function saveMany(readings: Extract<Reading, { kind: "entry" }>[], day: s
   say(payer ? `Added. ${payer} paid, so you owe ${owed}.` : `Added ${entries.length} entries${skipped ? `, left out ${skipped}` : ""}.`, { label: "Undo", run: () => removeMany(entries) })
 }
 
-export function saveEdit(entry: Entry) {
-  change((d) => editEntry(d, entry, Date.now()))
-}
-
-export function removeEntry(entry: Entry) {
-  rememberDeleted([entry])
-  change((d) => removeEntries(d, [entry.id], Date.now()).data)
-  say(`Deleted ${entry.note || "entry"}, ${formatPeso(entry.amount)}.`, { label: "Undo", run: () => (change((d) => restoreEntries(d, [entry], Date.now())), hush()) })
-}
-
 export function removeMany(entries: Entry[]) {
   change((d) => removeEntries(d, entries.map((e) => e.id), Date.now()).data) // prettier-ignore
   hush()
-}
-
-/**
- * Saves a goal and gives back its id. The first one ever has the id older versions look for. `loose` are savings that were
- * for it before it was a goal: they go into it in the same change.
- */
-export function saveGoal(goal: Omit<SavingGoal, "id" | "at"> & { id?: string }, loose: readonly string[] = []): string {
-  const { goals, deleted, entries } = currentData()
-  const taken = goals?.some((g) => g.id === FIRST_GOAL) || deleted?.[FIRST_GOAL] !== undefined
-  const id = goal.id ?? (taken ? crypto.randomUUID() : FIRST_GOAL)
-  change((d) => withGoal(intoGoal(d, loose, id, Date.now()), { ...goal, id, at: Date.now() }))
-  const moved = entries.filter((e) => loose.includes(e.id))
-  const was = goals?.find((g) => g.id === id)
-  if (moved.length)
-    say(`What you had put aside for ${goal.name} is in it now.`, {
-      label: "Undo",
-      run: () => {
-        change((d) => {
-          const back = moved.reduce((next, e) => editEntry(next, e, Date.now()), d)
-          return was ? withGoal(back, { ...was, at: Date.now() }) : withoutGoal(back, id, Date.now())
-        })
-        hush()
-      },
-    })
-  return id
-}
-
-/** The same thing again, today. A saving goes to the same goal. What savings paid for once isn't paid by them again. */
-export function repeatEntry(same: Entry) {
-  const { amount, income, note, category, own, parts, people, goal } = same
-  const kept = isSaving(same) && goal && currentData().goals?.some((g) => g.id === goal && !g.done)
-  const entry = make({ amount, income, note, category, ...(own ? { own } : {}), ...(parts ? { parts } : {}), ...(people ? { people } : {}), ...(kept ? { goal } : {}) }, localDate())
-  change((d) => addEntries(d, [entry]))
-  say(`Logged ${note || "it"} again today, ${formatPeso(amount)}.`, { label: "Undo", run: () => removeMany([entry]) })
 }
 
 /** Whether there's enough in the notebook that losing it would hurt. */

@@ -30,7 +30,7 @@ on its chip, and the next guess is better for it.
 
 - One amount a month, kept until you change it. Months before a change keep the budget they had.
 - **What's left over can carry into the next month**, once or every month. It's always shown on its own line. At most a month's budget goes
-  forward and at most half is taken back.
+  forward and at most half is taken back. A month with a week or more of blank days asks first: they may have cost something.
 - Limits for the categories you'd like to watch. The rest share "everything else".
 - Bills are found from your payments or added by hand, and the daily amount leaves room for them. Tap one to change it.
 - An installment is a bill with a number of payments. It counts them down, says what's left to pay, and stops by itself.

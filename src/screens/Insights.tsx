@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/Button"
 import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { againstUsual, factsOf, type Facts } from "@/lib/advice/facts"
 import { advise, shortlist, verdict, type Card as Advice } from "@/lib/advice/rules"
-import { bookOf, daysKept, monthBook, spentOn, type Book, type MonthBook } from "@/lib/book"
+import { blankDays, bookOf, daysKept, monthBook, spentOn, type Book, type MonthBook } from "@/lib/book"
 import { budgetPlan } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } from "@/lib/dates"
@@ -130,13 +130,19 @@ function Then({ data, month, today }: { data: Data; month: MonthBook; today: str
       </Card>
     )
   const over = !!plan && plan.left < 0
+  // Forgotten days can only have cost something, so a month with a gap isn't said to have ended under.
+  const blank = plan && !over ? blankDays(data, month.key) : 0
   return (
     <>
       <Lead
-        pose={over ? "reassurance" : plan ? "celebration" : "thinking"}
+        pose={over ? "reassurance" : plan && !blank ? "celebration" : "thinking"}
         over={over}
-        headline={plan ? `Finished ${pesos(Math.abs(plan.left))} ${over ? "over" : "under"}` : `${pesos(month.spent)} spent`}
-        detail={plan ? `${pesos(month.spent)} of ${pesos(plan.available)}.` : `About ${pesos(month.spent / daysKept(bookOf(data.entries), month.key, today))} a day.`}
+        headline={!plan ? `${pesos(month.spent)} spent` : blank ? `${pesos(month.spent)} written down` : `Finished ${pesos(Math.abs(plan.left))} ${over ? "over" : "under"}`}
+        detail={
+          !plan
+            ? `About ${pesos(month.spent / daysKept(bookOf(data.entries), month.key, today))} a day.`
+            : `${blank ? "Of" : `${pesos(month.spent)} of`} ${pesos(plan.available)}.${blank ? ` ${blank} days are blank, so ${monthName(month.key)} may have cost more.` : ""}`
+        }
       />
       <Card>
         <PaceChart month={month.key} daily={month.daily} day={month.days} budget={plan?.available ?? null} forecast={null} />

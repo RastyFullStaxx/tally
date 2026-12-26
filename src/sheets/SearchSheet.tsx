@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 
-import { deleteSeveral, fileSeveral, moveSeveral } from "@/app/several"
+import { deleteSeveral, fileSeveral, moveSeveral } from "@/app/edits"
 import { Cat } from "@/components/Cat"
 import { artColor } from "@/components/category"
 import { EntryRow } from "@/components/EntryRow"

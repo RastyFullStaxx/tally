@@ -229,7 +229,11 @@ await flow("a shared bill counts your share, and getting it back isn't income", 
   assert.deepEqual([back.income, back.people], [true, [{ name: "Ana", amount: 40000 }]])
 })
 
-const november = { budget: 1000000, entries: [entry("n", "2026-11-10", 8000, "rent share", { category: "bills" }), entry("d", day(2), 500, "lunch")] }
+const november = {
+  budget: 1000000,
+  entries: [entry("n", "2026-11-10", 8000, "rent share", { category: "bills" }), entry("d", day(2), 500, "lunch")],
+  quiet: Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, "0")}`),
+}
 await flow("what was left in November carries over, on its own line", november, async (page) => {
   await tab(page, "Budget")
   await page.getByText("November closed ₱2,000 under").waitFor()
@@ -237,6 +241,32 @@ await flow("what was left in November carries over, on its own line", november, 
   await page.getByText("+ ₱2,000 from November").waitFor()
   await page.getByText("₱11,500", { exact: true }).waitFor()
   assert.deepEqual((await stored(page)).carry, { auto: false, months: { "2026-12": "carry" } })
+})
+
+const away = {
+  ...november,
+  quiet: november.quiet.slice(0, 18),
+  carry: { auto: true },
+  checks: [{ id: "c", of: "cash", date: "2026-11-02", at: 1, amount: 1200000 }],
+  entries: november.entries.slice(0, 1),
+}
+await flow("after weeks away, the page says how to pick it up, and what's missing goes to the days nobody wrote down", away, async (page) => {
+  await tab(page, "Budget")
+  await page.getByText("November has 12 blank days").waitFor()
+  if (await page.getByText("from November").count()) throw new Error("carried without asking")
+  await tab(page, "Today")
+  await page.getByText("Last written on 18 November").waitFor()
+  await page.getByRole("button", { name: "Catch up" }).click()
+  assert.equal(await line(page).inputValue(), "balance ")
+  await page.keyboard.type("1000")
+  await page.keyboard.press("Enter")
+  await notice(page).getByText("₱3,000 went out without being logged.").waitFor()
+  await notice(page).getByRole("button", { name: "Log it" }).click()
+  await notice(page).getByText("Logged ₱3,000 in Other, on 29 November.").waitFor()
+  await page.getByText("A fresh page").waitFor()
+  assert.equal((await stored(page)).entries.at(-1).date, "2026-11-29")
+  await tab(page, "Budget")
+  await page.getByText("₱10,000 less ₱1,000 overspent in November").waitFor() // over is over, so that's carried by itself
 })
 
 await flow("a budget split into limits can't pass its total, and leaves last month's alone", november, async (page) => {

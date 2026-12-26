@@ -15,7 +15,7 @@ import { Hero } from "@/components/ui/Hero"
 import { payLine } from "@/lib/advice/card"
 import { factsOf, type Facts } from "@/lib/advice/facts"
 import { billWord, comingBills, dueIn, maybeBills } from "@/lib/bills"
-import { total } from "@/lib/book"
+import { blankDays, total } from "@/lib/book"
 import { budgetFor, budgetPlan, carryable, fromTomorrow, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayOf, daysBetween, daysIn, localDate, monthName, shiftMonth, shortDate } from "@/lib/dates"
@@ -66,16 +66,22 @@ export function Budget({ data, today }: { data: Data; today: string }) {
   )
 }
 
-/** What the last month left behind, and how much of it can move, while that's still yours to decide. Null when there's nothing to ask. */
-function leftToDecide(data: Data, month: string): { left: number; moves: number } | null {
+type Closing = { left: number; moves: number; blank: number }
+
+/**
+ * What the last month left behind, and how much of it can move, while that's still yours to decide. Null when there's nothing
+ * to ask. Days nobody wrote down can only have cost something, so then it's asked also when carrying over is automatic.
+ */
+function leftToDecide(data: Data, month: string): Closing | null {
   const left = leftFrom(data, month)
   const budget = budgetFor(data, month)
-  if (left === null || !budget || Math.abs(left) < 10000 || data.carry?.auto || data.carry?.months?.[month]) return null
-  return { left, moves: Math.abs(carryable(left, budget.amount)) }
+  if (left === null || !budget || Math.abs(left) < 10000 || data.carry?.months?.[month]) return null
+  const blank = left > 0 ? blankDays(data, shiftMonth(month, -1)) : 0
+  return data.carry?.auto && !blank ? null : { left, moves: Math.abs(carryable(left, budget.amount)), blank }
 }
 
 /** What to do with it: a card in the first days, then a quiet line until answered. */
-function CloseMonth({ month, left, moves, early }: { month: string; left: number; moves: number; early: boolean }) {
+function CloseMonth({ month, left, moves, blank, early }: Closing & { month: string; early: boolean }) {
   const before = monthName(shiftMonth(month, -1))
   const name = monthName(month)
   /** Keeps the answer, with an entry when money moves, and says what it did. Undo asks the question again. */
@@ -102,25 +108,32 @@ function CloseMonth({ month, left, moves, early }: { month: string; left: number
     return (
       <RowButton onClick={carry} className="mx-0 w-full px-4 text-muted">
         <HistoryIcon className="size-5 text-gold" />
-        <span className="flex-1">{left > 0 ? `Carry over ${pesos(moves)} left from ${before}` : `Take back ${pesos(moves)} overspent in ${before}`}</span>
+        <span className="flex-1">
+          {left > 0 ? `Carry over ${pesos(moves)} left from ${before}${blank ? `, which has ${blank} blank days` : ""}` : `Take back ${pesos(moves)} overspent in ${before}`}
+        </span>
       </RowButton>
     )
   return (
     <Card className="animate-rise">
       <div className="flex items-center gap-3">
-        <Cat pose={left > 0 ? "celebration" : "reassurance"} size={84} className="-my-1 -ml-2" />
+        <Cat pose={blank ? "thinking" : left > 0 ? "celebration" : "reassurance"} size={84} className="-my-1 -ml-2" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-body font-semibold">
-            {before} closed {pesos(Math.abs(left))} {left > 0 ? "under" : "over"}
-          </h2>
-          <p className="text-small text-muted">{left > 0 ? "Where should it go?" : `You can take it from ${name}, or let it go.`}</p>
+          <h2 className="text-body font-semibold">{blank ? `${before} has ${blank} blank days` : `${before} closed ${pesos(Math.abs(left))} ${left > 0 ? "under" : "over"}`}</h2>
+          <p className="text-small text-muted">
+            {blank ? `${pesos(left)} is left by what's written, so it may really be less.` : left > 0 ? "Where should it go?" : `You can take it from ${name}, or let it go.`}
+          </p>
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="small" onClick={carry}>
-          {left > 0 ? (moves < left ? `Carry over ${pesos(moves)}` : "Carry it over") : moves < -left ? `Take ${pesos(moves)} from ${name}` : `Take it from ${name}`}
+        {blank > 0 && (
+          <Button size="small" onClick={() => openSheet({ kind: "calendar", month: shiftMonth(month, -1) })}>
+            Fill them in
+          </Button>
+        )}
+        <Button kind={blank ? "quiet" : "primary"} size="small" onClick={carry}>
+          {left > 0 ? (moves < left ? `Carry over ${pesos(moves)}` : blank ? "Carry over" : "Carry it over") : moves < -left ? `Take ${pesos(moves)} from ${name}` : `Take it from ${name}`}
         </Button>
-        {left > 0 && (
+        {left > 0 && !blank && (
           <Button kind="quiet" size="small" onClick={save}>
             Save it
           </Button>

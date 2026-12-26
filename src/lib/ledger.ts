@@ -155,10 +155,10 @@ export function withCheck(data: Data, check: Check): Data {
   const before = [...data.entries.filter((e) => e.date === check.date).map((e) => e.createdAt), ...(data.checks ?? []).filter((c) => c.of === check.of && c.date === check.date).map((c) => c.at)]
   return { ...data, checks: placed(data, data.checks, { ...check, at: before.reduce((latest, at) => Math.max(latest, at + 1), check.at) }) }
 }
-/** Logs what a balance found missing, as if typed just before it, so the balance still says what you have. */
+/** Logs what a balance found missing as if it was typed before that balance, which then still says what you have. */
 export function logMissing(data: Data, entry: Entry, checkId: string): Data {
   const check = data.checks?.find((c) => c.id === checkId)
-  return check ? { ...data, entries: [...data.entries, { ...entry, date: check.date, createdAt: check.at - 1 }] } : addEntries(data, [entry])
+  return check ? { ...data, entries: [...data.entries, { ...entry, createdAt: check.at - 1 }] } : addEntries(data, [entry])
 }
 export const withoutCheck = (data: Data, id: string, now: number): Data => ({
   ...data,

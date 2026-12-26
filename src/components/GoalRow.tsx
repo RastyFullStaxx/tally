@@ -6,7 +6,8 @@ import { reachText } from "@/lib/advice/saving"
 import { cx } from "@/lib/cx"
 import { fullDate } from "@/lib/dates"
 import { formatPesoWhole as pesos } from "@/lib/format"
-import { isUsed, type GoalState } from "@/lib/goals"
+import { isUsed } from "@/lib/goal-plans"
+import type { GoalState } from "@/lib/goals"
 import type { SavingGoal } from "@/lib/model"
 
 /** The picture you gave it, or the one its name asks for. */

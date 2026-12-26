@@ -200,25 +200,6 @@ export function savingsOf(data: Data, today: string): Savings {
   return { total, known, goals: states.sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0)), free: rest ? 0 : total - held }
 }
 
-/** Whether most of a goal was bought already, and not only something small that goes with it. */
-const isMostlyBought = ({ goal, bought }: GoalState) => bought > 0 && bought * 2 >= goal.amount
-
-/** Whether a goal has done its job: it was bought, and nothing is left to save for it. One that comes back never has. */
-export const isUsed = (g: GoalState) => g.done && isMostlyBought(g)
-
-/**
- * The days a changed goal counts from. Another amount or date begins the plan again (`from`), so nobody is behind for having
- * changed it, and what was bought for it so far still counts (`since`). Once most of it is bought it can be for the next
- * one: with another amount, or with next to nothing left to save. `first` is the notebook's first day.
- */
-export function replanned(was: GoalState | undefined, plan: Pick<SavingGoal, "amount" | "by" | "each">, first: string, today: string): Pick<SavingGoal, "from" | "since"> {
-  if (!was) return { from: today }
-  const { amount, by, each, from, since } = was.goal
-  if (amount === plan.amount && by === plan.by && each === plan.each) return { ...(from ? { from } : {}), ...(since ? { since } : {}) }
-  const next = isMostlyBought(was) && (amount !== plan.amount || was.left * 10 <= amount)
-  return { from: today, since: next ? today : was.since || first }
-}
-
 /** Whether an entry took more out of savings than was ever there, what was there before Tally included. */
 export const overdrew = (data: Data, entry: Entry) => (isSaving(entry) ? entry.income : fromSavings(entry) > 0) && savingsOf(data, entry.date).total < 0
 
@@ -244,12 +225,6 @@ export function refundOf(data: Pick<Data, "entries">, entry: Entry): Entry | und
   if (!words.length) return
   const paid = data.entries.filter((e) => fromSavings(e) > 0 && e.amount >= entry.amount && e.date <= entry.date)
   return paid.filter((e) => ((said) => words.every((w) => said.includes(w)))(wordsOf(e.note))).sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1))[0]
-}
-
-/** The month a goal gets there at its pace, for suggesting another date. Null without a pace, or past five years. */
-export function likelyMonth(g: GoalState, today: string): string | null {
-  const months = g.pace ? Math.ceil(g.left / g.pace) : Infinity
-  return months <= 60 ? shiftMonth(monthOf(today), Math.max(1, months)) : null
 }
 
 /**
