@@ -35,7 +35,9 @@ How that can happen on an iPhone:
 - **An empty notebook makes no backup file.** A real one starts with how many entries it holds and their dates, and a file that
   doesn't match its own count is refused.
 - **Restoring only adds.** It says what the file brings besides entries, removes nothing, and leaves a setting alone unless the file's
-  one is known to be newer.
+  one is known to be newer. What it puts in the place of something is said by name: "Baguio trip in place of Laptop", "a budget of ₱15,000
+  in place of ₱34,000". With 20 entries or more here and none of them in the file, it may be somebody else's notebook, and it says that
+  their money is added to yours.
 - **Deleted entries wait two weeks in Settings**, on this phone only. The daily versions don't have one that was typed and deleted on
   the same day.
 - **The app asks for a backup** from 20 entries on when there's none, after 60 new entries, or after two weeks with new ones, and warns inside a Safari tab.

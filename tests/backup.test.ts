@@ -226,6 +226,36 @@ test("a restore names every setting it changes", () => {
   assert.deepEqual(restoreBackup(here, other).also, ["carry-over switched on", "a change to 1 bill", "1 balance", "a few settings"])
 })
 
+test("a restore says by name what it puts in the place of something here", () => {
+  const bill = { id: "p", name: "rent", amount: 100, category: "bills" as const, every: "month" as const, from: "2026-12-05", at: 1 }
+  const here: Data = {
+    entries: [entry("a", 100)],
+    budget: 3400000,
+    budgets: { "2026-11": { amount: 3400000, at: 5 } },
+    goals: [{ id: "goal", name: "Laptop", amount: 4500000, at: 5 }, { id: "g", name: "Bag", amount: 100, at: 5 }],
+    planned: [bill],
+    categories: [{ id: "leisure", name: "Lakwatsa", at: 5 }, { id: "food", name: "Kain", at: 5 }],
+  } // prettier-ignore
+  const also = (d: Partial<Data>, today = "2026-12-10") => restoreBackup(here, file({ ...here, ...d }), today).also
+  assert.deepEqual(also({ goals: [{ id: "goal", name: "Baguio trip", amount: 1200000, at: 9 }, { ...here.goals![1], amount: 200, at: 9 }] }), ["Baguio trip in place of Laptop", "a change to 1 goal"]) // prettier-ignore
+  assert.deepEqual(also({ planned: [{ ...bill, name: "mrt pass", at: 9 }] }), ["MRT pass in place of Rent"])
+  assert.deepEqual(also({ categories: [{ id: "leisure", name: "", at: 9 }, { id: "food", name: "Kain", need: true, at: 9 }] }), ["Leisure in place of Lakwatsa", "a change to 1 category"]) // prettier-ignore
+  // A budget is held against the one in force this month, whichever month that began in.
+  const december = { budget: 1500000, budgets: { "2026-12": { amount: 1500000, at: 9 } } }
+  assert.deepEqual(also(december), ["a budget of ₱15,000 in place of ₱34,000"])
+  assert.deepEqual(also(december, "2026-11-30"), ["a change to the budget"], "this month keeps its own")
+  assert.deepEqual(also({ budget: 0, budgets: { "2026-12": { amount: 0, at: 9 } } }), ["no budget in place of ₱34,000"])
+})
+
+test("a file that shares nothing with a notebook of some size may be somebody else's", () => {
+  const some = (id: string, n: number): Data => ({ entries: Array.from({ length: n }, (_, i) => entry(`${id}${i}`, 100)), budget: 0 })
+  const stranger = (here: Data, there: Data) => restoreBackup(here, file(there)).stranger
+  assert.equal(stranger(some("a", 20), some("b", 3)), true)
+  assert.equal(stranger(some("a", 19), some("b", 300)), false, "a few lines typed before restoring")
+  assert.equal(stranger(some("a", 20), { ...some("b", 3), entries: [...some("b", 3).entries, entry("a7", 100)] }), false)
+  assert.equal(stranger(removeEntries(some("a", 25), ["a7"], 9).data, { ...some("b", 0), entries: [entry("a7", 100)] }), false, "one that was deleted here")
+})
+
 test("an older file doesn't take over from a budget set after it, in any month", () => {
   const row = (amount: number, at: number) => ({ amount, at })
   const here: Data = { entries: [entry("a", 100)], budget: 1500000, budgets: { "2026-11": row(1500000, 20) } }

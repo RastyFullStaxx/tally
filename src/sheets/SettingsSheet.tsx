@@ -116,7 +116,7 @@ export function SettingsSheet({ data }: { data: Data }) {
           </p>
         </div>
         <Item icon={UploadIcon} label="Back up" detail="A file for Files, Drive or a chat with yourself" onClick={() => void exportAll().then(() => setLast(lastBackup()))} />
-        <Item icon={DownloadIcon} label="Restore a backup" detail="Adds what's missing. Nothing here is lost" onClick={() => file.current?.click()} />
+        <Item icon={DownloadIcon} label="Restore a backup" detail="Adds what's missing, and says what it changes" onClick={() => file.current?.click()} />
         {aside && <Unreadable text={aside} />}
         <Deleted data={data} />
         {snapshots.length > 0 && <Snapshots all={snapshots} data={data} />}
@@ -267,7 +267,7 @@ const listed = (words: string[]) => new Intl.ListFormat("en-GB").format(words)
 
 /** What a backup would change, before it changes anything. */
 export function RestoreSheet({ restore, from }: { restore: Restore; from: string }) {
-  const { added, updated, also, skipped, unreadable, deletedHere } = restore
+  const { added, updated, also, stranger, skipped, unreadable, deletedHere } = restore
   const [all, setAll] = useState(false)
   const { first, last } = summarize(restore.data)
   const nothing = !added && !updated && !also.length && !skipped && !deletedHere.length
@@ -298,6 +298,7 @@ export function RestoreSheet({ restore, from }: { restore: Restore; from: string
           {also.length > 0 && `It ${added || updated ? "also " : ""}has ${listed(also)}. `}
           {skipped > 0 && `${count(skipped, "line")} in it couldn't be read. Tally keeps ${skipped === 1 ? "it" : "them"} out of your figures.`}
         </p>
+        {stranger && <p className="mt-2 text-row">None of this is in your notebook yet. If it's someone else's, their money is added to yours.</p>}
       </div>
       {deletedHere.length > 0 && (
         <div className="mt-3 border-y border-rule">
