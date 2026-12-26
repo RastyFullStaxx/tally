@@ -164,8 +164,11 @@ await flow("the first launch shows how it works, once, and the way to the Home S
 }, { first: true }) // prettier-ignore
 
 await flow("the first launch of the installed app goes straight to writing", null, async (page) => {
-  await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
-  await page.evaluate(() => localStorage.removeItem("tally:help-seen"))
+  await sheet(page).getByText("Type it like a note").waitFor()
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true })
+    localStorage.removeItem("tally:help-seen")
+  })
   await page.reload()
   await sheet(page).getByRole("button", { name: "More ways to write" }).click()
   await sheet(page).getByText("Lend and borrow").waitFor()
