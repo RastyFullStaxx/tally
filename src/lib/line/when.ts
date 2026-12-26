@@ -9,12 +9,13 @@ const DAYS = ["sun lin", "mon lun", "tue mar", "wed miy mye", "thu huw hwe", "fr
 const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?"
 // "Linggo" is Sunday and also a week, so "last linggo" and "sa linggo" say no day.
 const TAGALOG = "lunes|martes|mi?yerkules|mi?yerkoles|huwebes|hwebes|biyernes|byernes|sabado"
-const FULL = `sunday|monday|tuesday|wednesday|thursday|friday|saturday|${TAGALOG}`
-const DAY = `(${FULL}|sun|mon|tues?|wed|thu(?:rs)?|fri|sat)`
+/** Every full name of a day, for a pattern. */
+export const DAY_NAMES = `sunday|monday|tuesday|wednesday|thursday|friday|saturday|${TAGALOG}`
+const DAY = `(${DAY_NAMES}|sun|mon|tues?|wed|thu(?:rs)?|fri|sat)`
 const NAME = new RegExp(`^${MONTH}$`)
 export const isMonthName = (word: string) => NAME.test(word)
 const monthNumber = (word: string) => MONTHS.indexOf(word.slice(0, 3)) + 1
-const dayOfWeek = (word: string) => DAYS.findIndex((d) => d.includes(word.slice(0, 3)))
+export const dayOfWeek = (word: string) => DAYS.findIndex((d) => d.includes(word.slice(0, 3)))
 
 /** A day and a month without a year is the one to come when it's at most this far off, else the last one there was. */
 const SOON = 60
@@ -64,7 +65,7 @@ const PHRASES: { pattern: RegExp; sure?: true; read: (m: RegExpExecArray, today:
   { pattern: new RegExp(`^next ${DAY}$`), sure: true, read: (m, t) => inWeek(m[1], t, 1) },
   // "This mon" is the start of "this month", for a search that's still being typed.
   { pattern: new RegExp(`^(?:this|ngayong|itong) (?!mon$)${DAY}$`), sure: true, read: (m, t) => inWeek(m[1], t, 0) },
-  { pattern: new RegExp(`^sa (${FULL})$`), sure: true, read: (m, t) => shiftDay(t, ((dayOfWeek(m[1]) - weekday(t) + 6) % 7) + 1) },
+  { pattern: new RegExp(`^sa (${DAY_NAMES})$`), sure: true, read: (m, t) => shiftDay(t, ((dayOfWeek(m[1]) - weekday(t) + 6) % 7) + 1) },
   { pattern: new RegExp(`^${MONTH} (\\d{1,2})(?:st|nd|rd|th)?$`), read: (m, t, ahead) => near(monthNumber(m[1]), Number(m[2]), t, ahead) },
   { pattern: new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)? ${MONTH}$`), read: (m, t, ahead) => near(monthNumber(m[2]), Number(m[1]), t, ahead) },
   { pattern: new RegExp(`^${MONTH} (\\d{1,2})(?:st|nd|rd|th)? ${YEAR}$`), sure: true, read: (m, t) => exact(Number(m[3]), monthNumber(m[1]), Number(m[2]), t) },

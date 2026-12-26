@@ -391,6 +391,10 @@ test("a period can be open at one end", () => {
 test("a day of the week is a filter, and still finds notes that have the word", () => {
   assert.deepEqual(notes("saturday grab"), ["Grab to office", "grab home"])
   assert.deepEqual(notes("grab tuwing sabado"), notes("saturday grab"))
+  const days = (text: string) => readQuery(text, today).tokens.map((t) => (t.kind === "weekday" ? `${t.label} ${t.days.join()}` : t.kind))
+  const spellings = { fridays: "Fridays 5", byernes: "Byernes 5", hwebes: "Hwebes 4", huwebes: "Huwebes 4", miyerkoles: "Miyerkoles 3", weekends: "Weekends 0,6" }
+  for (const [text, want] of Object.entries(spellings)) assert.deepEqual(days(text), [want], text)
+  for (const text of ["sat", "mon", "sun", "thu"]) assert.deepEqual(days(text), [], `${text}: the start of satay, money, sunscreen or thunder`)
   assert.equal(notes("weekend jollibee").length, 1, "the 11th of October was a Sunday")
   assert.deepEqual(dates("last saturday"), ["2026-12-19", "2026-12-19"], "that one is a day")
   const friday = [entry("2026-12-02", 900, "black friday shoes", "shopping"), entry("2026-12-04", 90, "coffee"), entry("2026-12-05", 80, "taho")]

@@ -9,7 +9,7 @@ import { itemName } from "./items.ts"
 import { fromSavings, isLoan, isRefund, isSaving, mine, paidOfMine, spending, type Entry, type SavingGoal } from "./model.ts"
 import { parseAmount } from "./line/amounts.ts"
 import { isShared, peopleOf } from "./people.ts"
-import { readDate } from "./line/when.ts"
+import { DAY_NAMES, dayOfWeek, readDate } from "./line/when.ts"
 import { KNOWN, alsoCalled, canonical, fold, wordsOf } from "./words.ts"
 
 /** One filter. Amounts are centavos and dates are days, both ends included. */
@@ -83,13 +83,13 @@ const ORDER_WORDS = new Map<string, Order>([
   ...["biggest", "largest", "highest", "priciest", "most expensive", "pinakamahal", "pinakamalaki"].map((w): [string, Order] => [w, "big"]),
   ...["smallest", "lowest", "cheapest", "least expensive", "pinakamura", "pinakamaliit"].map((w): [string, Order] => [w, "small"]),
 ])
-/** Days of the week as filters. "Linggo" is left out: it's a week as often. */
-const WEEKDAYS = new Map<string, { days: readonly number[]; label: string }>([
-  ...["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].map((d, i): [string, { days: number[]; label: string }] => [d, { days: [i], label: `${capitalize(d)}s` }]),
-  ...["", "lunes", "martes", "miyerkules", "huwebes", "biyernes", "sabado"].flatMap((d, i): [string, { days: number[]; label: string }][] => (d ? [[d, { days: [i], label: capitalize(d) }]] : [])),
-  ["weekend", { days: [0, 6], label: "Weekends" }],
-  ["weekday", { days: [1, 2, 3, 4, 5], label: "Weekdays" }],
-])
+const DAY_NAME = new RegExp(`^(?:${DAY_NAMES})s?$`)
+/** The days of the week a word means, as a filter. "Linggo" is left out: it's a week as often. */
+function readWeekday(word: string): { days: readonly number[]; label: string } | null {
+  if (/^weekends?$/.test(word)) return { days: [0, 6], label: "Weekends" }
+  if (/^weekdays?$/.test(word)) return { days: [1, 2, 3, 4, 5], label: "Weekdays" }
+  return DAY_NAME.test(word) ? { days: [dayOfWeek(word)], label: capitalize(word.replace(/days?$/, "days")) } : null
+}
 
 /** Words that only make it a question: "how much did I spend on grab", "magkano yung kape ngayong buwan". */
 const FILLER = new Set("how much did i spend spent on in for the that my total magkano ilan ang yung ung iyong sa ng mga ko gastos nagastos nung noong every each tuwing expense expenses".split(" "))
@@ -254,7 +254,7 @@ function readPhrase(phrase: string, today: string, names: Names): Found | null {
     if (whole) return { token: { kind: "category", category: whole.key } }
     return said ? { token: said.type && { kind: "type", type: said.type }, flags: said.flags } : null
   }
-  const day = WEEKDAYS.get(word) ?? WEEKDAYS.get(word.replace(/s$/, ""))
+  const day = readWeekday(word)
   if (day) return { token: { kind: "weekday", ...day }, word, either: true }
   const category = /^saved?$/.test(word) ? "savings" : named(names, word)
   if (category) return { token: { kind: "category", category }, word, either: true }
