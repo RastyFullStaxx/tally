@@ -90,6 +90,12 @@ const second = (page) =>
       })
   )
 const notes = (data) => data.entries.map((e) => e.note)
+/** Leaves the app ("hidden"), or comes back to it ("visible"). */
+const turn = (page, state) =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { value, configurable: true })
+    document.dispatchEvent(new Event("visibilitychange"))
+  }, state)
 const settings = (page) => page.getByRole("button", { name: /^Settings/ }).click()
 const give = (page, file) => page.locator('input[type="file"]').setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) })
 const hand = (page) => page.getByRole("button", { name: /In hand/ })
@@ -154,6 +160,25 @@ await flow("a wiped first copy comes back from the second one", coffees, async (
   await page.reload()
   await page.getByText(/brought back 6 entries/).waitFor()
   assert.equal((await stored(page)).entries.length, 6)
+})
+
+await flow("a notebook that was cleared while the app was away is written back when it returns", coffees, async (page) => {
+  await type(page, "taho 50")
+  await stored(page)
+  await turn(page, "hidden")
+  await page.evaluate(async () => {
+    localStorage.removeItem("tally:v1")
+    await new Promise((done) => (indexedDB.deleteDatabase("tally").onsuccess = done))
+  })
+  await turn(page, "visible")
+  await page.getByText("Tally brought back 6 entries this phone had lost.").waitFor()
+  assert.equal((await stored(page)).entries.length, 6)
+  assert.equal((await second(page)).current.entries.length, 6)
+  await page.reload()
+  await page.getByRole("listitem").getByText("taho").waitFor()
+  // With nothing cleared, coming back has nothing to say.
+  for (const state of ["hidden", "visible"]) await turn(page, state)
+  assert.equal(await page.getByText(/brought back/).count(), 0)
 })
 
 await flow("an unreadable first copy is set aside, never overwritten, and the second one takes over", coffees, async (page) => {

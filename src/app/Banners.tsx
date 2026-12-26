@@ -33,7 +33,7 @@ export function Banners({ notebook }: { notebook: Notebook }) {
     return (
       <Banner
         tone="safe"
-        text={`Tally brought back ${count(recovered, "entry", "entries")} from its second copy. The first one had lost ${recovered === 1 ? "it" : "them"}.`}
+        text={`Tally brought back ${count(recovered, "entry", "entries")} this phone had lost.`}
         action={{ label: "Back up", run: () => void exportAll() }}
         close={dismissRecovered}
       />

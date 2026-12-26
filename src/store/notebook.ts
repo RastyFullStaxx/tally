@@ -22,7 +22,7 @@ export type Notebook = {
   full: boolean // the first copy couldn't be written: the latest is only in the second one
   fill: number // how full localStorage is, 0 to 1
   aside: string | null // copies that were here but couldn't be read, kept to hand over as a file
-  recovered: number | null // entries brought back from the second copy
+  recovered: number | null // entries this phone had lost, brought back from the second copy or from memory
   skipped: number // entries at launch that this version can't read. They're kept, and left out of every figure
   ready: boolean // the second copy has been asked for, and has answered or been given up on
 }
@@ -104,7 +104,17 @@ export function openNotebook() {
   })
   // Phones close apps without asking: write whatever is waiting as soon as the app leaves the screen.
   window.addEventListener("pagehide", flush)
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush())
+  document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? flush() : writeBack()))
+}
+
+/**
+ * Clearing the browser's data takes both copies and leaves the notebook that's open, until the app is closed. Nobody can
+ * clear them on a phone without leaving Tally, so this looks when it comes back.
+ */
+function writeBack() {
+  if (written === null || readRaw() !== null || isEmpty(state.data)) return
+  set({ recovered: state.data.entries.length || state.recovered })
+  queue()
 }
 
 /**
