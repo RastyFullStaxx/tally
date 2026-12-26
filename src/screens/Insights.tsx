@@ -14,11 +14,12 @@ import { Button } from "@/components/ui/Button"
 import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { againstUsual, factsOf, type Facts } from "@/lib/advice/facts"
 import { advise, shortlist, verdict, type Card as Advice } from "@/lib/advice/rules"
+import type { Categories } from "@/lib/categories"
 import { bookOf, daysKept, monthBook, spentOn, type Book, type MonthBook } from "@/lib/book"
 import { budgetPlan } from "@/lib/budget"
 import { cx } from "@/lib/cx"
 import { dayOf, monthName, monthOf, monthShort, pad, shiftMonth, shortDate } from "@/lib/dates"
-import { formatPesoWhole as pesos } from "@/lib/format"
+import { capitalize, formatPesoWhole as pesos } from "@/lib/format"
 import { withoutVote, withVote } from "@/lib/changes"
 import type { Data } from "@/lib/model"
 import { halfTyped } from "@/store/device"
@@ -246,6 +247,7 @@ function Days({ month }: { month: MonthBook }) {
 
 /** Six months side by side. They stay where they are: a tap says what one came to, and offers to open it. */
 function Months({ book, month, today, onShow }: { book: Book; month: string; today: string; onShow: (month: string) => void }) {
+  const categories = useCategories()
   const [tapped, setTapped] = useState<string | null>(null)
   const now = monthOf(today)
   const last = month < shiftMonth(now, -5) ? shiftMonth(month, 5) : now
@@ -276,7 +278,7 @@ function Months({ book, month, today, onShow }: { book: Book; month: string; tod
         Month by month
       </CardTitle>
       <p aria-live="polite" className="mb-3 text-small text-muted money">
-        {tapped ? `${nameOf(picked, now)}: ${pesos(shown.income)} in, ${pesos(shown.spent)} spent` : (compare(book, known, month, today) ?? "Tap a month for its figures")}
+        {tapped ? `${nameOf(picked, now)}: ${pesos(shown.income)} in, ${pesos(shown.spent)} spent` : (compare(book, known, month, today, categories) ?? "Tap a month for its figures")}
       </p>
       <div className="grid auto-cols-fr grid-flow-col gap-1">
         {months.map((m) => (
@@ -313,12 +315,21 @@ function Months({ book, month, today, onShow }: { book: Book; month: string; tod
 const nameOf = (month: string, now: string) => (month === now ? `${monthName(month)} so far` : monthName(month))
 
 /** The month showing against the one before it: days against the same days, because ten days say nothing next to a whole month. */
-function compare(book: Book, known: MonthBook[], month: string, today: string): string | null {
+function compare(book: Book, known: MonthBook[], month: string, today: string, categories: Categories): string | null {
   const before = known.findLast((m) => m.key < month)
   const current = month === monthOf(today)
   if (!before || (current && book.first && book.first > `${before.key}-07`)) return null
   const upTo = (m: MonthBook) => (current ? m.daily.slice(0, dayOf(today)).reduce((n, x) => n + x, 0) : m.spent)
   const gap = upTo(monthBook(book, month)) - upTo(before)
-  if (Math.abs(gap) < 20000) return `${monthName(month)} is about the same as ${monthName(before.key)}${current ? " by this day of the month" : ""}`
-  return `${monthName(month)} is ${pesos(Math.abs(gap))} ${gap >= 0 ? "above" : "below"} ${monthName(before.key)}${current ? " by this day of the month" : ""}`
+  const same = Math.abs(gap) < 20000
+  const by = `${monthName(month)} is ${same ? "about the same as" : `${pesos(Math.abs(gap))} ${gap >= 0 ? "above" : "below"}`} ${monthName(before.key)}`
+  if (current) return `${by} by this day of the month`
+  // What moved most says more than the difference, which can hide a month that was nothing like the one before.
+  const shown = monthBook(book, month)
+  const moved = categories.all
+    .map(({ key, name, own }) => ({ name: own ? name : name.toLowerCase(), by: spentOn(shown, key) - spentOn(before, key) }))
+    .filter((c) => Math.abs(c.by) >= 20000)
+    .sort((a, b) => Math.abs(b.by) - Math.abs(a.by))
+    .slice(0, 2)
+  return moved.length ? `${by}. ${moved.map((c, i) => `${i ? c.name : `${capitalize(c.name)} is`} ${pesos(Math.abs(c.by))} ${c.by > 0 ? "more" : "less"}`).join(", ")}.` : by
 }

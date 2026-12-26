@@ -79,8 +79,8 @@ function meaningOf(d: Draft, categories: Categories, savings: Pots): string | nu
   if (people) return isExpense(d) ? `Your share of ${formatPeso(d.amount)}, with ${people}` : `The rest of ${formatPeso(d.amount)} was owed to you by ${people}`
   if (d.parts?.length) return partsOf(d, categories)
   if (isRefund(d)) return `Money back in ${categories.get(keyOf(d)).name}`
-  // Paying the card is the same money a second time when each thing bought with it was written down.
-  return d.category === "bills" && /\b(?:credit card|cc)\b/.test(fold(d.note)) ? "Skip it if you logged the purchases" : null
+  // Paying the card, or the app that let you pay later, is the same money a second time when each thing bought was written down.
+  return d.category === "bills" && /\b(?:credit card|cc|\w*paylater|ggives|atome|billease)\b/.test(fold(d.note)) ? "Skip it if you logged the purchases" : null
 }
 
 /** What to know about a line before it's saved. Null for a plain one: its chip says enough. */

@@ -189,6 +189,14 @@ test("a new one finds the past entries that name it", () => {
   assert.deepEqual(alikeIn(entries, "Coffee"), [entries[0], entries[2]])
   assert.deepEqual(alikeIn(entries, "Pets"), [entries[1]])
   assert.deepEqual(alikeIn(entries, "My stuff"), [])
+  const home = [
+    entry(TODAY, 3000, "padala mama", { category: "other" }),
+    entry(TODAY, 500, "ambag kuryente", { category: "other" }),
+    entry(TODAY, 90, "papa johns", { category: "food" }),
+    entry(TODAY, 80, "scissors", { category: "other" }),
+  ]
+  assert.deepEqual(alikeIn(home, "Family"), home.slice(0, 2), "what's sent home, and no pizza")
+  assert.deepEqual(alikeIn(home, "Pamilya"), home.slice(0, 2))
   assert.deepEqual(alikeIn([entry(TODAY, 90, "milk tea"), entry(TODAY, 900, "nestogen baby milk")], "Baby milk").map((e) => e.note), ["nestogen baby milk"], "all of the name") // prettier-ignore
 })
 

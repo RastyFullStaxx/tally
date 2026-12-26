@@ -150,12 +150,12 @@ export function canAfford(price: number, f: Facts): Answer {
     }
   }
 
-  // Already past it before this: saying it doesn't fit would only be half of it.
+  // Already past it before this: saying it doesn't fit would only be half of it, and so would a "no" to lunch.
   if (side === budget && room + price < 0)
     return {
       verdict: "no",
       headline: plan!.left > 0 ? `Bills take what's left of ${month}'s budget` : `${month}'s budget is used up already`,
-      detail: `With this it would be ${pesos(-room)} past it${due ? ", bills to come included" : ""}.`,
+      detail: `With this it would be ${pesos(-room)} past it${due ? ", bills to come included" : ""}.${price <= needs ? ` A day still takes about ${pesos(needs)} for needs.` : ""}`,
       sums,
     }
 

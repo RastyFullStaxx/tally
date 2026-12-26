@@ -35,7 +35,13 @@ export const worth = (word: string) => parseAmount(word) ?? timesOf(word)
 export const isAmount = (word: string) => worth(word) !== null
 
 /** Why a line has no amount Tally can use, in words that say what to type instead. */
+const MONEYS = "usd|dollars?|yen|jpy|sgd|hkd|krw|twd|ntd|eur|euros?|gbp|aud|cny|rmb|myr|thb"
+export const FOREIGN = new RegExp(`^(?:${MONEYS})$`, "i")
+const ABROAD = new RegExp(`\\$\\s?\\d|\\d(?:${MONEYS})\\b`, "i")
+export const IN_PESOS = "Tally counts in pesos. Type what it came to in pesos"
+
 export function missingAmountHint(text: string): string {
+  if (ABROAD.test(text)) return IN_PESOS
   if (/(^|\s)-\s*\d/.test(text)) return "For money back, type refund: refund 50 lazada"
   if (/\d{10,}|\d{1,3}(,\d{3}){3,}/.test(text.replace(/\.\d*/g, ""))) return "That's more than ₱999,999,999. Check the zeros."
   if (/\d,\d{1,2}(?!\d)/.test(text)) return "Commas go between thousands, like 1,250"

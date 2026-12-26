@@ -135,7 +135,8 @@ export function verdict(f: Facts): { headline: string; detail: string; tone: "ov
   const counted = likely ? ` ${pesos(likely)} of likely bills is counted.` : ""
   return {
     ahead: true,
-    headline: under ? `Heading for ${pesos(Math.abs(under))} ${under > 0 ? "under" : "over"}` : "Heading for right on budget",
+    // Two in a hundred is closer than any of this can tell.
+    headline: Math.abs(under) > f.plan.available / 50 ? `Heading for ${pesos(Math.abs(under))} ${under > 0 ? "under" : "over"}` : "Heading for right on budget",
     detail: `${trust === "range" && up(low, 500) < up(high, 500) ? `Anywhere from ${pesos(up(low, 500))} to ${pesos(up(high, 500))}` : `About ${pesos(total)} in all`}. The budget is ${pesos(f.plan.available)}.${counted}`,
     // Coral is for what's really over: here, when even the low end is.
     tone: (trust === "range" ? low : total) > f.plan.available ? "over" : under >= 0 ? "good" : "plain",

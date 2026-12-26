@@ -35,14 +35,14 @@ export const restOfToday = (f: Facts) => Math.max(0, (f.basics ?? 0) - everyday(
 export const LEAST = 5000
 
 /**
- * What's free today once bills and the days until the next payday are covered, and without a payday the bills right after the
- * days looked at too. Null when the notebook can't say: before it's known what a day of needs costs, and with half of the
+ * What's free today once bills and the days until the next payday are covered, with what that pay will be short of, and
+ * without a payday the bills right after the days looked at too. Null when the notebook can't say: before it's known what a day of needs costs, and with half of the
  * days missing or a stretch of them since the money was counted, unless even the needs that were logged are too much.
  */
 export function spare(f: Facts): number | null {
   const have = inHand(f)
   if (have === null || f.basics === null) return null
-  const free = have - f.ahead.dueTotal - dayCost(f) * f.ahead.days - restOfToday(f) - total(f.ahead.after)
+  const free = have - f.ahead.dueTotal - dayCost(f) * f.ahead.days - restOfToday(f) - total(f.ahead.after) - f.short
   return free > 0 && (f.complete.share < ENOUGH_DAYS || isStale(f)) ? null : free
 }
 
@@ -154,6 +154,20 @@ export const payday: Rule = (f) => {
   const came = total(between(f.book.incomes, pay.last.date, pay.last.date))
   const free = spare(f)
   const until = ahead.payday && untilPay(f)
+  // A part of this pay is spoken for: the next one has more to carry than it brings. Only what's really there can be kept.
+  const keep = free === null ? 0 : down(Math.min(f.short, free + f.short), 50)
+  if (keep >= 50000 && until && !isTight(f) && free! < came * 0.2) {
+    const [next, then] = pay.coming
+    const needs = f.short + pay.usualNext!
+    return {
+      id: `payday:${pay.last.id}`,
+      group: "look",
+      headline: `Keep ${pesos(keep)} of this pay for after ${shortDate(next)}`,
+      reason: `The next one has about ${pesos(needs)} to carry until ${shortDate(then)}, and usually brings ${pesos(pay.usualNext!)}.`,
+      action: { label: "See what's due", do: { type: "bills" } },
+      why: [["Bills and needs after it", pesos(needs)], ["It usually brings", pesos(pay.usualNext!)], ["Short by", pesos(f.short)]], // prettier-ignore
+    }
+  }
   if (isTight(f) || (free !== null && free < LEAST * 2)) {
     // The cash warning says this better.
     if (cashShort(f)) return null

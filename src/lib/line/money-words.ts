@@ -3,7 +3,7 @@
 import type { Categories } from "../categories.ts"
 import { monthOf, shiftMonth } from "../dates.ts"
 import { ACCOUNTS, KNOWN, MARKETS, MERCHANTS, canonical, fold, listed, wordSet, wordsOf } from "../words.ts"
-import { type Found, isAmount, noteOf, parseAmount } from "./amounts.ts"
+import { FOREIGN, IN_PESOS, type Found, isAmount, noteOf, parseAmount } from "./amounts.ts"
 import { SAVE_WORDS, WITHDRAW_WORDS } from "./goal-line.ts"
 import { PERSONS } from "./people-line.ts"
 import type { Reading } from "./reading.ts"
@@ -137,6 +137,15 @@ export function readBalance(words: string[]): Reading | null {
   if (amounts.length > 1 && amounts.length === places.size) return { kind: "balance", of, amount: amounts.reduce((n, x) => n + x, 0) }
   if (other.length) return { kind: "hint", text: ONE_BALANCE }
   return { kind: "balance", of, amount: value }
+}
+
+/** "hotel 300 usd", "ramen 1200 yen", with no amount in pesos beside it. */
+export function foreignHint(words: string[]): string | null {
+  const priced = words.map((w) => parseAmount(w) !== null)
+  const money = words.map((w) => FOREIGN.test(w))
+  // "usd 20" as well as "20 usd", but in "300 usd 17000" the second one is what it came to.
+  const abroad = priced.map((is, i) => is && (money[i + 1] || (money[i - 1] && !priced[i - 2])))
+  return abroad.includes(true) && priced.every((is, i) => !is || abroad[i]) ? IN_PESOS : null
 }
 
 const BUDGET_WORDS = wordSet("budget badyet limit")

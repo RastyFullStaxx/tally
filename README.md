@@ -44,7 +44,8 @@ on its chip, and the next guess is better for it.
 
 ## Categories
 
-Eight to start with. Rename them, stop using one, or add up to twelve of your own with a picture. A new one can take the past entries that name it.
+Eight to start with. Rename them, stop using one, or add up to twelve of your own with a picture. A new one can take the past entries that name it, and one
+for your family takes what was sent home.
 Mark one as a need, and Tally won't suggest spending less on it.
 
 ## Insights

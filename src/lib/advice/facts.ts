@@ -1,7 +1,7 @@
 // What the advisor knows, worked out once per look at Insights. Every figure here comes from the notebook, and the ones
 // that need more history than there is are null, so a rule can't speak from numbers it doesn't have.
 import { between, bookOf, gapsIn, monthBook, spentOn, total, type Book, type Money, type MonthBook, type Spend } from "../book.ts"
-import { comingBills, dueThisMonth, dueTotal, installmentPaid, type Bill, type Due } from "../bills.ts"
+import { comingBills, dueBetween, dueThisMonth, dueTotal, installmentPaid, type Bill, type Due } from "../bills.ts"
 import { AWAY, budgetPlan, type BudgetPlan, type LimitRow } from "../budget.ts"
 import { categoriesOf, type Categories } from "../categories.ts"
 import { cashNow, savingsNow, type Balance } from "../cash.ts"
@@ -10,7 +10,7 @@ import { dayInMonth, dayOf, daysBetween, monthOf, shiftDay, shiftMonth } from ".
 import { savingsOf, type Savings } from "../goals.ts"
 import type { Data, Entry } from "../model.ts"
 import { basicsIn, dayOfNeeds, everydaysOf, median, MONTH, unusual } from "../needs.ts"
-import { aheadOf, nextAfter, paysOf, type Ahead } from "../pay.ts"
+import { aheadOf, nextAfter, paysOf, usualPay, type Ahead } from "../pay.ts"
 import { peopleOf, type Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
 
@@ -25,6 +25,7 @@ export type Pay = {
   due: string | null // when it should come, or should have: up to three days ago
   coming: string[] // that one and the paydays after it, up to the first one past the next four months
   usual: number | null // what comes on a middling payday of the last half year, from 3 of them on
+  usualNext: number | null // the same for the next payday: the 15th and the 30th often bring different amounts
 }
 
 export type Window = { days: number; income: number; spent: number; saved: number }
@@ -56,6 +57,7 @@ export type Facts = {
   pace: number | null // what a day costs, bills apart, over the last 4 weeks or since the first line, from a week on
   window: Window | null // the last 90 days, once there are 28
   pay: Pay | null
+  short: number // what the next pay can't carry of the bills and needs up to the pay after it. 0 until its usual amount is known
 }
 
 /** Last month's limits. `old` is the middle of up to three whole months before the category's first limit. */
@@ -106,6 +108,7 @@ function payFacts(book: Book, today: string): Pay | null {
     due: rhythm?.due ?? null,
     coming,
     usual: checks.length >= 3 ? usual : null,
+    usualNext: checks.length >= 3 && rhythm ? usualPay(checks, rhythm.due) : null,
   }
 }
 
@@ -120,6 +123,15 @@ export function paceOf(data: Data, today: string, bills: readonly Bill[]): numbe
   const { spent, logged } = everydaysOf(data, today, bills)
   const [days, kept] = [spent.slice(-MONTH), logged.slice(-MONTH).filter(Boolean).length]
   return days.length < 7 || kept * 2 < days.length ? null : Math.round(days.reduce((n, x) => n + x, 0) / kept)
+}
+
+/** Paydays seldom meet the bills evenly: rent and power can both wait for one of the two. Said while there's still pay to keep some of. */
+function shortNext(bills: readonly Bill[], pay: Pay | null, basics: number | null, today: string): number {
+  const [next, then] = pay?.coming ?? []
+  if (!next || !then || !pay?.usualNext || basics === null) return 0
+  const due = dueBetween(bills, today, shiftDay(then, -1)).filter((d) => d.date >= next)
+  const over = due.reduce((n, d) => n + d.hand, 0) + basics * daysBetween(next, then) - pay.usualNext
+  return over >= Math.max(50000, pay.usualNext * 0.05) ? Math.round(over) : 0
 }
 
 export function factsOf(data: Data, today: string): Facts {
@@ -186,6 +198,7 @@ export function factsOf(data: Data, today: string): Facts {
     pace: paceOf(data, today, bills),
     window,
     pay,
+    short: shortNext(bills, pay, basics, today),
   }
 }
 

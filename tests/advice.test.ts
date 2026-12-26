@@ -717,6 +717,29 @@ test("money that just came in gets a share moved first, and never twice", () => 
   assert.equal(kind(saved, "2026-12-16", "payday"), undefined)
 })
 
+test("what the next pay will be short of isn't free on this payday", () => {
+  // Rent and power both fall after the 30th: that pay brings less than they and the days until the 15th take.
+  const bills = { planned: [bill("Rent", 6500, "2026-12-31"), bill("Power", 2400, "2027-01-08")] }
+  const life = (first: number, second: number) =>
+    book([...daily("2026-09-20", "2026-12-15", 250), ...payOn([15], first, "2026-12-15", "2026-09-20"), ...payOn([30], second, "2026-12-15", "2026-09-20")], {
+      ...bills,
+      ...inHand("2026-12-15", 13000),
+    })
+  const even = factsOf(life(10000, 10000), "2026-12-15")
+  // 8,900 of bills and 16 days of 250, out of 10,000.
+  assert.ok(even.short >= 270000 && even.short <= 330000, `${even.short}`)
+  const said = answer(life(10000, 10000), "2026-12-15", "save")!
+  assert.ok(
+    said.sums.some(([name, sum]) => /^Kept for after/.test(name) && sum === `₱${(even.short / 100).toLocaleString()}`),
+    JSON.stringify(said.sums)
+  )
+  // The 30th that usually brings more carries them by itself.
+  assert.equal(factsOf(life(8000, 14000), "2026-12-15").short, 0)
+  assert.equal(factsOf({ ...life(10000, 10000), planned: [] }, "2026-12-15").short, 0)
+  const tight = kind({ ...life(10000, 10000), ...inHand("2026-12-15", 8000) }, "2026-12-15", "payday")!
+  assert.match(tight.headline, /^Keep ₱[\d,]+ of this pay for after 30 Dec$/)
+})
+
 test("the first weeks have something true to say, and nothing they can't know", () => {
   const began = "2026-12-04"
   const life = (to: string, extra: Partial<Data> = {}) =>
@@ -923,7 +946,7 @@ test("can I afford it: the budget, the cash and the goal all get a say", () => {
   )
   // The last day of a month, and a price past any budget: still an answer, never NaN.
   const spent = canAfford(15000, factsOf(setBudget(book(entries), "2026-10", 400000, undefined, 1), "2026-12-15"))
-  assert.deepEqual([spent.headline, spent.detail], ["December's budget is used up already", "With this it would be ₱650 past it."])
+  assert.deepEqual([spent.headline, spent.detail], ["December's budget is used up already", "With this it would be ₱650 past it. A day still takes about ₱300 for needs."])
   for (const day of ["2026-12-31", "2026-12-01"]) assert.doesNotMatch(JSON.stringify(canAfford(99_999_999_900, factsOf(data, day))), /NaN|Infinity|null/)
 })
 

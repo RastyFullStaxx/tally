@@ -16,6 +16,7 @@ import {
   RECEIVED,
   WENT_OUT,
   eitherWay,
+  foreignHint,
   isEarned,
   onlyFee,
   readBalance,
@@ -112,6 +113,8 @@ function readWords(words: string[], context: Inside): Reading {
 
   const real = readBalance(words) ?? readBudget(words, today, categories)
   if (real) return real
+  const abroad = foreignHint(words)
+  if (abroad) return hint(abroad)
 
   const move = moveIn(line, hidden)
   if (move) return hint("That's two entries. Write one that takes it out and one that puts it in")

@@ -248,8 +248,8 @@ function saveNow(f: Facts): Reply | null {
   const each = dayCost(f)
   const usual = each > f.basics
   const now = restOfToday(f)
-  const need = dueTotal + each * ahead + now + total(after)
-  const taken = `bills and ${usual ? "your usual days" : "needs"} until ${until}${after.length ? ` and ${thenDue(after)}` : ""}`
+  const need = dueTotal + each * ahead + now + total(after) + f.short
+  const taken = `bills and ${usual ? "your usual days" : "needs"} until ${until}${after.length ? ` and ${thenDue(after)}` : ""}${f.short ? ", and what the next pay is short of" : ""}`
   const half = roundDown(free / 2)
   return {
     headline: half >= LEAST ? `About ${pesos(half)} is safe to put aside` : `Not today, it's needed ${payday ? "until pay" : "for the days ahead"}`,
@@ -264,6 +264,7 @@ function saveNow(f: Facts): Reply | null {
       ...billRows(f, until),
       ...rows(after.map(dueRow), 2),
       ...row("What's left of today's needs", now),
+      ...row(`Kept for after ${until}`, f.short),
       ...row(`${usual ? "Your usual" : "Needs"} for ${days(ahead)}`, each * ahead),
       ["Free", pesos(free)],
     ],

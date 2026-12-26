@@ -1290,6 +1290,19 @@ test("no line at all breaks it, or gives an amount that wasn't typed", () => {
   }
 })
 
+const PESOS = "? Tally counts in pesos. Type what it came to in pesos"
+table("a price in another money is asked for in pesos", {
+  "hotel 300 usd": PESOS,
+  "ramen 1200 yen": PESOS,
+  "$5 coffee": PESOS,
+  "coffee $5": PESOS,
+  "usd 20 book": PESOS,
+  "shirt 40sgd": PESOS,
+  "hotel 300 usd 17000": "Leisure 17000 (hotel 300 usd)",
+  "euro cake 25": "...",
+  "yen burger 150": "...",
+})
+
 table("a line about the budget opens it, and one about food that's called budget is food", {
   "budget 20000": "2026-12 budget 20000",
   "my budget is 20k": "2026-12 budget 20000",

@@ -79,10 +79,13 @@ export function payLine(bill: Bill, entries: readonly Entry[], day = "") {
   const shared = sharedAs(bill, entries)
   return line(bill.name.toLowerCase(), shared ? bill.whole! : bill.amount, [day, shared, from].filter(Boolean).join(" "))
 }
-/** Names in a card stay short: a note can be a whole sentence. */
+/** Names in a card stay short: a note can be a whole sentence. Cut after a word, unless that leaves next to nothing. */
 export const short = (name: string, most = 18) => {
   const whole = itemName(name)
-  return whole.length > most ? `${whole.slice(0, most - 1).trimEnd()}…` : whole
+  if (whole.length <= most) return whole
+  const cut = whole.slice(0, most)
+  const at = cut.lastIndexOf(" ")
+  return `${at >= most / 2 ? cut.slice(0, at) : cut.slice(0, most - 1).trimEnd()}…`
 }
 /** Ends a sentence, also one that ends in a shortened name. */
 export const stop = (text: string) => (text.endsWith("…") ? text : `${text}.`)
