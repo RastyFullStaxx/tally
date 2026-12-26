@@ -365,7 +365,7 @@ function ComingUp({ facts }: { facts: Facts }) {
         const day = late ? `Expected ${shortDate(bill.due)}` : away === 0 ? "Today" : away === 1 ? "Tomorrow" : null
         const when = [day, held > 0 && `${held < bill.amount ? `${pesos(held)} ` : ""}from its goal`].filter(Boolean).join(", ")
         return (
-          <RowButton key={`${bill.key}${date}`} onClick={() => writeLine(payLine(bill))} className="min-h-12">
+          <RowButton key={`${bill.key}${date}`} onClick={() => writeLine(payLine(bill, data.entries))} className="min-h-12">
             <DateTile date={late ? bill.due : date} late={late} />
             <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3">
               <span className="min-w-0 flex-[1_1_4rem]">

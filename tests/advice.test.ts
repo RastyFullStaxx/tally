@@ -7,9 +7,9 @@ import { canAfford } from "../src/lib/advice/afford.ts"
 import { questions } from "../src/lib/advice/ask.ts"
 import { factsOf, paysOf } from "../src/lib/advice/facts.ts"
 import { advise, LIMITS, runsOut, shortlist, verdict, type Card } from "../src/lib/advice/rules.ts"
-import { dueIn } from "../src/lib/bills.ts"
+import { billsOf, dueIn } from "../src/lib/bills.ts"
 import { bookOf, daysKept, type Money } from "../src/lib/book.ts"
-import type { GoalDraft } from "../src/lib/advice/card.ts"
+import { payLine, type GoalDraft } from "../src/lib/advice/card.ts"
 import { setBudget } from "../src/lib/budget.ts"
 import { dayInMonth, monthOf, pad, shiftDay } from "../src/lib/dates.ts"
 import { dayLine } from "../src/lib/day.ts"
@@ -405,6 +405,24 @@ test("a bill whose goal holds the money isn't warned about, and is logged from t
   ])
   assert.deepEqual(says(0).slice(0, 2), ["₱9,000 won't cover Tuition, ₱15,000", "₱10,000 left in December, and ₱15,000 of bills to come"])
   assert.equal(says(15000, "For school")[2], "tuition 15000 from for school")
+})
+
+test("the line that pays a shared bill says who owes the rest of it", () => {
+  const rent = (people: Entry["people"]) => book(["2026-09-01", "2026-10-01", "2026-11-01"].map((d) => entry(d, 12000, "rent", { category: "bills", people })))
+  const pays = (people: Entry["people"], day?: string) => {
+    const data = rent(people)
+    const text = payLine(billsOf(data, "2026-12-01")[0], data.entries, day)
+    const read = readLine(text, { today: "2026-12-03", people: ["Ana", "Ben"].map((name) => ({ name, balance: 0 })) })
+    assert.ok(read.kind === "entry" && read.draft.amount === 1200000 && read.draft.note === "rent", text)
+    return [text, read.draft.people]
+  }
+  for (const [people, text] of [
+    [[{ name: "Ben", amount: 600000 }], "rent 12000 split with ben"],
+    [[{ name: "Ana", amount: 400000 }, { name: "Ben", amount: 400000 }], "rent 12000 split with ana, ben"],
+    [[{ name: "Ana", amount: 300000 }, { name: "Ben", amount: 400000 }], "rent 12000 ana owes 3000 ben owes 4000"],
+    [[{ name: "", amount: 600000 }], "rent 12000 split 2"],
+  ] as const) assert.deepEqual(pays([...people]), [text, people]) // prettier-ignore
+  assert.deepEqual(pays([{ name: "Ben", amount: 600000 }], "1 dec")[1], [{ name: "Ben", amount: 600000 }])
 })
 
 test("a bill that's split takes all of it from the cash, and your share from the budget", () => {

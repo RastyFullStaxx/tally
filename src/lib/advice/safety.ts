@@ -130,7 +130,7 @@ export const billsDue: Rule = (f) => {
       group: "look",
       headline: `Was ${short(bill.name)} paid?`,
       reason: `${bill.last ? "It's usually paid around" : "It was due on"} ${shortDate(bill.due)}, and it isn't logged yet.`,
-      action: { label: "Yes, log it", do: { type: "write", text: payLine(bill, shortDate(bill.due).toLowerCase()) } },
+      action: { label: "Yes, log it", do: { type: "write", text: payLine(bill, f.data.entries, shortDate(bill.due).toLowerCase()) } },
       why: [["Last logged", bill.last ? longDate(bill.last) : "Never"], ["About", pesos(amount)]], // prettier-ignore
     }
   const urgent = bill.late || first.date === f.today
@@ -151,7 +151,7 @@ export const billsDue: Rule = (f) => {
     figure: amount,
     headline: `${short(bill.name)} ${!bill.late ? `is due ${when(first)}` : bill.last ? "is usually paid by now" : `was due on ${shortDate(bill.due)}`}`,
     reason: `About ${pesos(amount)}${bill.whole ? ` of ${pesos(bill.whole)} is yours` : ""}, going by ${bill.source === "planned" ? "what you set" : "past payments"}. It isn't logged yet.`,
-    action: { label: "Log it", do: { type: "write", text: payLine(bill) } },
+    action: { label: "Log it", do: { type: "write", text: payLine(bill, f.data.entries) } },
     why: [["Due", longDate(bill.due)], ...(bill.last ? [["Last paid", longDate(bill.last)] as Line] : []), ...setAside(f, soon)],
     ...(LENDING_APP.test(bill.name) && bill.late ? { fact: "collectors" as const } : CREDIT_CARD.test(bill.name) ? { fact: "cardCap" as const } : {}),
   }

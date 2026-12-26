@@ -3,7 +3,7 @@ import { capitalize, formatPesoWhole as pesos } from "../format.ts"
 import type { Bill, Due } from "../bills.ts"
 import { shortDate } from "../dates.ts"
 import { goalNamed } from "../goals.ts"
-import type { BudgetRow, SavingGoal } from "../model.ts"
+import { othersShare, type BudgetRow, type Entry, type SavingGoal } from "../model.ts"
 import type { Facts } from "./facts.ts"
 import type { FactId } from "./sources.ts"
 
@@ -61,11 +61,22 @@ export const up = (centavos: number, to: number) => Math.ceil(centavos / (to * 1
 export const down = (centavos: number, to: number) => Math.floor(centavos / (to * 100)) * to * 100
 /** A typed line: "save 1850 laptop". */
 export const line = (word: string, centavos: number, rest = "") => `${word} ${Math.round(centavos / 100)}${rest && ` ${rest}`}`
-/** The line that pays a bill, out of its goal when there's money for it in one. */
-export function payLine(bill: Bill, rest = "") {
+/** How a bill was shared the last time, in the words that share it again: "split with ben", "ana owes 3000 ben owes 4000". */
+function sharedAs(bill: Bill, entries: readonly Entry[]): string {
+  const last = bill.whole ? entries.findLast((e) => e.date === bill.last && !e.income && !!e.people?.length && e.amount - othersShare(e) > 0) : undefined
+  const people = last?.people ?? []
+  const names = people.map((p) => p.name.toLowerCase())
+  if (!last || !people.length) return ""
+  const even = people.every((p) => Math.abs(p.amount - last.amount / (people.length + 1)) < 100)
+  if (names.some((name) => !name)) return even ? `split ${people.length + 1}` : ""
+  return even ? `split with ${names.join(", ")}` : people.map((p, i) => line(`${names[i]} owes`, p.amount)).join(" ")
+}
+/** The line that pays a bill: all that leaves your hand and who owes a part of it, out of its goal when there's money in one. */
+export function payLine(bill: Bill, entries: readonly Entry[], day = "") {
   const goal = bill.pot?.holds ? bill.pot.goal : null
-  const from = goal && ` from ${goalNamed(bill.name, [goal]) ? "savings" : goal.name.toLowerCase()}`
-  return line(bill.name.toLowerCase(), bill.amount, `${rest}${from ?? ""}`.trim())
+  const from = goal ? `from ${goalNamed(bill.name, [goal]) ? "savings" : goal.name.toLowerCase()}` : ""
+  const shared = sharedAs(bill, entries)
+  return line(bill.name.toLowerCase(), shared ? bill.whole! : bill.amount, [day, shared, from].filter(Boolean).join(" "))
 }
 /** Names in a card stay short: a note can be a whole sentence. */
 export const short = (name: string, most = 18) => capitalize(name.length > most ? `${name.slice(0, most - 1).trimEnd()}…` : name)

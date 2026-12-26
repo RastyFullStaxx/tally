@@ -308,5 +308,6 @@ function compare(book: Book, known: MonthBook[], month: string, today: string): 
   if (!before || (current && book.first && book.first > `${before.key}-07`)) return null
   const upTo = (m: MonthBook) => (current ? m.daily.slice(0, dayOf(today)).reduce((n, x) => n + x, 0) : m.spent)
   const gap = upTo(monthBook(book, month)) - upTo(before)
+  if (Math.abs(gap) < 10000) return `${monthName(month)} is about the same as ${monthName(before.key)}${current ? " by this day of the month" : ""}`
   return `${monthName(month)} is ${pesos(Math.abs(gap))} ${gap >= 0 ? "above" : "below"} ${monthName(before.key)}${current ? " by this day of the month" : ""}`
 }
