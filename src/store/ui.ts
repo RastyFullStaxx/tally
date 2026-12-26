@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react"
 
 import type { GoalDraft } from "@/lib/advice/card"
 import type { BudgetRow, Entry } from "@/lib/model"
-import type { Draft } from "@/lib/parse"
+import type { Draft } from "@/lib/line/reading"
 import type { Restore } from "@/lib/backup"
 import { halfTyped } from "@/store/device"
 

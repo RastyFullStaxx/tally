@@ -7,7 +7,7 @@ import { questions } from "@/lib/advice/ask"
 import type { Line } from "@/lib/advice/card"
 import type { Facts } from "@/lib/advice/facts"
 import { cx } from "@/lib/cx"
-import { parseAmount } from "@/lib/parse"
+import { parseAmount } from "@/lib/line/amounts"
 import { useUi } from "@/store/ui"
 
 const VERDICT = { yes: "text-mint", tight: "text-ink", no: "text-coral", unknown: "text-muted" }

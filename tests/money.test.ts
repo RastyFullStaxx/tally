@@ -24,7 +24,8 @@ import type { Line } from "../src/lib/advice/card.ts"
 import { advise, LIMITS, shortlist, verdict } from "../src/lib/advice/rules.ts"
 import { factsOf } from "../src/lib/advice/facts.ts"
 import { EXPENSES, isExpenseId, fromSavings, isIncome, isSaving, mine, othersShare, readEntry, type Data, type Entry, type ExpenseId, type SavingGoal } from "../src/lib/model.ts"
-import { MAX_AMOUNT, readLine, readLines, readMany } from "../src/lib/parse.ts"
+import { MAX_AMOUNT } from "../src/lib/line/amounts.ts"
+import { readLine, readLines, readMany } from "../src/lib/parse.ts"
 import { peopleOf } from "../src/lib/people.ts"
 
 fc.configureGlobal(process.env.FUZZ ? { numRuns: 20_000 } : { numRuns: 1500, seed: 20261225 })

@@ -7,7 +7,9 @@ import test from "node:test"
 import { predictCategory, trainCategoryModel } from "../src/lib/classifier.ts"
 import { previewOf } from "../src/lib/describe.ts"
 import { CATEGORIES, mine, othersShare, type Entry } from "../src/lib/model.ts"
-import { MAX_AMOUNT, maybeIncome, parseAmount, readLine, readLines, readMany, type Context, type Draft, type Reading } from "../src/lib/parse.ts"
+import { MAX_AMOUNT, parseAmount } from "../src/lib/line/amounts.ts"
+import { maybeIncome, readLine, readLines, readMany } from "../src/lib/parse.ts"
+import type { Context, Draft, Reading } from "../src/lib/line/reading.ts"
 import { KNOWN } from "../src/lib/words.ts"
 
 const model = trainCategoryModel([])

@@ -1,7 +1,7 @@
 // A date said in a typed line: "yesterday", "kahapon", "3 days ago", "last friday", "nung lunes", "dec 20", "12/3",
 // "dec 3 2026", and ones still to come: "bukas", "next friday", "dec 30".
-import { dayInMonth, daysBetween, isRealDay, monthOf, pad, shiftDay, weekday } from "./dates.ts"
-import { fold } from "./words.ts"
+import { dayInMonth, daysBetween, isRealDay, monthOf, pad, shiftDay, weekday } from "../dates.ts"
+import { fold } from "../words.ts"
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ")
 /** The first three letters of each day of the week, Sunday first, in English and in Tagalog. */

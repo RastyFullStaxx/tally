@@ -6,6 +6,9 @@ import type { ExpenseId } from "./model.ts"
 /** Lowercase without accents, so "Piña" and "pina" are the same word. */
 export const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
 
+/** A list of words to look one up in. */
+export const wordSet = (text: string): ReadonlySet<string> => new Set(text.split(" "))
+
 export const wordsOf = (note: string) =>
   fold(note)
     .split(/\s+/)
@@ -226,6 +229,21 @@ export function canonical(phrase: string): string {
   // "pagkain" is what's eaten. "Pa-" and "pang-" need their hyphen: "paring jun" isn't a ring.
   return one ?? (/^[nmp]ag./.test(key) ? (SPELLINGS.get(key.replace(/^[nmp]agpa/, "")) ?? SPELLINGS.get(key.slice(3))) : SPELLINGS.get(squash(phrase.replace(/^pa(?:ng)?-/, "")))) ?? phrase
 }
+
+/** The longest phrase Tally knows among these words, in the list's spelling. */
+export function thingIn(words: string[]): string {
+  for (const n of [3, 2, 1]) {
+    for (let i = 0; i + n <= words.length; i++) {
+      const name = canonical(words.slice(i, i + n).join(" "))
+      if (KNOWN.has(name)) return name
+    }
+  }
+  return ""
+}
+/** The category of the thing these words name. */
+export const listed = (words: string[]): ExpenseId | undefined => KNOWN.get(thingIn(words))
+/** The built-in guess: what the word list says, else Other. */
+export const keywordCategory = (note: string): ExpenseId => listed(wordsOf(note)) ?? "other"
 
 /** Each name with all the others for the same thing: the rows of SAME, and the other spellings of every name. */
 const ALIKE: ReadonlyMap<string, readonly string[]> = (() => {

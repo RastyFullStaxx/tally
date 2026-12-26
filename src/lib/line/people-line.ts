@@ -1,10 +1,10 @@
 // The part of the line reader that knows about other people: lent, borrowed, paid back, given, and bills split with
 // friends. In Tagalog the small words say which way the money went: "bayad ni ana" came from her, "bayad kay ana" went to
 // her. When they don't, the reading is a "maybe" and the line asks instead of guessing.
-import type { Entry, Share } from "./model.ts"
-import { capitalize } from "./format.ts"
-import { shareEvenly } from "./people.ts"
-import { ACCOUNTS, KNOWN, canonical, fold } from "./words.ts"
+import type { Entry, Share } from "../model.ts"
+import { capitalize } from "../format.ts"
+import { shareEvenly } from "../people.ts"
+import { ACCOUNTS, KNOWN, canonical, fold } from "../words.ts"
 
 export type Known = readonly { name: string; balance: number }[]
 type Moved = Pick<Entry, "amount" | "income" | "note" | "category" | "people">

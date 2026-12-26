@@ -2,7 +2,7 @@
 // copies of the notebook (another tab, a backup, one day another phone) can always be merged without losing anything.
 import { localDate } from "./dates.ts"
 import { restOf, savingsOf } from "./goals.ts"
-import type { Draft } from "./parse.ts"
+import type { Draft } from "./line/reading.ts"
 import {
   FIRST_GOAL,
   unknownInEntry,

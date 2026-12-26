@@ -7,7 +7,7 @@ import { dayInMonth, dayNumber, dayOf, daysBetween, daysIn, fromDayNumber, month
 import { goalNamed, savingsOf } from "./goals.ts"
 import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "./model.ts"
 import { itemKeys, itemName, nameWords } from "./items.ts"
-import { isMonthName } from "./when.ts"
+import { isMonthName } from "./line/when.ts"
 import { MARKETS, alsoCalled, fold, wordsOf } from "./words.ts"
 
 /** A goal as a bill sees it: what's in it, and what the budget still keeps back for it up to its date. */

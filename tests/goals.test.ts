@@ -12,7 +12,7 @@ import { goalNamed, goalNews, isUsed, overdrew, paceOf, reachOf, refundOf, repla
 import { intoGoal, withGoal, withoutGoal } from "../src/lib/ledger.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import type { Data, Entry, SavingGoal } from "../src/lib/model.ts"
-import type { Pots } from "../src/lib/goal-line.ts"
+import type { Pots } from "../src/lib/line/goal-line.ts"
 import { readLine, readLines, readMany } from "../src/lib/parse.ts"
 
 const TODAY = "2026-12-10"

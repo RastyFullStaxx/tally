@@ -3,7 +3,7 @@
 import { changedAt, stamp } from "./ledger.ts"
 import { isExpense, isLoan, type Data, type Entry } from "./model.ts"
 import { readLine } from "./parse.ts"
-import { mentionsLoan } from "./people-line.ts"
+import { mentionsLoan } from "./line/people-line.ts"
 import { wordsOf } from "./words.ts"
 
 /** Plain expenses in Other whose own words say the money was lent, as they should have been saved. */

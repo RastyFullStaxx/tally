@@ -7,9 +7,9 @@ import { dayInMonth, dayOf, daysBetween, isRealDay, monthName, monthOf, shiftDay
 import { capitalize, count, formatPeso } from "./format.ts"
 import { itemName } from "./items.ts"
 import { fromSavings, isLoan, isRefund, isSaving, mine, spending, type Entry, type SavingGoal } from "./model.ts"
-import { parseAmount } from "./parse.ts"
+import { parseAmount } from "./line/amounts.ts"
 import { isShared, peopleOf } from "./people.ts"
-import { readDate } from "./when.ts"
+import { readDate } from "./line/when.ts"
 import { KNOWN, alsoCalled, canonical, fold, wordsOf } from "./words.ts"
 
 /** One filter. Amounts are centavos and dates are days, both ends included. */

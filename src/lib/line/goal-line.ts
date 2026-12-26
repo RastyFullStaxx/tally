@@ -1,8 +1,8 @@
 // The part of the line reader that knows about savings and what they're for. A goal's name can hold anything ("First 100k",
 // "May 15 wedding", "Emergency cash"), so it's taken out of the line before amounts, days and other entries are looked for.
-import { goalNamed } from "./goals.ts"
-import { isSaving, type Entry, type SavingGoal } from "./model.ts"
-import { fold } from "./words.ts"
+import { goalNamed } from "../goals.ts"
+import { isSaving, type Entry, type SavingGoal } from "../model.ts"
+import { fold } from "../words.ts"
 
 /** What's put aside, in all and for each goal, so a line can name one and say how much of a price it covers. */
 export type Pots = { total: number; goals: readonly { goal: Pick<SavingGoal, "id" | "name" | "done" | "amount" | "rest">; saved: number }[] }

@@ -32,7 +32,8 @@ src/
 | Module | Owns |
 | --- | --- |
 | `model.ts` | The stored shape, the categories, and what counts as spending, income or neither |
-| `parse.ts`, `people-line.ts`, `when.ts` | Reading a typed line: amounts, splits, people, dates, balances |
+| `parse.ts` | Reading a typed line: one entry, several, or a pasted list. The parts it's made of are in `line/` |
+| `line/` | `amounts.ts` what a word is worth, `prices.ts` which numbers are prices, `money-words.ts` what the words say about the money, `pieces.ts` cutting a line into what it says, `receipt.ts` one receipt over categories, `people-line.ts`, `goal-line.ts` and `when.ts` people, savings and days |
 | `words.ts`, `classifier.ts` | The words Tally knows, and learning yours (ADR 0002) |
 | `items.ts` | What an entry is about: "grab home" is Grab |
 | `book.ts` | One pass over the entries that every total reads |

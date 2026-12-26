@@ -3,7 +3,9 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
-import { parseAmount, readLine, readLines, readMany, type Draft } from "../src/lib/parse.ts"
+import { parseAmount } from "../src/lib/line/amounts.ts"
+import { readLine, readLines, readMany } from "../src/lib/parse.ts"
+import type { Draft } from "../src/lib/line/reading.ts"
 import { mine, othersShare, spending, type Entry } from "../src/lib/model.ts"
 
 type People = { name: string; balance: number }[]
