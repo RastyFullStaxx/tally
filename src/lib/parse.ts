@@ -2,7 +2,7 @@
 // other words are the note. A few exact patterns mean more (splits, people, savings, dates, a real balance), and a line
 // that doesn't fully match one is read as an ordinary line. Pure, so `npm test` runs it under plain Node.
 import { BUILT_IN, filedUnder } from "./categories.ts"
-import { longDate } from "./dates.ts"
+import { isRealDay, longDate } from "./dates.ts"
 import { capitalize, formatPeso } from "./format.ts"
 import { isAmount, misread, missingAmountHint, noteOf, parseAmount, takeAmount, worth } from "./line/amounts.ts"
 import { type Hidden, NO_POTS, SAVE_WORDS, TAKING, WITHDRAW_WORDS, after, comesOut, hideGoals, moveIn, onlyOut, paidFrom, putInto, sourceIn } from "./line/goal-line.ts"
@@ -460,6 +460,16 @@ function several(text: string, context: Inside): EntryReading[] | null {
   return pieces.map((r, i) => (trip || i === beside ? { ...r, draft: { ...r.draft, note: `${r.draft.note} ${said}`.trim() }, date: r.date ?? (trip ? date : null) } : r))
 }
 
+/** What a chat app puts before each message it copies: "[24/12/2026, 9:41:05 PM] Ana: ", "12/24/26, 21:41 - Ana: ". */
+const SENT = /^[\u200e\u200f]*\[?(\d{1,2})[/.-](\d{1,2})[/.-](?:20)?(\d\d),?\s+\d{1,2}[:.]\d\d(?:[:.]\d\d)?\s*(?:[ap]\.?m\.?)?\]?\s*(?:- )?[^:]{1,40}:\s+/iu
+/** The day it was sent. Phones write the day or the month first: it's the one that has been, and the later of two. */
+const sentOn = ([, a, b, year]: RegExpExecArray, today: string) =>
+  [`${b}-${a}`, `${a}-${b}`]
+    .map((d) => `20${year}-${d.replace(/\b\d\b/g, "0$&")}`)
+    .filter((d) => isRealDay(d) && d <= today)
+    .sort()
+    .at(-1) ?? null
+
 /**
  * Several lines at once, as pasted from a chat or a note. A line that is only a day or a period says when the ones after it were.
  * Bullets and numbering come off. Totals, and lines that aren't entries, are left out and counted.
@@ -469,8 +479,11 @@ export function readLines(text: string, context: Context) {
   let day: string | null = null
   let skipped = 0
   let { savings } = context
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.trim()) continue
+  for (const whole of text.split(/\r?\n/)) {
+    if (!whole.trim()) continue
+    const sent = SENT.exec(whole)
+    if (sent) day = sentOn(sent, context.today)
+    const line = sent ? whole.slice(sent[0].length) : whole
     const heading = readHeading(line.trim(), context.today)
     if (heading) {
       day = heading

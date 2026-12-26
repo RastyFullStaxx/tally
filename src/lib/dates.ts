@@ -4,6 +4,8 @@ export const pad = (n: number) => String(n).padStart(2, "0")
 
 /** Never `toISOString().slice(0, 10)`: that is the UTC day, which is yesterday before 8am in Manila. */
 export const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+/** Whether it's still last night: what's written down then was mostly for the day before. */
+export const isLate = (now = new Date()) => now.getHours() < 4
 
 export const monthOf = (date: string) => date.slice(0, 7)
 export const dayOf = (date: string) => Number(date.slice(8, 10))

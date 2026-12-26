@@ -6,7 +6,7 @@ import { DownIcon, ReturnIcon } from "@/components/icons"
 import { keyOf } from "@/lib/categories"
 import { predictCategory, trainCategoryModel } from "@/lib/classifier"
 import { cx } from "@/lib/cx"
-import { dayLabel, fullDate, longDate, monthName, monthShort } from "@/lib/dates"
+import { dayLabel, fullDate, isLate, longDate, monthName, monthShort, shiftDay } from "@/lib/dates"
 import { amountOf, labelOf, payerOf, previewOf } from "@/lib/describe"
 import { formatPeso } from "@/lib/format"
 import { isExpense, isLoan, isSaving, type Entry } from "@/lib/model"
@@ -19,7 +19,7 @@ import { peopleOf } from "@/lib/people"
 import { usualLines } from "@/lib/usuals"
 import { halfTyped, keepHalfTyped } from "@/store/device"
 import { useCategories, useNotebook } from "@/store/notebook"
-import { openSheet, startLine, useUi } from "@/store/ui"
+import { openSheet, showDay, startLine, useUi } from "@/store/ui"
 
 /** What it could be about somebody else paying. Asked of every line while it's typed, so it's quick. */
 const WHO_PAID = /\b(?:paid|nagbayad|bumayad|muna|owe)\b/i
@@ -132,6 +132,9 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   const complete = !!good
   const art = !many && (good?.kind === "entry" || good?.kind === "later") ? artOf(good.draft, categories, data.goals ?? []) : null
   const usuals = useMemo(() => (complete ? [] : usualLines(entries, today, text)), [entries, today, text, complete])
+
+  // After midnight an empty page is a new day, and what's written down then was for the evening before.
+  const late = date === today && !text && isLate() && !entries.some((e) => e.date === today)
 
   // Text sent here from elsewhere ("Log it" on a bill), waiting to be checked and saved.
   const sent = useUi((ui) => ui.line)
@@ -262,8 +265,21 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
           />
         ) : why ? (
           <p className="line-clamp-2 text-small text-muted">{why}</p>
-        ) : usuals.length ? (
-          <div className="-mr-3 -ml-1 no-bar flex min-w-0 flex-1 items-center gap-1.5 self-stretch overflow-x-auto overflow-y-hidden pr-6 pl-1" role="group" aria-label="Things you log often">
+        ) : usuals.length || late ? (
+          <div
+            className="-mr-3 -ml-1 no-bar flex min-w-0 flex-1 items-center gap-1.5 self-stretch overflow-x-auto overflow-y-hidden pr-6 pl-1"
+            role="group"
+            aria-label={usuals.length ? "Things you log often" : "Another day"}
+          >
+            {late && (
+              <button
+                type="button"
+                onClick={() => (startLine(), showDay(shiftDay(today, -1)))}
+                className="relative h-8 shrink-0 pressable rounded-full bg-press px-3 text-small text-gold after:absolute after:inset-x-0 after:-inset-y-1.5"
+              >
+                Write on {longDate(shiftDay(today, -1))}
+              </button>
+            )}
             {usuals.map((u) => (
               <button
                 key={u.note}

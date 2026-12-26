@@ -338,6 +338,17 @@ await flow("a budget typed in the line opens its sheet, and nothing is logged", 
   assert.equal((await stored(page)).entries.length, 0)
 })
 
+await flow("after midnight, what's written down can go to the evening it was for", coffees, async (page, context) => {
+  await context.clock.setFixedTime(new Date("2026-12-11T00:20:00+08:00"))
+  await page.reload()
+  await page.getByRole("button", { name: "Write on 10 December" }).click()
+  await page.getByRole("heading", { name: /10 December/ }).waitFor()
+  assert.ok(await line(page).evaluate((e) => e === document.activeElement), "ready to type")
+  await type(page, "taxi home 310")
+  const { entries } = await stored(page)
+  assert.equal(entries.find((e) => e.note === "taxi home").date, "2026-12-10")
+})
+
 await flow("money back for a purchase is a line of its own", null, async (page) => {
   await type(page, "uniqlo jacket 1990")
   await page.getByRole("listitem").getByText("uniqlo jacket").click()

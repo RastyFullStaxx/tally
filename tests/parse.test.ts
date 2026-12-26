@@ -23,6 +23,16 @@ const hint = (text: string) => {
 }
 const entry = (d: Draft) => d as Entry
 
+test("a list copied out of a chat keeps the day each message was sent, and loses its sender", () => {
+  const pasted = (text: string, today = "2026-12-26") => readLines(text, { today }).readings.map((r) => [r.draft.note, r.draft.amount / 100, r.date])
+  assert.deepEqual(pasted("[24/12/2026, 9:41:05 PM] Ana: pamasahe 45\n[25/12/2026, 8:02:11 AM] Ana: ham 900\nqueso 250"), [["pamasahe", 45, "2026-12-24"], ["ham", 900, "2026-12-25"], ["queso", 250, "2026-12-25"]]) // prettier-ignore
+  assert.deepEqual(pasted("12/24/26, 21:41 - Ana Cruz: grab 180\n\u200e[12/5/26, 9:41\u202fPM] Ben: lunch 120"), [["grab", 180, "2026-12-24"], ["lunch", 120, "2026-12-05"]]) // prettier-ignore
+  assert.deepEqual(pasted("12/20 dentist 1500\nlunch: 150"), [
+    ["dentist", 1500, "2026-12-20"],
+    ["lunch", 150, null],
+  ])
+})
+
 test("a plain line: the largest number is the amount, the rest is the note", () => {
   assert.deepEqual(draft("coffee 120"), { amount: 12000, income: false, note: "coffee", category: "food" })
   assert.equal(draft("120 coffee").amount, 12000)
