@@ -8,7 +8,7 @@ import { formatPeso } from "@/lib/format"
 import { addEntries, editEntry, outOfGoal } from "@/lib/ledger"
 import { markLoans, oldLoans } from "@/lib/tidy"
 import { change, currentData } from "@/store/notebook"
-import { askTally, hush, openSheet, say, writeLine } from "@/store/ui"
+import { askTally, openSheet, say, undo, writeLine } from "@/store/ui"
 
 /** Does what an advice card's button says. */
 export function act(action: Action) {
@@ -26,8 +26,10 @@ export function act(action: Action) {
       const marked = new Set(oldLoans(entries).map((e) => e.id))
       const before = entries.filter((e) => marked.has(e.id))
       change((d) => markLoans(d, Date.now()))
-      const undo = () => (change((d) => before.reduce((next, e) => editEntry(next, e, Date.now()), d)), hush())
-      return say(`${before.length} marked as lent. See who owes you in Budget.`, { label: "Undo", run: undo })
+      return say(
+        `${before.length} marked as lent. See who owes you in Budget.`,
+        undo(() => change((d) => before.reduce((next, e) => editEntry(next, e, Date.now()), d)))
+      )
     }
     case "ask":
       return askTally(action.id)
@@ -36,7 +38,10 @@ export function act(action: Action) {
       if (!goal) return
       const moved = outOfGoal(goal.id, action.amount, localDate(), [crypto.randomUUID(), crypto.randomUUID()], Date.now())
       change((d) => addEntries(d, moved))
-      return say(`${formatPeso(action.amount)} taken off ${goal.name}. It stays in your savings.`, { label: "Undo", run: () => removeMany(moved) })
+      return say(
+        `${formatPeso(action.amount)} taken off ${goal.name}. It stays in your savings.`,
+        undo(() => removeMany(moved))
+      )
     }
     case "entry": {
       const entry = currentData().entries.find((e) => e.id === action.id)

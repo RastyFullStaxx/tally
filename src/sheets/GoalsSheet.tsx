@@ -23,9 +23,9 @@ import { flowsOf, needOf, savingsOf, startOf, type GoalState } from "@/lib/goals
 import { intoGoal, withAside, withGoal, withoutGoal } from "@/lib/ledger"
 import { isDay, type Data, type SavingGoal } from "@/lib/model"
 import { parseAmount } from "@/lib/line/amounts"
-import { Frame } from "@/sheets/Frame"
+import { Frame, openFrom } from "@/sheets/Frame"
 import { change, currentData } from "@/store/notebook"
-import { hush, openSheet, say, writeLine } from "@/store/ui"
+import { openSheet, say, undo, writeLine } from "@/store/ui"
 
 const line = (word: string, centavos: number, rest: string) => writeLine(`${word} ${Math.round(centavos / 100)} ${rest}`.trim())
 
@@ -90,7 +90,10 @@ function GoalPage({ state, data, today, onBack, onEdit }: { state: GoalState; da
   const next = need > put ? need - put : state.pace || 50000
   const finish = () => {
     change((d) => withGoal(d, { ...goal, done: today, at: Date.now() }))
-    say(`${goal.name} is finished.${saved > 0 ? " What's left stays in your savings." : ""}`, { label: "Undo", run: () => (change((d) => withGoal(d, { ...goal, at: Date.now() })), hush()) })
+    say(
+      `${goal.name} is finished.${saved > 0 ? " What's left stays in your savings." : ""}`,
+      undo(() => change((d) => withGoal(d, { ...goal, at: Date.now() })))
+    )
   }
   return (
     <Frame title={goal.name} back={onBack} action={{ label: "Edit", run: onEdit }} tall>
@@ -133,7 +136,12 @@ function GoalPage({ state, data, today, onBack, onEdit }: { state: GoalState; da
             return (
               entry && (
                 <li key={m.id} className="border-b border-rule">
-                  <EntryRow entry={entry} onOpen={(e) => openSheet({ kind: "entry", entry: e })} note={shortDate(m.date)} amount={`${m.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(m.amount))}`} />
+                  <EntryRow
+                    entry={entry}
+                    onOpen={(e) => openFrom({ kind: "goals", id: goal.id }, e)}
+                    note={shortDate(m.date)}
+                    amount={`${m.amount > 0 ? "+" : "-"}${formatPeso(Math.abs(m.amount))}`}
+                  />
                 </li>
               )
             )
@@ -226,7 +234,10 @@ function GoalForm({ was, draft, data, today, onDone }: { was?: GoalState; draft?
     if (!goal) return
     const before = currentData()
     change((d) => withoutGoal(d, goal.id, Date.now()))
-    say(`${goal.name} removed. What was put aside stays in your savings.`, { label: "Undo", run: () => (change((d) => restoreGoal(d, before, goal.id, Date.now())), hush()) })
+    say(
+      `${goal.name} removed. What was put aside stays in your savings.`,
+      undo(() => change((d) => restoreGoal(d, before, goal.id, Date.now())))
+    )
     openSheet({ kind: "goals" })
   }
 

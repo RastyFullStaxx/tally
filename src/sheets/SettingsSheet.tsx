@@ -21,7 +21,7 @@ import { catMoves, lastBackup, recentlyDeleted, saveCatMoves, saveLastBackup, sa
 import { exportCsv, exportUnreadable, readBackup } from "@/store/files"
 import { readSnapshots, type Snapshot } from "@/store/mirror"
 import { change, currentData, dropAside, useNotebook } from "@/store/notebook"
-import { closeSheet, hush, openSheet, say } from "@/store/ui"
+import { closeSheet, openSheet, say, undo } from "@/store/ui"
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -207,7 +207,10 @@ function Versions({ all, data }: { all: Snapshot[]; data: Data }) {
             onClick={() => {
               const before = currentData()
               change((d) => bringBack(d, readData(s.data)!.data, Date.now()))
-              say(`Brought back ${missing}.`, { label: "Undo", run: () => (change((d) => backTo(d, before, Date.now())), hush()) })
+              say(
+                `Brought back ${missing}.`,
+                undo(() => change((d) => backTo(d, before, Date.now())))
+              )
             }}
           >
             Bring back
@@ -297,12 +300,11 @@ export function RestoreSheet({ restore, from }: { restore: Restore; from: string
       ...(all ? inWords({ ...gone, entries: [] }) : []),
       ...(unreadable > 0 ? [`${count(unreadable, "line")} Tally can't read yet`] : []),
     ]
-    const undo = () => {
+    const back = () => {
       change((d) => backTo(d, before, Date.now()))
       if (made) saveLastBackup(last)
-      hush()
     }
-    say(`Restored ${listed(brought)}.`, { label: "Undo", run: undo }, 10_000)
+    say(`Restored ${listed(brought)}.`, undo(back), 10_000)
   }
   return (
     <Frame title="Restore a backup">

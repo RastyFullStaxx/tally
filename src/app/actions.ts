@@ -15,9 +15,17 @@ import type { Draft, Reading } from "@/lib/line/reading"
 import { peopleOf } from "@/lib/people"
 import { unwritten, type Unwritten } from "@/lib/unwritten"
 import { change, currentData } from "@/store/notebook"
-import { hush, openSheet, say, showDay, tell } from "@/store/ui"
+import { hush, openSheet, say, showDay, tell, undo } from "@/store/ui"
 
 export const make = (draft: Draft, date: string) => newEntry(draft, date, crypto.randomUUID(), Date.now())
+
+/** How things stand with someone, by their name. */
+export function standing(name: string): string | null {
+  const person = peopleOf(currentData().entries).find((p) => p.name.toLowerCase() === name.toLowerCase())
+  if (!person) return null
+  const { balance } = person
+  return balance === 0 ? `All settled with ${person.name}.` : balance > 0 ? `${person.name} owes you ${formatPeso(balance)}.` : `You owe ${person.name} ${formatPeso(-balance)}.`
+}
 
 /** What to say after saving, when there's something worth saying. Most lines just appear. */
 function afterSaving(entry: Entry, shown: string) {
@@ -26,15 +34,8 @@ function afterSaving(entry: Entry, shown: string) {
   if (!entry.income && owing.length > 1) return say(`${formatPeso(othersShare(entry))} to get back from ${owing.map((p) => p.name).join(" and ")}.`)
   if (entry.people?.length) {
     const [share] = entry.people
-    const person = peopleOf(data.entries).find((p) => p.name.toLowerCase() === share.name.toLowerCase())
-    if (person && share.name)
-      return say(
-        person.balance === 0
-          ? `All settled with ${person.name}.`
-          : person.balance > 0
-            ? `${person.name} owes you ${formatPeso(person.balance)}.`
-            : `You owe ${person.name} ${formatPeso(-person.balance)}.`
-      )
+    const now = share.name && standing(share.name)
+    if (now) return say(now)
     if (!isLoan(entry)) return say(`${formatPeso(share.amount)} to get back from the others.`)
   }
   if (overdrew(data, entry)) return say("That's more than you've logged as saved.", { label: "Fix", run: () => openSheet({ kind: "entry", entry }) })
@@ -48,7 +49,10 @@ function afterSaving(entry: Entry, shown: string) {
       label: "Put it back",
       run: () => {
         change((d) => editEntry(d, back, Date.now()))
-        say(`${formatPeso(amount)} is back in ${goal?.name ?? "savings"}.`, { label: "Undo", run: () => (change((d) => editEntry(d, entry, Date.now())), hush()) })
+        say(
+          `${formatPeso(amount)} is back in ${goal?.name ?? "savings"}.`,
+          undo(() => change((d) => editEntry(d, entry, Date.now())))
+        )
       },
     })
   }
@@ -80,7 +84,10 @@ function goalMet(data: Data, entry: Entry): boolean {
     label: "Yes",
     run: () => {
       change((d) => withGoal(d, { ...goal, done: localDate(), at: Date.now() }))
-      say(`${goal.name} is finished.`, { label: "Undo", run: () => (change((d) => withGoal(d, { ...goal, at: Date.now() })), hush()) })
+      say(
+        `${goal.name} is finished.`,
+        undo(() => change((d) => withGoal(d, { ...goal, at: Date.now() })))
+      )
     },
   })
   return true
@@ -93,7 +100,10 @@ function keep({ draft, date }: Extract<Reading, { kind: "later" }>) {
   if (bill) return say(`${capitalize(bill.name)} is in your bills already, for ${longDate(bill.due)}.`, { label: "See bills", run: () => openSheet({ kind: "bills" }) })
   const kept = keptFor(data, draft, date, crypto.randomUUID(), Date.now())
   change((d) => withPlanned(d, kept))
-  say(`${formatPeso(draft.amount)} kept for ${longDate(date)}. Log it when you pay.`, { label: "Undo", run: () => (change((d) => withoutPlanned(d, kept.id, Date.now())), hush()) })
+  say(
+    `${formatPeso(draft.amount)} kept for ${longDate(date)}. Log it when you pay.`,
+    undo(() => change((d) => withoutPlanned(d, kept.id, Date.now())))
+  )
 }
 
 /** Offers to write down what a balance says was missed, pay that was due first. Tells whether there was anything. */
@@ -110,7 +120,10 @@ function askMissing({ pays, out, day }: Unwritten, check: Check): boolean {
     const said = !paid
       ? `${formatPeso(Math.abs(out))} ${out > 0 ? "in Other" : "as money that came in"}${when}`
       : `${formatPeso(paid)} in${entries.length > pays.length ? ` and ${formatPeso(out)} out` : ""}`
-    say(`Logged ${said}.`, { label: "Undo", run: () => removeMany(entries) })
+    say(
+      `Logged ${said}.`,
+      undo(() => removeMany(entries))
+    )
   }
   const went = `${formatPeso(Math.abs(out))} ${out > 0 ? "went out without being logged" : "more than Tally counted came in"}`
   const text = !paid ? `${went}.` : `Did your pay of ${formatPeso(paid)} come${pays.length > 1 ? " in the meantime" : ` on ${longDate(pays[0].date)}`}?${out >= 100 ? ` Then ${went}.` : ""}`
@@ -129,7 +142,10 @@ export function saveReading(reading: Exclude<Reading, { kind: "hint" }>, day: st
     change((d) => withCheck(d, check))
     if (missed && askMissing(missed, check)) return
     const what = reading.of === "cash" ? "In hand" : "In savings"
-    return say(`${what}: ${formatPeso(reading.amount)}. Tally counts from here.`, { label: "Undo", run: () => (change((d) => withoutCheck(d, check.id, Date.now())), hush()) })
+    return say(
+      `${what}: ${formatPeso(reading.amount)}. Tally counts from here.`,
+      undo(() => change((d) => withoutCheck(d, check.id, Date.now())))
+    )
   }
   const entry = make(reading.draft, reading.date ?? day)
   change((d) => addEntries(d, [entry]))
@@ -144,12 +160,14 @@ export function saveMany(readings: Extract<Reading, { kind: "entry" }>[], day: s
   change((d) => addEntries(d, entries))
   const payer = payerOf(entries)
   const owed = payer && formatPeso(entries.at(-1)!.amount)
-  say(payer ? `Added. ${payer} paid, so you owe ${owed}.` : `Added ${entries.length} entries${skipped ? `, left out ${skipped}` : ""}.`, { label: "Undo", run: () => removeMany(entries) })
+  say(
+    payer ? `Added. ${payer} paid, so you owe ${owed}.` : `Added ${entries.length} entries${skipped ? `, left out ${skipped}` : ""}.`,
+    undo(() => removeMany(entries))
+  )
 }
 
 export function removeMany(entries: Entry[]) {
   change((d) => removeEntries(d, entries.map((e) => e.id), Date.now()).data) // prettier-ignore
-  hush()
 }
 
 /** Whether there's enough in the notebook that losing it would hurt. */

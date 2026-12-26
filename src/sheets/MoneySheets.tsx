@@ -1,19 +1,20 @@
 import { useState } from "react"
 
-import { saveReading } from "@/app/actions"
+import { settleUp } from "@/app/edits"
 import { Cat } from "@/components/Cat"
 import { EntryRow } from "@/components/EntryRow"
 import { ShareIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { PesoField } from "@/components/ui/Field"
 import { Hero } from "@/components/ui/Hero"
-import { localDate, shortDate } from "@/lib/dates"
+import { shortDate } from "@/lib/dates"
 import { formatPeso } from "@/lib/format"
 import { MAX_AMOUNT, parseAmount } from "@/lib/line/amounts"
 import type { Data } from "@/lib/model"
 import { peopleOf } from "@/lib/people"
-import { Frame } from "@/sheets/Frame"
-import { closeSheet, openSheet } from "@/store/ui"
+import { reminder } from "@/lib/reminder"
+import { Frame, openFrom } from "@/sheets/Frame"
+import { closeSheet } from "@/store/ui"
 
 /** What's open between you and one person, and settling it. */
 export function PersonSheet({ data, personKey }: { data: Data; personKey: string }) {
@@ -35,12 +36,9 @@ export function PersonSheet({ data, personKey }: { data: Data; personKey: string
       people: [{ name: person.name, amount: Math.min(amount, open) }],
     }
     closeSheet()
-    saveReading({ kind: "entry", draft, date: null }, localDate())
+    settleUp(draft, person.name)
   }
-  const remind = () => {
-    const last = person.lines.find((l) => l.amount > 0)
-    void navigator.share?.({ text: `Hi ${name}! Small reminder about the ${formatPeso(open)}${last ? ` from ${shortDate(last.entry.date)}` : ""}. Whenever you can, thank you!` }).catch(() => {})
-  }
+  const remind = () => void navigator.share?.({ text: reminder(person) }).catch(() => {})
   return (
     <Frame title={name}>
       <div className="text-center">
@@ -65,7 +63,7 @@ export function PersonSheet({ data, personKey }: { data: Data; personKey: string
       <ul className="mt-4 border-t border-rule">
         {person.lines.map(({ entry, amount: moved }) => (
           <li key={entry.id} className="border-b border-rule">
-            <EntryRow entry={entry} onOpen={(e) => openSheet({ kind: "entry", entry: e })} note={shortDate(entry.date)} amount={`${moved > 0 ? "+" : "-"}${formatPeso(Math.abs(moved))}`} />
+            <EntryRow entry={entry} onOpen={(e) => openFrom({ kind: "person", who: person.key }, e)} note={shortDate(entry.date)} amount={`${moved > 0 ? "+" : "-"}${formatPeso(Math.abs(moved))}`} />
           </li>
         ))}
       </ul>

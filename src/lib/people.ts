@@ -29,6 +29,9 @@ export function peopleOf(entries: readonly Entry[]): Person[] {
   return [...people.values()].sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance) || a.name.localeCompare(b.name))
 }
 
+/** What's open with one person: above zero they owe you. */
+export const balanceWith = (name: string, entries: readonly Entry[]) => peopleOf(entries).find((p) => p.key === personKey(name))?.balance ?? 0
+
 /** Splits a bill evenly between you and `others`, to the centavo. You take what doesn't divide. */
 export function shareEvenly(amount: number, others: string[]): Share[] {
   const each = Math.floor(amount / (others.length + 1))

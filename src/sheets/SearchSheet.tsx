@@ -16,15 +16,14 @@ import { fromSavings, isLoan, paidOfMine, type Data } from "@/lib/model"
 import { byMonth, datesIn, inOrder, monthIn, monthToken, search, suggest, totalsOf, type Hit, type Suggestion, type Token, type Totals } from "@/lib/search"
 import { canFile } from "@/lib/several"
 import { CategoryList } from "@/sheets/CategoryList"
-import { Frame } from "@/sheets/Frame"
+import { Frame, openFrom } from "@/sheets/Frame"
 import { DayPicker } from "@/sheets/PickSheets"
 import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
 import { useCategories } from "@/store/notebook"
-import { openSheet } from "@/store/ui"
 
 // Kept while the app runs, so opening a result and coming back finds the same list.
-let left: { text: string; tokens: Token[] } = { text: "", tokens: [] }
 const PAGE = 60
+let left: { text: string; tokens: Token[]; shown: number; byAmount: boolean } = { text: "", tokens: [], shown: PAGE, byAmount: false }
 
 const labelOf = (t: Token, categories: Categories) =>
   t.kind === "category"
@@ -48,13 +47,13 @@ const sumUp = (n: number, sums: Totals, fromSaved = 0) =>
     .join(", ")
 
 /** Every entry ever logged. Type what you remember of it, or tap a filter; all of them have to fit. */
-export function SearchSheet({ data, today, start, category }: { data: Data; today: string; start?: string; category?: string }) {
+export function SearchSheet({ data, today, start, category, again }: { data: Data; today: string; start?: string; category?: string; again?: boolean }) {
   const categories = useCategories()
   const nameOf = (t: Token) => labelOf(t, categories)
   const [text, setText] = useState(start ?? left.text)
-  const [tokens, setTokens] = useState<Token[]>(category ? [{ kind: "category", category }] : start === undefined ? left.tokens : [])
-  const [shown, setShown] = useState(PAGE)
-  const [byAmount, setByAmount] = useState(false)
+  const [tokens, setTokens] = useState<Token[]>(category && !again ? [{ kind: "category", category }] : start === undefined ? left.tokens : [])
+  const [shown, setShown] = useState(again ? left.shown : PAGE)
+  const [byAmount, setByAmount] = useState(!!again && left.byAmount)
   const [recent, setRecent] = useState(recentSearches)
   // The entries selected to change together, null when a tap opens one. `asking` is what for.
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
@@ -67,12 +66,12 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
   const ideas = useMemo(() => suggest(data.entries, typed, today, categories, data.goals), [data.entries, data.goals, typed, today, categories])
 
   useEffect(() => {
-    left = { text, tokens }
-  }, [text, tokens])
-  // Straight to typing, unless it was opened with something to find.
+    left = { text, tokens, shown, byAmount }
+  }, [text, tokens, shown, byAmount])
+  // Straight to typing, unless it was opened with something to find, or it's back at what was found.
   useEffect(() => {
-    if (start === undefined) input.current?.focus({ preventScroll: true })
-  }, [start])
+    if (start === undefined && !again) input.current?.focus({ preventScroll: true })
+  }, [start, again])
 
   const update = (next: string, chips = tokens) => {
     setText(next)
@@ -85,7 +84,7 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
   const open = (hit: Hit) => {
     if (picked) return setPicked(new Set(picked.has(hit.entry.id) ? [...picked].filter((id) => id !== hit.entry.id) : [...picked, hit.entry.id]))
     rememberSearch(text)
-    openSheet({ kind: "entry", entry: hit.entry })
+    openFrom({ kind: "search", again: true }, hit.entry)
   }
 
   // The same search in every month, also when it's narrowed to one: the row of months is how to get to the others.

@@ -38,7 +38,7 @@ src/
 | `items.ts` | What an entry is about: "grab home" is Grab |
 | `book.ts` | One pass over the entries that every total reads |
 | `categories.ts` | The built-in categories with your names, your own, and which key an entry is filed under (ADR 0009) |
-| `budget.ts`, `people.ts`, `cash.ts` | Budgets and carry-over; who owes whom; money in hand (ADR 0005) |
+| `budget.ts`, `people.ts`, `reminder.ts`, `cash.ts` | Budgets and carry-over; who owes whom, and a reminder to them; money in hand (ADR 0005) |
 | `goals.ts` | One pot of savings shared by goals: what each holds, what a month asks for, when it gets there (ADR 0010) |
 | `bills.ts`, `forecast.ts` | Bills found by their dates; the month's likely total and its range (ADR 0006) |
 | `pay.ts` | When pay comes, and what has to last until then. Today and the advisor both go by it (ADR 0011) |
@@ -46,7 +46,7 @@ src/
 | `advice/` | `facts.ts` works everything out once; `safety.ts`, `saving.ts` and `habits.ts` turn it into cards, `rules.ts` picks which show; `afford.ts` and `ask.ts` answer questions; `sources.ts` holds official rules with an end date (ADR 0011, 0012) |
 | `news.ts` | Checks the list again, and picks the three that matter to this notebook |
 | `search.ts` | Words, amounts, dates and typos over an index |
-| `ledger.ts`, `own-categories.ts`, `several.ts`, `merge.ts`, `backup.ts`, `back-to.ts` | Changes, those to your own categories and to several entries at once, merging two copies, files in and out, and taking a restore back (ADR 0004) |
+| `ledger.ts`, `editing.ts`, `own-categories.ts`, `several.ts`, `merge.ts`, `backup.ts`, `back-to.ts` | Changes, what an edit does to other people's parts and says after, those to your own categories and to several entries at once, merging two copies, files in and out, and taking a restore back (ADR 0004) |
 
 ## Rules that keep it easy to change
 

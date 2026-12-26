@@ -16,7 +16,7 @@ import { alikeIn } from "@/lib/tidy"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { change, currentData, useCategories } from "@/store/notebook"
-import { hush, say } from "@/store/ui"
+import { say, undo } from "@/store/ui"
 
 /** The built-in category each picture is most like: where an older version of Tally, or a removed category, files it. */
 const LIKE: Record<Keepsake, ExpenseId> = {
@@ -96,17 +96,20 @@ function CategoryForm({ data, category, onDone }: { data: Data; category?: Categ
       return category && category.base !== like ? moveCategory(next, setting.id, like, now) : next
     })
     if (moved.length)
-      say(`${count(moved.length, "entry", "entries")} moved to ${typed}.`, {
-        label: "Undo",
-        run: () => (change((d) => asTheyWere(d, moved, Date.now())), hush()),
-      })
+      say(
+        `${count(moved.length, "entry", "entries")} moved to ${typed}.`,
+        undo(() => change((d) => asTheyWere(d, moved, Date.now())))
+      )
     onDone()
   }
   const remove = () => {
     if (!category) return
     const before = currentData()
     change((d) => withoutCategory(d, category.key, Date.now()))
-    say(`${category.name} removed. Its entries are in ${get(category.base).name}.`, { label: "Undo", run: () => (change((d) => restoreCategory(d, before, category.key, Date.now())), hush()) })
+    say(
+      `${category.name} removed. Its entries are in ${get(category.base).name}.`,
+      undo(() => change((d) => restoreCategory(d, before, category.key, Date.now())))
+    )
     onDone()
   }
 

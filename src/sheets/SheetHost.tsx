@@ -14,12 +14,12 @@ import { SearchSheet } from "@/sheets/SearchSheet"
 import { RestoreSheet, SettingsSheet } from "@/sheets/SettingsSheet"
 import { WatchSheet } from "@/sheets/WatchSheet"
 import type { Data } from "@/lib/model"
-import { closeSheet, forgetSheet, screenTitle, sheetOpener, useUi, type Sheet } from "@/store/ui"
+import { forgetSheet, leaveSheet, offersToSave, say, screenTitle, sheetOpener, useUi, type Sheet } from "@/store/ui"
 
 function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string }) {
   switch (sheet.kind) {
     case "entry":
-      return <EntrySheet entry={sheet.entry} data={data} today={today} />
+      return <EntrySheet entry={sheet.entry} data={data} today={today} back={sheet.back} />
     case "category":
       return <CategorySheet draft={sheet.draft} date={sheet.date} today={today} />
     case "calendar":
@@ -33,7 +33,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "person":
       return <PersonSheet data={data} personKey={sheet.who} />
     case "search":
-      return <SearchSheet data={data} today={today} start={sheet.text} category={sheet.category} />
+      return <SearchSheet data={data} today={today} start={sheet.text} category={sheet.category} again={sheet.again} />
     case "settings":
       return <SettingsSheet data={data} />
     case "watch":
@@ -63,8 +63,16 @@ export function SheetHost({ data, today }: { data: Data; today: string }) {
   const sheet = useUi((ui) => ui.sheet)
   const open = useUi((ui) => ui.open)
   const popup = useRef<HTMLDivElement>(null)
+  // The field somebody last typed in, for as long as its form is there. A swipe or a tap beside the sheet doesn't throw that away.
+  const typed = useRef<Element>(null)
+  const close = (next: boolean, { cancel }: Drawer.Root.ChangeEventDetails) => {
+    if (next) return
+    if (offersToSave() || !typed.current?.isConnected) return leaveSheet()
+    cancel()
+    say("Not saved yet. Save, or close with the X.")
+  }
   return (
-    <Drawer.Root open={open} onOpenChange={(next) => !next && closeSheet()} onOpenChangeComplete={(next) => !next && forgetSheet()}>
+    <Drawer.Root open={open} onOpenChange={close} onOpenChangeComplete={(next) => !next && forgetSheet()}>
       <Drawer.VirtualKeyboardProvider>
         <Drawer.Portal>
           <Drawer.Backdrop className="sheet-backdrop" />
@@ -72,6 +80,7 @@ export function SheetHost({ data, today }: { data: Data; today: string }) {
             {/* The sheet itself takes the focus, not its first field: the keyboard would cover what it has to say. Search asks for it. */}
             <Drawer.Popup
               ref={popup}
+              onInput={(e) => (typed.current = (e.target as Element).closest("form:not([role=search])") && (e.target as Element))}
               initialFocus={popup}
               finalFocus={focusAfter}
               data-still={sheet?.kind === "search" || undefined}

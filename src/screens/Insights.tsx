@@ -23,7 +23,7 @@ import { withoutVote, withVote } from "@/lib/ledger"
 import type { Data } from "@/lib/model"
 import { halfTyped } from "@/store/device"
 import { change, useCategories } from "@/store/notebook"
-import { hush, openSheet, say, startLine, writeLine } from "@/store/ui"
+import { openSheet, say, startLine, undo, writeLine } from "@/store/ui"
 
 /** The month in one sentence, the first thing to do about it, then what it rests on. */
 export function Insights({ data, today }: { data: Data; today: string }) {
@@ -97,13 +97,10 @@ function Now({ data, facts }: { data: Data; facts: Facts }) {
     const before = data.votes?.find((v) => v.id === card.id)
     change((d) => withVote(d, { id: card.id, kind: card.kind, vote: value, at: Date.now(), features: {} }))
     if (value < 0)
-      say("Got it. You'll see less of this.", {
-        label: "Undo",
-        run: () => {
-          change((d) => (before ? withVote(d, { ...before, at: Date.now() }) : withoutVote(d, card.id, Date.now())))
-          hush()
-        },
-      })
+      say(
+        "Got it. You'll see less of this.",
+        undo(() => change((d) => (before ? withVote(d, { ...before, at: Date.now() }) : withoutVote(d, card.id, Date.now()))))
+      )
   }
   return (
     <>

@@ -1,10 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
 import { Drawer } from "@base-ui/react/drawer"
 
 import { CloseIcon, LeftIcon } from "@/components/icons"
 import { Button, IconButton } from "@/components/ui/Button"
 import { cx } from "@/lib/cx"
-import { closeSheet } from "@/store/ui"
+import { leaveSheet, openSheet, useUi, type Sheet } from "@/store/ui"
+import type { Entry } from "@/lib/model"
 
 type Props = {
   title: string
@@ -19,6 +20,10 @@ type Props = {
   children: ReactNode
 }
 
+const BODY = "[data-body]"
+/** Opens an entry from a list in a sheet, and remembers the list and the place in it for the way back. */
+export const openFrom = (list: Sheet, entry: Entry) => openSheet({ kind: "entry", entry, back: { ...list, at: document.querySelector(BODY)?.scrollTop } })
+
 /** A tapped amount is selected whole, and the drawer won't follow a finger while text is. A touch on the top lets go of it. */
 function unselect() {
   const at = document.activeElement
@@ -28,6 +33,11 @@ function unselect() {
 /** The inside of every sheet: a grip, a title between Close and the one main action, and a body that scrolls. */
 export function Frame({ title, action, back, tall, foot, children }: Props) {
   const root = useRef<HTMLDivElement>(null)
+  const at = useUi((ui) => ui.sheet?.at)
+  // Back in the list an entry was opened from: at the row it was.
+  useLayoutEffect(() => {
+    if (at) root.current?.querySelector(BODY)?.scrollTo(0, at)
+  }, [at])
   // When this takes the place of what held the button that was tapped, the focus goes to the sheet and not to the page behind it.
   useEffect(() => {
     if (document.activeElement === document.body) root.current?.closest<HTMLElement>("[role=dialog]")?.focus({ preventScroll: true })
@@ -37,7 +47,7 @@ export function Frame({ title, action, back, tall, foot, children }: Props) {
       <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-track" />
       <header onTouchStart={unselect} className="grid shrink-0 grid-cols-[minmax(60px,auto)_minmax(0,1fr)_minmax(60px,auto)] items-center gap-x-1.5 px-4 pt-1 pb-2">
         {/* The circle lines up with what's under it, and its target reaches past it. */}
-        <IconButton label={back ? "Back" : "Close"} onClick={back ?? closeSheet} className="group -ml-1.5 size-[44px] active:bg-transparent">
+        <IconButton label={back ? "Back" : "Close"} onClick={back ?? leaveSheet} className="group -ml-1.5 size-[44px] active:bg-transparent">
           <span className="flex size-[32px] items-center justify-center rounded-full bg-press group-active:opacity-70">
             {back ? <LeftIcon className="size-[18px]" /> : <CloseIcon className="size-[18px]" />}
           </span>
@@ -52,7 +62,9 @@ export function Frame({ title, action, back, tall, foot, children }: Props) {
           )}
         </span>
       </header>
-      <Drawer.Content className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.5rem))]">{children}</Drawer.Content>
+      <Drawer.Content data-body className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+0.5rem))]">
+        {children}
+      </Drawer.Content>
       {foot && <div className="shrink-0 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{foot}</div>}
     </div>
   )

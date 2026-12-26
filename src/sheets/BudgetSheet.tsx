@@ -19,7 +19,7 @@ import { parseAmount } from "@/lib/line/amounts"
 import { CategorySelect } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { change, useCategories } from "@/store/notebook"
-import { closeSheet, hush, say } from "@/store/ui"
+import { closeSheet, say, undo } from "@/store/ui"
 
 type Row = { category: string; text: string }
 /** What a limit helps with most, first: spending that's a choice, before spending that isn't. */
@@ -227,10 +227,10 @@ export function BudgetSheet({ data, today, month, amount, limits }: { data: Data
                 return asks && only ? setBudget(without, after, later?.amount ?? 0, later?.limits, Date.now()) : without
               })
               closeSheet()
-              say(`${(asks && only) || held ? `Only ${name}` : `${name} and after`}: no budget.`, {
-                label: "Undo",
-                run: () => (change((d) => setBudget(d, month, now.amount, now.limits, Date.now())), hush()),
-              })
+              say(
+                `${(asks && only) || held ? `Only ${name}` : `${name} and after`}: no budget.`,
+                undo(() => change((d) => setBudget(d, month, now.amount, now.limits, Date.now())))
+              )
             }}
           >
             Remove the budget

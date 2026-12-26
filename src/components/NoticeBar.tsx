@@ -11,7 +11,7 @@ export function NoticeBar({ inSheet = false, low = false }: { inSheet?: boolean;
   const press = () => {
     if (!notice?.action) return
     notice.action.run()
-    if (notice.action.label === "Undo") tell("Undone")
+    if (notice.action.undo) tell("Undone")
     if (!inSheet) toTitle() // the button goes with the message
   }
   return (

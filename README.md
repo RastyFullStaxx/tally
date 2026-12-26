@@ -37,6 +37,8 @@ on its chip, and the next guess is better for it.
 - **Savings goals**, as many as you like: a name, and if you want an amount with a date, or an amount a month. They share one pot, so the
   parts always add up. One can be kept back from the budget before anything is spent.
 - What people owe you, and what's in hand.
+- Tap an entry to change it. Tally says what changed, with an Undo. A friend's part follows a corrected amount, and moving one 7-eleven to Groceries
+  offers to move the others.
 - Budget goes one month ahead, to plan it. A change can hold for one month only.
 
 ## Categories

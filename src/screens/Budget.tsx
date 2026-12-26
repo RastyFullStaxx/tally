@@ -23,7 +23,7 @@ import { capitalize, count, formatPeso, formatPesoWhole as pesos, roundDown } fr
 import { addEntries, newEntry, removeEntries, withBill, withCarry } from "@/lib/ledger"
 import type { Data, Entry } from "@/lib/model"
 import { change, currentData, useCategories } from "@/store/notebook"
-import { hush, openSheet, say, writeLine } from "@/store/ui"
+import { openSheet, say, undo, writeLine } from "@/store/ui"
 
 /** What's free to spend, then what it's held to. One month ahead can be planned; the ones behind say how they ended. */
 export function Budget({ data, today }: { data: Data; today: string }) {
@@ -91,14 +91,15 @@ function CloseMonth({ month, left, moves, blank, early }: Closing & { month: str
       const next = withCarry(d, { ...d.carry, auto: !!d.carry?.auto, months: { ...d.carry?.months, [month]: what } }, Date.now())
       return entry ? addEntries(next, [entry]) : next
     })
-    const undo = () => {
-      change((d) => {
-        const back = withCarry(d, was ?? { auto: false }, Date.now())
-        return entry ? removeEntries(back, [entry.id], Date.now()).data : back
-      })
-      hush()
-    }
-    say(said, { label: "Undo", run: undo })
+    say(
+      said,
+      undo(() =>
+        change((d) => {
+          const back = withCarry(d, was ?? { auto: false }, Date.now())
+          return entry ? removeEntries(back, [entry.id], Date.now()).data : back
+        })
+      )
+    )
   }
   const carry = () => answer("carry", `${pesos(moves)} ${left > 0 ? "added to" : "taken from"} ${name}.`)
   // Dated today, when the money moves: a balance typed earlier this month doesn't have it yet.
