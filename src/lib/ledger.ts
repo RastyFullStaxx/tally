@@ -173,3 +173,9 @@ export const withoutQuiet = (data: Data, date: string, now: number): Data => ({ 
 
 /** Keeps one vote per tip (the latest) and the last 200 in all. */
 export const withVote = (data: Data, vote: TipVote): Data => ({ ...data, votes: placed(data, data.votes, vote).slice(-200) })
+/** Takes a vote back. It's marked like any other removal, or the second copy would put it back a moment later. */
+export const withoutVote = (data: Data, id: string, now: number): Data => ({
+  ...data,
+  votes: (data.votes ?? []).filter((v) => v.id !== id),
+  deleted: { ...data.deleted, [id]: stamp(now, known(data, data.votes, id)) },
+})

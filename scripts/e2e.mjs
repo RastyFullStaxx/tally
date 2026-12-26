@@ -945,6 +945,34 @@ await flow("Tally answers a question, and stops bringing up what it's told to", 
   assert.deepEqual((await stored(page)).muted, ["bills"])
 })
 
+await flow("a tip marked as not useful comes back with Undo, with the answer it had before", steady, async (page) => {
+  await tab(page, "Insights")
+  const tip = page.getByRole("heading", { name: "Decide on your 13th month pay now" })
+  const why = () => page.getByRole("button", { name: "Why?" }).first().click()
+  const answer = (name) => page.getByRole("button", { name, exact: true }).click()
+  const votes = async () => [(await stored(page)).votes ?? [], (await second(page)).current.votes ?? []].map((all) => all.map((v) => v.vote))
+  const back = async () => {
+    await answer("Not useful")
+    await tip.waitFor({ state: "detached" })
+    await stored(page)
+    await answer("Undo")
+    await tip.waitFor()
+    // The second copy has had the vote by now, and mustn't put it back.
+    await page.waitForTimeout(400)
+    await page.reload()
+    await tab(page, "Insights")
+    await tip.waitFor()
+    await why()
+  }
+  await why()
+  await back()
+  assert.deepEqual(await votes(), [[], []])
+  await answer("Useful")
+  await back()
+  await page.getByText("Thanks, noted").waitFor()
+  assert.deepEqual(await votes(), [[1], [1]])
+})
+
 await flow("money news shows when it's switched on, goes when it's switched off, and is never fetched before", coffees, async (page) => {
   let asked = 0
   const items = [1, 2].map((n) => ({
