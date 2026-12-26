@@ -6,7 +6,7 @@ import { dayOf, daysBetween, monthName, shiftDay, shiftMonth, shortDate } from "
 import { MOST_DAYS } from "../forecast.ts"
 import { formatPeso, formatPesoWhole as pesos } from "../format.ts"
 import { goalNamed, restOf } from "../goals.ts"
-import type { Cadence } from "../model.ts"
+import { PER_YEAR } from "../model.ts"
 import { median } from "../needs.ts"
 import type { Person } from "../people.ts"
 import { oldLoans } from "../tidy.ts"
@@ -119,8 +119,6 @@ export function trim(f: Facts): Reply | null {
     sums: top.map(([c, sum]): Line => [nameOf(f, c), `${pesos(sum)}, a quarter is ${pesos(sum / 4)}`]),
   }
 }
-
-const PER_YEAR: Record<Cadence, number> = { week: 52, fortnight: 26, halfmonth: 24, month: 12, quarter: 4, year: 1 }
 
 export const priceRise: Rule = (f) => {
   const bill = f.bills.find((b) => b.change && b.change.to > b.change.from && b.last && daysBetween(b.last, f.today) <= 35)

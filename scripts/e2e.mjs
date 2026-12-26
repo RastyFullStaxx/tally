@@ -477,6 +477,22 @@ await flow("a restore can be taken back", coffees, async (page) => {
   assert.deepEqual([(await stored(page)).entries.length, (await stored(page)).budget], [5, 0])
 })
 
+const rents = ["2026-09-05", "2026-10-05", "2026-11-05"].map((date, i) => entry(`r${i}`, date, 6500, "rent", { category: "bills" }))
+await flow("a bill logged late is paid, stays known, and opens from next month's list", { budget: 2000000, entries: rents }, async (page) => {
+  await tab(page, "Budget")
+  await page
+    .getByRole("button", { name: /Log it/ })
+    .first()
+    .click()
+  await line(page).press("Enter")
+  await tab(page, "Budget")
+  await page.getByRole("button", { name: "Next month" }).click()
+  await page.getByRole("button", { name: /^5.*Rent/s }).click()
+  await sheet(page).getByRole("heading", { name: "Rent" }).waitFor()
+  await sheet(page).getByRole("button", { name: "Stop counting on it" }).click()
+  await notice(page).getByText("Rent isn't counted on any more.").waitFor()
+})
+
 await flow("a backup downloads, restores on another phone, and an empty one is refused", coffees, async (page, context) => {
   await page.getByRole("button", { name: /^Settings/ }).click()
   const [download] = await Promise.all([
@@ -571,8 +587,8 @@ await flow(
     await rent.click()
     await sheet(page).getByRole("button", { name: "Save" }).click()
     await rent.click()
-    await sheet(page).getByRole("button", { name: "Remove this bill" }).click()
-    await page.getByText("Rent removed.").waitFor()
+    await sheet(page).getByRole("button", { name: "Stop counting on it" }).click()
+    await page.getByText("Rent isn't counted on any more.").waitFor()
     assert.equal(await sheet(page).getByRole("listitem").count(), 0)
     await page.getByRole("button", { name: "Undo" }).click()
     await rent.waitFor()
@@ -664,7 +680,7 @@ await flow("Undo works while a sheet is open", rent, async (page) => {
   await sheet(page)
     .getByRole("button", { name: /Rent.*Change it/ })
     .click()
-  await sheet(page).getByRole("button", { name: "It isn't a bill" }).click()
+  await sheet(page).getByRole("button", { name: "Stop counting on it" }).click()
   await sheet(page).getByRole("button", { name: "Undo" }).click()
   await sheet(page).getByText("Rent", { exact: true }).waitFor()
 })

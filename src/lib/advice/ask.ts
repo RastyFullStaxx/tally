@@ -1,11 +1,10 @@
 // Questions a person would ask someone who knows their money, answered from the notebook with the sums shown. Only the ones
 // it can answer today are offered, so an answer is never "not enough data".
-import { billsOf, billWord, comingBills, dateAt, dueBetween } from "../bills.ts"
+import { aMonth, billsOf, billWord, comingBills, dateAt, dueBetween } from "../bills.ts"
 import { between, total, type Spend } from "../book.ts"
 import { dayOf, daysBetween, longDate, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
 import { completeness, ENOUGH_DAYS, forecastMonth, MOST_DAYS } from "../forecast.ts"
 import { formatPesoWhole as pesos, roundDown } from "../format.ts"
-import type { Cadence } from "../model.ts"
 import { billRows, budgetDay, days, dueOn, dueRow, keptApart, list, nameOf, row, payWaits, rows, short, thenDue, untilPay, up, type Line } from "./card.ts"
 import { fullMonths, isStale, type Facts } from "./facts.ts"
 import { surprisesOf, trim } from "./habits.ts"
@@ -15,8 +14,6 @@ import { dayCost, inGoal, LEAST, nextGoal, reachText, restOfToday, spare } from 
 /** `ask` is how the question is put today, when that depends on the answer. */
 export type Reply = { headline: string; detail: string; sums: Line[]; ask?: string }
 export type Question = { id: string; ask: string; reply: Reply }
-
-const PER_MONTH: Record<Cadence, number> = { week: 52 / 12, fortnight: 26 / 12, halfmonth: 2, month: 1, quarter: 1 / 3, year: 1 / 12 }
 
 const tooBlank = ({ cash, unwritten }: Facts): Reply => ({
   headline: "Too much is blank to tell",
@@ -176,10 +173,7 @@ function comingUp(f: Facts): Reply | null {
 
 /** How much of a month is gone before it starts: bills against usual income, or against the budget. */
 function spokenFor(f: Facts): Reply | null {
-  const monthly = comingBills(f.data, f.today)
-    .filter((b) => b.left !== 0 && b.times !== 1)
-    .map((bill) => ({ bill, amount: bill.amount * PER_MONTH[bill.every] }))
-    .sort((a, b) => b.amount - a.amount)
+  const monthly = aMonth(comingBills(f.data, f.today)).sort((a, b) => b.amount - a.amount)
   const fixed = Math.round(total(monthly))
   const [of, what] = f.usual && f.usual.income > 0 ? [f.usual.income, "a usual month's income"] : f.plan ? [f.plan.amount, "the budget"] : [0, ""]
   if (!fixed || !of) return null

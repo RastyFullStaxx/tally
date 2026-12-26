@@ -27,7 +27,7 @@ function Body({ sheet, data, today }: { sheet: Sheet; data: Data; today: string 
     case "budget":
       return <BudgetSheet data={data} today={today} month={sheet.month} amount={sheet.amount} limits={sheet.limits} />
     case "bills":
-      return <BillsSheet data={data} today={today} add={sheet.add} />
+      return <BillsSheet data={data} today={today} add={sheet.add} bill={sheet.bill} />
     case "goals":
       return <GoalsSheet data={data} today={today} id={sheet.id} add={sheet.add} draft={sheet.goal} />
     case "person":

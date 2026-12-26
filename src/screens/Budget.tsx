@@ -14,7 +14,7 @@ import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { Hero } from "@/components/ui/Hero"
 import { payLine } from "@/lib/advice/card"
 import { factsOf, type Facts } from "@/lib/advice/facts"
-import { billWord, comingBills, dueIn, maybeBills } from "@/lib/bills"
+import { billId, billWord, comingBills, dueIn, maybeBills } from "@/lib/bills"
 import { blankDays, total } from "@/lib/book"
 import { budgetFor, budgetPlan, carryable, fromTomorrow, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
 import { cx } from "@/lib/cx"
@@ -261,15 +261,17 @@ function Next({ facts, month, plan }: { facts: Facts; month: string; plan: Budge
           <CardTitle>{pesos(bills)} in bills</CardTitle>
           <ul>
             {due.map(({ bill, date, amount }) => (
-              <li key={bill.source + bill.key + date} className="flex min-h-12 items-center gap-3 text-row">
-                <DateTile date={date} />
-                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3">
-                  <span className="min-w-0 flex-[1_1_4rem] truncate">
-                    {capitalize(bill.name)}
-                    {!bill.sure && <span className="text-small text-faint">, likely</span>}
+              <li key={billId(bill) + date}>
+                <RowButton onClick={() => openSheet({ kind: "bills", ...(bill.sure ? { bill: billId(bill) } : {}) })} className="min-h-12 py-1">
+                  <DateTile date={date} />
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3">
+                    <span className="min-w-0 flex-[1_1_4rem] truncate">
+                      {capitalize(bill.name)}
+                      {!bill.sure && <span className="text-small text-faint">, likely</span>}
+                    </span>
+                    <span className="font-medium money">{pesos(amount)}</span>
                   </span>
-                  <span className="font-medium money">{pesos(amount)}</span>
-                </span>
+                </RowButton>
               </li>
             ))}
           </ul>

@@ -16,7 +16,7 @@ export type Sheet =
   | { kind: "category"; draft: Draft; date: string }
   | { kind: "calendar"; month?: string }
   | { kind: "budget"; month: string; amount?: number; limits?: BudgetRow["limits"] }
-  | { kind: "bills"; add?: boolean }
+  | { kind: "bills"; add?: boolean; bill?: string } // `bill` is the id of the one to open
   | { kind: "goals"; id?: string; add?: boolean; goal?: GoalDraft }
   | { kind: "person"; who: string }
   | { kind: "search"; text?: string; category?: string }

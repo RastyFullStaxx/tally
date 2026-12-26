@@ -1,15 +1,17 @@
 import { useId, useState, type FormEvent } from "react"
 
+import { dropBill } from "@/app/edits"
 import { DateTile } from "@/components/DateTile"
 import { RightIcon } from "@/components/icons"
 import { PlusIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { Field, PesoField, Select } from "@/components/ui/Field"
-import { billsOf, type Bill } from "@/lib/bills"
+import { aMonth, billId, billsOf, type Bill } from "@/lib/bills"
+import { total } from "@/lib/book"
 import { cx } from "@/lib/cx"
-import { localDate, shortDate } from "@/lib/dates"
+import { shortDate } from "@/lib/dates"
 import { capitalize, formatPeso, formatPesoWhole as pesos } from "@/lib/format"
-import { withBill, withoutPlanned, withPlanned } from "@/lib/ledger"
+import { withBill, withPlanned } from "@/lib/ledger"
 import { filedUnder } from "@/lib/categories"
 import { CADENCES, isDay, notBills, type Cadence, type Data } from "@/lib/model"
 import { keywordCategory } from "@/lib/words"
@@ -17,23 +19,20 @@ import { parseAmount } from "@/lib/line/amounts"
 import { CategorySelect } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
 import { change, useCategories } from "@/store/notebook"
-import { closeSheet, hush, say } from "@/store/ui"
-
-const PER_MONTH: Record<Cadence, number> = { week: 52 / 12, fortnight: 26 / 12, halfmonth: 2, month: 1, quarter: 1 / 3, year: 1 / 12 }
+import { closeSheet } from "@/store/ui"
 
 /** When a bill comes, in words. The date itself is on its tile. */
 const rhythm = (b: Bill) => (b.left === 0 ? `All ${b.times} payments done` : b.times ? `Payment ${b.times - b.left! + 1} of ${b.times}` : `Every ${CADENCES[b.every]}`)
 
 /** Every bill Tally counts on: the ones it found, and the ones you added. Adding or changing one takes the whole sheet. */
-export function BillsSheet({ data, today, add }: { data: Data; today: string; add?: boolean }) {
-  // The bill being changed, by its place in the list; "new" for one being added.
-  const [editing, setEditing] = useState<string | null>(add ? "new" : null)
+export function BillsSheet({ data, today, add, bill }: { data: Data; today: string; add?: boolean; bill?: string }) {
+  // The bill being changed, by its id; "new" for one being added.
+  const [editing, setEditing] = useState<string | null>(add ? "new" : (bill ?? null))
   const bills = billsOf(data, today)
-  const edited = bills.find((b) => editing === b.source + b.key)
+  const edited = bills.find((b) => editing === billId(b))
   if (editing === "new" || edited) return <BillForm data={data} today={today} bill={edited} onDone={() => setEditing(null)} onBack={add && !bills.length ? closeSheet : () => setEditing(null)} />
   const ignored = notBills(data).filter((item) => !bills.some((b) => b.key === item || b.item === item))
-  // A bill with a single payment isn't something a month costs.
-  const monthly = bills.reduce((n, b) => n + (b.left === 0 || b.times === 1 ? 0 : b.amount * PER_MONTH[b.every]), 0)
+  const monthly = total(aMonth(bills))
 
   return (
     <Frame title="Bills" tall>
@@ -42,10 +41,10 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
           {monthly > 0 && <p className="mb-1 text-center text-small text-muted money">About {pesos(monthly)} a month in all</p>}
           <ul>
             {bills.map((b) => (
-              <li key={b.source + b.key} className="border-b border-rule">
+              <li key={billId(b)} className="border-b border-rule">
                 <button
                   type="button"
-                  onClick={() => setEditing(b.source + b.key)}
+                  onClick={() => setEditing(billId(b))}
                   className="-mx-2 flex min-h-15 w-[calc(100%+1rem)] flex-wrap items-center justify-end gap-x-3 rounded-control px-2 py-2 text-left active:bg-press"
                 >
                   <span className="flex min-w-0 flex-[1_1_9.5rem] items-center gap-3">
@@ -90,30 +89,11 @@ export function BillsSheet({ data, today, add }: { data: Data; today: string; ad
   )
 }
 
-/** Takes a bill off the list: one you added is removed, one Tally found is remembered as not a bill. Either can be undone. */
-function drop(data: Data, bill: Bill) {
-  const planned = data.planned?.find((p) => p.name.toLowerCase() === bill.name.toLowerCase())
-  if (bill.source === "planned" && planned) {
-    // Without the plan, Tally would find the same bill in the entries again.
-    const today = localDate()
-    const found = (d: Data) => billsOf(d, today).filter((b) => b.source === "found")
-    const had = new Set(found(data).map((b) => b.key))
-    const again = found(withoutPlanned(data, planned.id, Date.now())).filter((b) => !had.has(b.key))
-    change((d) => again.reduce((next, b) => withBill(next, b.key, "not", Date.now()), withoutPlanned(d, planned.id, Date.now())))
-    const undo = () => (change((d) => again.reduce((next, b) => withBill(next, b.key, null, Date.now()), withPlanned(d, { ...planned, at: Date.now() }))), hush())
-    say(`${bill.name} removed.`, { label: "Undo", run: undo })
-  } else {
-    const before = Object.hasOwn(data.bills ?? {}, bill.key) ? data.bills![bill.key] : null
-    change((d) => withBill(d, bill.key, "not", Date.now()))
-    say(`${capitalize(bill.name)} won't be counted as a bill.`, { label: "Undo", run: () => (change((d) => withBill(d, bill.key, before, Date.now())), hush()) })
-  }
-}
-
 /** Adds a bill, or changes one. Changing one that Tally found makes it yours: from then on it's what you say it is. */
 function BillForm({ data, today, bill, onDone, onBack }: { data: Data; today: string; bill?: Bill; onDone: () => void; onBack: () => void }) {
   const id = useId()
   const categories = useCategories()
-  const plan = bill?.source === "planned" ? data.planned?.find((p) => p.name === bill.name) : undefined
+  const plan = bill?.plan
   const [name, setName] = useState(bill ? capitalize(bill.name) : "")
   const [text, setText] = useState(bill ? String(bill.amount / 100) : "")
   const [every, setEvery] = useState<Cadence>(bill?.every ?? "month")
@@ -196,8 +176,8 @@ function BillForm({ data, today, bill, onDone, onBack }: { data: Data; today: st
           hint={times && counted && amount ? `${pesos(amount * times)} in all` : null}
         />
         {bill && (
-          <Button kind="danger" className="-ml-4" onClick={() => (drop(data, bill), onDone())}>
-            {plan ? "Remove this bill" : "It isn't a bill"}
+          <Button kind="danger" className="-ml-4" onClick={() => (dropBill(bill), onDone())}>
+            Stop counting on it
           </Button>
         )}
       </form>

@@ -3,10 +3,12 @@
 import { make, removeMany } from "@/app/actions"
 import { filedUnder, type Categories } from "@/lib/categories"
 import { fullDate, localDate } from "@/lib/dates"
-import { count, formatPeso } from "@/lib/format"
+import type { Bill } from "@/lib/bills"
+import { capitalize, count, formatPeso } from "@/lib/format"
 import { addEntries, editEntry, intoGoal, removeEntries, restoreEntries, withGoal, withoutGoal } from "@/lib/ledger"
 import { isSaving, type Entry, type SavingGoal } from "@/lib/model"
 import { asTheyWere, canFile, fileUnder, moveToDay } from "@/lib/several"
+import { withoutBill } from "@/lib/without-bill"
 import { rememberDeleted } from "@/store/device"
 import { change, currentData } from "@/store/notebook"
 import { hush, say } from "@/store/ui"
@@ -19,6 +21,13 @@ export function removeEntry(entry: Entry) {
   rememberDeleted([entry])
   change((d) => removeEntries(d, [entry.id], Date.now()).data)
   say(`Deleted ${entry.note || "entry"}, ${formatPeso(entry.amount)}.`, { label: "Undo", run: () => (change((d) => restoreEntries(d, [entry], Date.now())), hush()) })
+}
+
+/** Takes a bill off the list, one you added or one Tally found: it's no longer counted on, and what was paid stays as it is. */
+export function dropBill(bill: Bill) {
+  const { data: without, back } = withoutBill(currentData(), bill, localDate(), Date.now())
+  change(() => without)
+  say(`${capitalize(bill.name)} isn't counted on any more.`, { label: "Undo", run: () => (change((d) => back(d, Date.now())), hush()) })
 }
 
 const ids = (entries: readonly Entry[]) => entries.map((e) => e.id)

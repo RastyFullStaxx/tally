@@ -107,6 +107,7 @@ export type BillDecision = "bill" | "not"
 
 export const CADENCES = { week: "week", fortnight: "2 weeks", halfmonth: "half month", month: "month", quarter: "3 months", year: "year" } as const
 export type Cadence = keyof typeof CADENCES
+export const PER_YEAR: Record<Cadence, number> = { week: 52, fortnight: 26, halfmonth: 24, month: 12, quarter: 4, year: 1 }
 
 /**
  * A bill you added yourself: what, how much, how often, and one date it falls on. An installment also has how many payments
