@@ -4,21 +4,23 @@ import { deleteSeveral, fileSeveral, moveSeveral } from "@/app/edits"
 import { Cat } from "@/components/Cat"
 import { artColor } from "@/components/category"
 import { EntryRow } from "@/components/EntryRow"
-import { CloseIcon, SearchIcon } from "@/components/icons"
+import { CloseIcon, RightIcon, SearchIcon } from "@/components/icons"
 import { CheckIcon, HistoryIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
+import { RowButton } from "@/components/ui/Card"
 import { dayLabel, monthName, monthOf, monthShort, shiftMonth, shortDate } from "@/lib/dates"
 import { cx } from "@/lib/cx"
 import { count, formatPeso, formatPesoWhole as pesos, formatShort } from "@/lib/format"
 import { keyOf } from "@/lib/categories"
 import { isLoan, type Data } from "@/lib/model"
-import { byMonth, datesIn, inOrder, monthIn, monthToken, search, suggest, tokenLabel, totalsOf, type Hit, type Suggestion, type Token, type Totals } from "@/lib/search"
+import { byMonth, datesIn, inOrder, monthIn, monthToken, search, suggest, tokenLabel, totalsOf, type Hit, type Owed, type Suggestion, type Token, type Totals } from "@/lib/search"
 import { canFile } from "@/lib/several"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame, openFrom } from "@/sheets/Frame"
 import { DayPicker } from "@/sheets/PickSheets"
 import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
 import { useCategories } from "@/store/notebook"
+import { openSheet } from "@/store/ui"
 
 // Kept while the app runs, so opening a result and coming back finds the same list.
 const PAGE = 60
@@ -35,6 +37,14 @@ const sumUp = (n: number, sums: Totals, fromSaved = 0) =>
   ]
     .filter(Boolean)
     .join(", ")
+
+/** "Ana owes you ₱3,900", "You owe Ben ₱400". A bill split without names is owed by the others. */
+const owing = ({ name, balance }: Owed) =>
+  balance > 0
+    ? `${name ? `${name} owes` : "The others owe"} you ${formatPeso(balance)}`
+    : balance < 0
+      ? `You owe ${name || "the others"} ${formatPeso(-balance)}`
+      : `You and ${name || "the others"} are all settled`
 
 /** Every entry ever logged. Type what you remember of it, or tap a filter; all of them have to fit. */
 export function SearchSheet({ data, today, start, category, again }: { data: Data; today: string; start?: string; category?: string; again?: boolean }) {
@@ -79,7 +89,7 @@ export function SearchSheet({ data, today, start, category, again }: { data: Dat
 
   // The same search in every month, also when it's narrowed to one: the row of months is how to get to the others.
   const over = useMemo(() => {
-    const { dates, rest } = datesIn(typed, today, categories)
+    const { dates, rest } = datesIn(found?.corrected ?? typed, today, categories)
     const others = tokens.filter((t) => t.kind !== "date")
     const asked = [...dates, ...tokens.filter((t) => t.kind === "date")]
     const picked = asked.length === 1 ? monthIn(asked[0]) : null
@@ -255,6 +265,13 @@ export function SearchSheet({ data, today, start, category, again }: { data: Dat
                 Showing <span className="font-medium text-ink">{found.corrected}</span>
               </p>
             )}
+            {!picked &&
+              found.owed.map((person) => (
+                <RowButton key={person.key} onClick={() => openSheet({ kind: "person", who: person.key })} className="text-ink">
+                  <span className="min-w-0 flex-1 font-semibold">{owing(person)}</span>
+                  <RightIcon aria-hidden className="size-4 shrink-0 text-faint" />
+                </RowButton>
+              ))}
             {found.hits.length > 0 && (
               <div className="flex items-center justify-between gap-2">
                 <p>{chosen.length ? sumUp(chosen.length, totalsOf(chosen)) : sumUp(found.hits.length, found, found.paid)}</p>

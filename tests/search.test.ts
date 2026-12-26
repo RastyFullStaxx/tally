@@ -128,7 +128,14 @@ test("amounts can be a range", () => {
   for (const text of ["<200", "under 200", "below 200", "less than p200"]) assert.deepEqual(amounts(text), [[1, 19999, "Under ₱200"]], text)
   assert.deepEqual(amounts("above 1k"), [[100001, most, "Over ₱1,000"]])
   assert.deepEqual(amounts(">=500"), [[50000, most, "₱500 or more"]])
-  for (const text of ["500-1000", "500 - 1000", "500 to 1000", "1,000 to 500", "500–1000"]) assert.deepEqual(amounts(text), [[50000, 100000, "₱500 to ₱1,000"]], text)
+  for (const text of ["500+", "500 or more", "500 and up", "500 pataas", "at least 500", "no less than 500 pesos"]) assert.deepEqual(amounts(text), [[50000, most, "₱500 or more"]], text)
+  for (const text of ["500 or less", "at most 500", "up to 500", "not more than 500", "500 pababa"]) assert.deepEqual(amounts(text), [[1, 50000, "₱500 or less"]], text)
+  for (const text of ["bigger than 500", "higit sa 500", "lampas 500"]) assert.deepEqual(amounts(text), [[50001, most, "Over ₱500"]], text)
+  for (const text of ["cheaper than 200", "fewer than 200", "wala pang 200"]) assert.deepEqual(amounts(text), [[1, 19999, "Under ₱200"]], text)
+  // Fifteen percent either way: nobody remembers it closer.
+  for (const text of ["around 1500", "about ₱1,500", "around 1.5k", "~1500", "~ 1500", "1500ish", "1500-ish", "1500 or so", "mga 1500", "halos 1500 pesos", "nasa 1500"])
+    assert.deepEqual(amounts(text), [[127500, 172500, "Around ₱1,500"]], text)
+  for (const text of ["500-1000", "500 - 1000", "from 500 to 1000", "500 to 1000", "1,000 to 500", "500–1000"]) assert.deepEqual(amounts(text), [[50000, 100000, "₱500 to ₱1,000"]], text)
   assert.deepEqual(notes("grab over 150"), ["grab home", "grab airport"])
   assert.deepEqual(notes("grab 120-150"), ["Grab to office", "grab home"])
   assert.ok(!notes("under 200").includes("lent carlo"), "a loan has no share of yours to be small")
@@ -168,6 +175,47 @@ test("dates are read from the text", () => {
     "october to december": ["2026-10-01", "2026-12-31"],
     "oct 3 to today": ["2026-10-03", today],
     "may 5": ["2026-05-05", "2026-05-05"],
+    // A search looks back, so on a Friday both weekends are the one there was.
+    "last weekend": ["2026-12-19", "2026-12-20"],
+    "this weekend": ["2026-12-19", "2026-12-20"],
+    "nung weekend": ["2026-12-19", "2026-12-20"],
+    "2 weeks ago": ["2026-12-06", "2026-12-12"],
+    "two weeks ago": ["2026-12-06", "2026-12-12"],
+    "a month ago": ["2026-11-01", "2026-11-30"],
+    "3 days ago": ["2026-12-22", "2026-12-22"],
+    "three days ago": ["2026-12-22", "2026-12-22"],
+    "past week": ["2026-12-19", "2026-12-25"],
+    "last two weeks": ["2026-12-12", "2026-12-25"],
+    "last few days": ["2026-12-23", "2026-12-25"],
+    "the other day": ["2026-12-19", "2026-12-25"],
+    "last november": ["2026-11-01", "2026-11-30"],
+    "last nov": ["2026-11-01", "2026-11-30"],
+    "last december": ["2025-12-01", "2025-12-31"], // this one isn't over
+    "this december": ["2026-12-01", "2026-12-31"],
+    "november last year": ["2025-11-01", "2025-11-30"],
+    "last year november": ["2025-11-01", "2025-11-30"],
+    "month of november": ["2026-11-01", "2026-11-30"],
+    "for the month": ["2026-12-01", "2026-12-31"],
+    "early november": ["2026-11-01", "2026-11-10"],
+    "first week of november": ["2026-11-01", "2026-11-07"],
+    "last week of november": ["2026-11-24", "2026-11-30"],
+    "end of november": ["2026-11-21", "2026-11-30"],
+    "on the 20th": ["2026-12-20", "2026-12-20"],
+    "nung 31": ["2026-10-31", "2026-10-31"],
+    "the day before yesterday": ["2026-12-23", "2026-12-23"],
+    "yesterday morning": ["2026-12-24", "2026-12-24"],
+    "dec 10 to now": ["2026-12-10", today],
+    "since monday": ["2026-12-21", "2999-12-31"],
+    nobyembre: ["2026-11-01", "2026-11-30"],
+    "3 oktubre": ["2026-10-03", "2026-10-03"],
+    "mayo 5": ["2026-05-05", "2026-05-05"],
+    kanina: [today, today],
+    "ngayong araw": [today, today],
+    "kahapon ng gabi": ["2026-12-24", "2026-12-24"],
+    "nung linggo": ["2026-12-20", "2026-12-20"], // the last Sunday
+    "noong isang linggo": ["2026-12-13", "2026-12-19"],
+    "nitong buwan": ["2026-12-01", "2026-12-31"],
+    "nung nakaraang buwan": ["2026-11-01", "2026-11-30"],
     "may 2026": ["2026-05-01", "2026-05-31"],
   }
   for (const [text, range] of Object.entries(cases)) {
@@ -176,7 +224,12 @@ test("dates are read from the text", () => {
   }
   // Not days the calendar has, and not years anyone means.
   assert.deepEqual(dates("feb 30"), ["2026-02-01", "2026-02-28"], "February, and a 30 to look for")
-  for (const text of ["2000", "1500", "last 0 days"]) assert.deepEqual(dates(text), [], text)
+  for (const text of ["2000", "1500", "last 0 days", "mayo"]) assert.deepEqual(dates(text), [], text)
+  // The weekend that's on is this one, and the last is the one before.
+  for (const day of ["2026-12-26", "2026-12-27"]) {
+    const weekend = (text: string) => readQuery(text, day).tokens.map((t) => (t.kind === "date" ? t.from : t))
+    assert.deepEqual([weekend("this weekend"), weekend("last weekend")], [["2026-12-26"], ["2026-12-19"]], day)
+  }
   // On a Sunday the week has just begun.
   assert.deepEqual(readQuery("this week", "2026-12-20").tokens, [{ kind: "date", from: "2026-12-20", to: "2026-12-26", label: "This week" }])
   assert.equal((readQuery("october", "2026-03-01").tokens[0] as { from: string }).from, "2025-10-01")
@@ -293,6 +346,128 @@ test("a question works as it's asked", () => {
   // Alone, a small word is what's being looked for.
   assert.deepEqual(readQuery("total", today).words, ["total"])
   assert.deepEqual(notes("on", [], [entry("2026-12-01", 5, "on call"), entry("2026-12-02", 5, "tea")]), ["on call"])
+})
+
+const life: Entry[] = [
+  entry("2025-12-24", 2100, "noche buena", "groceries"),
+  entry("2026-10-10", 185, "grab home", "transport"),
+  entry("2026-11-08", 260, "jollibee"),
+  entry("2026-11-14", 480, "watsons shampoo", "health"),
+  entry("2026-11-20", 1990, "uniqlo jacket", "shopping"),
+  entry("2026-11-25", 5000, "lent carlo", "other", { people: [{ name: "Carlo", amount: 500000 }] }),
+  entry("2026-11-28", 1382, "puregold", "groceries"),
+  entry("2026-12-02", 1000, "laptop", "savings"),
+  entry("2026-12-04", 2000, "from mama", "income", { people: [{ name: "Mama", amount: 200000 }] }),
+  entry("2026-12-06", 1200, "dinner", "food", { people: [{ name: "Ana Marie", amount: 90000 }] }),
+  entry("2026-12-08", 549, "netflix", "bills"),
+  entry("2026-12-11", 120, "coffee"),
+  entry("2026-12-15", 18500, "salary", "income"),
+  entry("2026-12-16", 1000, "carlo paid", "income", { people: [{ name: "Carlo", amount: 100000 }] }),
+  entry("2026-12-19", 235, "jollibee"),
+  entry("2026-12-20", 420, "take out for the office"),
+  entry("2026-12-24", 160, "lunch"),
+  entry("2026-12-24", 25, "jeep", "transport"),
+]
+
+test("a question is answered the way people ask it", () => {
+  const all = notes("over 0.01", [], life)
+  const spent = all.filter((n) => !["laptop", "salary", "from mama", "carlo paid", "lent carlo"].includes(n))
+  const asked: [asked: string, found: string][] = [
+    // When was the last time
+    ["last jollibee", "jollibee, jollibee"],
+    ["my last grab", "grab home"],
+    ["most recent jollibee", "jollibee, jollibee"],
+    ["when did i last go to jollibee", "jollibee, jollibee"],
+    ["when was the last time i had coffee", "coffee"],
+    ["when did i last buy shampoo", "watsons shampoo"],
+    ["kailan ako huling nag-jollibee", "jollibee, jollibee"],
+    ["kelan ako bumili ng jacket", "uniqlo jacket"],
+    // What was it
+    ["what did i eat yesterday", "lunch"],
+    ["ano kinain ko kahapon", "lunch"],
+    ["what did i buy yesterday", "jeep, lunch"],
+    ["what did i buy at puregold", "puregold"],
+    ["everything i bought last weekend", "take out for the office, jollibee"],
+    ["jollibee 2 weeks ago", ""],
+    ["coffee two weeks ago", "coffee"],
+    ["ano binili ko nung november", "puregold, uniqlo jacket, watsons shampoo, jollibee"],
+    ["puregold last november", "puregold"],
+    ["the jacket around 2000", "uniqlo jacket"],
+    ["yung mga 1500 sa puregold", "puregold"],
+    ["what cost 1990", "uniqlo jacket"],
+    // How much
+    ["how much was the jacket", "uniqlo jacket"],
+    ["magkano nagastos ko kahapon", "jeep, lunch"],
+    ["how much have i spent this week", "jeep, lunch, take out for the office"],
+    ["how much did i earn this month", "salary"],
+    ["magkano kinita ko this month", "salary"],
+    ["magkano naipon ko", "laptop"],
+    ["how much did i spend", spent.join(", ")],
+    ["where did my money go in october", "grab home"],
+    ["gastos", spent.join(", ")],
+    ["biggest expense this month", "netflix, take out for the office, dinner, jollibee, lunch, coffee, jeep"],
+    ["pinakamalaking gastos ko nung november", "uniqlo jacket, puregold, watsons shampoo, jollibee"],
+    ["top 5 expenses in november", "uniqlo jacket, puregold, watsons shampoo, jollibee"],
+    // Did I
+    ["did i pay netflix this month", "netflix"],
+    ["nabayaran ko na ba netflix", "netflix"],
+    // Several things, and two days of the week
+    ["grab and jeep", "jeep, grab home"],
+    ["grab or jeep this month", "jeep"],
+    ["coffee and lunch", "lunch, coffee"],
+    ["saturdays and sundays in december", "take out for the office, jollibee, dinner"],
+    // Other people
+    ["dinner with ana", "dinner"],
+    ["who did i lend money to", "lent carlo"],
+    ["umutang", "from mama"],
+    // A misspelt date
+    ["jollibee novemebr", "jollibee"],
+    ["coffee last moth", ""],
+    // The words of a note are looked for as they are, the small ones too.
+    ["take out for the office", "take out for the office"],
+    ["take", "take out for the office"],
+    ["how much is", ""],
+  ]
+  for (const [text, found] of asked) assert.deepEqual([notes(text, [], life).join(", "), find(text, [], life).ignored], [found, []], text)
+  for (const text of ["what did i eat yesterday", "when did i last go to jollibee", "show all coffee", "last", "what", "than"]) assert.equal(find(text, [], life).corrected, null, text)
+  assert.deepEqual([find("jollibee novemebr", [], life).corrected, find("marco", [], life).corrected], ["jollibee november", null], "a month, and somebody's name")
+  assert.deepEqual(notes("last kay", [], [...life, entry("2026-12-01", 90, "taho", "food", { people: [{ name: "Kay", amount: 4500 }] })]), ["taho"], "a small word that is a friend")
+})
+
+test("who owes is answered with the balance, and what it's made of", () => {
+  const owed = (text: string) =>
+    find(text, [], life)
+      .owed.map((o) => `${o.name} ${o.balance / 100}`)
+      .join(", ")
+  const [carlo, ana, mama] = ["Carlo 4000", "Ana Marie 900", "Mama -2000"]
+  for (const text of [
+    "ana owes",
+    "ana marie owes me",
+    "how much does ana still owe me",
+    "ana's debt",
+    "utang ni ana",
+    "magkano utang sakin ni ana",
+    "may utang ba si ana",
+    "do i owe ana",
+    "anna owes me",
+  ])
+    assert.equal(owed(text), ana, text)
+  for (const text of ["i owe mama", "how much do i owe mama", "utang ko kay mama", "may utang ako kay mama"]) assert.equal(owed(text), mama, text)
+  for (const text of ["did carlo pay me back", "has carlo paid", "nagbayad na ba si carlo"]) assert.equal(owed(text), carlo, text)
+  for (const text of ["who owes me", "who still owes me money", "sino may utang sakin"]) assert.equal(owed(text), `${carlo}, ${ana}`, text)
+  for (const text of ["what do i owe", "utang ko", "my debts"]) assert.equal(owed(text), mama, text)
+  for (const text of ["utang", "owe", "debt"]) assert.equal(owed(text), `${carlo}, ${mama}, ${ana}`, text)
+  for (const text of ["ana", "dinner with ana", "did i pay netflix", "lent carlo"]) assert.equal(owed(text), "", text)
+  assert.deepEqual(
+    [notes("carlo owes", [], life), notes("who owes me", [], life)],
+    [
+      ["carlo paid", "lent carlo"],
+      ["carlo paid", "dinner", "lent carlo"],
+    ]
+  )
+  // Paid back in full is an answer too.
+  const settled = [...life, entry("2026-12-22", 2000, "paid back mama", "other", { people: [{ name: "Mama", amount: 200000 }] })]
+  assert.deepEqual([find("do i owe mama", [], settled).owed, find("what do i owe", [], settled).owed], [[{ key: "mama", name: "Mama", balance: 0 }], []])
 })
 
 test("a question works in Tagalog, and a thing is found by its other names", () => {
@@ -461,14 +636,13 @@ test("what savings paid of a search is said, down to one part of a receipt", () 
   assert.deepEqual([paid("bus"), paid("puregold"), paid("groceries"), paid("medicine"), paid("savings")], [[2200, 1700], [1000, 900], [800, 800], [200, 100], [0, 0]]) // prettier-ignore
 })
 
-test("between two amounts or days, and who owes", () => {
+test("between two amounts or days", () => {
   assert.deepEqual(notes("between 100 and 160"), notes("100 to 160"))
   assert.deepEqual(dates("between dec 3 and dec 10"), ["2026-12-03", "2026-12-10"])
-  assert.deepEqual([notes("owes me"), notes("i owe")], [["carlo paid", "lent carlo"].filter((n) => notes("lent").includes(n)), notes("borrowed")])
 })
 
 test("nothing typed finds nothing, and no text breaks it", () => {
-  const none = { hits: [], paid: 0, spent: 0, income: 0, saved: 0, average: 0, corrected: null, ignored: [], order: null }
+  const none = { hits: [], paid: 0, spent: 0, income: 0, saved: 0, average: 0, corrected: null, ignored: [], order: null, owed: [] }
   for (const text of ["", "   ", "\n\t", "?!", "-", "...", "()", "*"]) assert.deepEqual(find(text), none, JSON.stringify(text))
   assert.deepEqual(find("grab", [], []), none)
   assert.deepEqual(find("", [category("food")], []), none)

@@ -61,6 +61,10 @@ nothing from the notebook is sent.
 
 The round button beside the tabs. Words, amounts and dates together: `grab last month`, `over 500`, `medicine oct`, `245`. Typos are fine.
 
+Or ask, in English, Tagalog or both: `when did i last go to jollibee`, `what did i eat yesterday`, `magkano nagastos ko last weekend`, `did i pay meralco
+this month`, `jacket around 2000`. Around is 15% either way. `ana owes`, `utang ni ana` or `who owes me` says the balance on top, and a tap opens the
+person's page.
+
 A row of months over the results shows what the search came to in each: a category, a shop, a person, a goal. Tap one to see only that month.
 
 **Select** marks several entries: it says what they come to, and moves them to another category or day, or deletes them. Each has an Undo.

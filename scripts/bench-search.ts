@@ -67,6 +67,8 @@ const QUERIES: [text: string, tokens?: Token[]][] = [
   ["1245"],
   ["puregold oct 3 to oct 10"],
   ["ana shared"],
+  ["when did i last go to jollibee"],
+  ["who owes me"],
   ["starbukcs reserve"],
   ["s&r 2025"],
   ["a"],
