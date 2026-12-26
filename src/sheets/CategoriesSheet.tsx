@@ -9,8 +9,9 @@ import { Pictures, pictureFor } from "@/components/Pictures"
 import { MOST_OWN, type Category, type Keepsake } from "@/lib/categories"
 import { shortDate } from "@/lib/dates"
 import { count } from "@/lib/format"
-import { fileUnder, moveCategory, restoreCategory, withCategory, withoutCategory } from "@/lib/own-categories"
+import { moveCategory, restoreCategory, withCategory, withoutCategory } from "@/lib/own-categories"
 import { CATEGORIES, type CategorySetting, type Data, type ExpenseId } from "@/lib/model"
+import { asTheyWere, fileUnder } from "@/lib/several"
 import { alikeIn } from "@/lib/tidy"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
@@ -89,20 +90,15 @@ function CategoryForm({ data, category, onDone }: { data: Data; category?: Categ
       return onDone()
     }
     const setting: CategorySetting = { id: category?.key ?? `own:${crypto.randomUUID().slice(0, 8)}`, name: typed, like, art: picture, need: need || bills, at: now }
-    const moved = moves ? past.map((e) => e.id) : []
-    const before = currentData()
+    const moved = moves ? past : []
     change((d) => {
-      const next = fileUnder(withCategory(d, setting), moved, { category: like, own: setting.id }, now)
+      const next = fileUnder(withCategory(d, setting), moved.map((e) => e.id), { category: like, own: setting.id }, now) // prettier-ignore
       return category && category.base !== like ? moveCategory(next, setting.id, like, now) : next
     })
     if (moved.length)
       say(`${count(moved.length, "entry", "entries")} moved to ${typed}.`, {
         label: "Undo",
-        run: () => {
-          const were = new Map(before.entries.map((e) => [e.id, e]))
-          change((d) => moved.reduce((all, id) => fileUnder(all, [id], were.get(id)!, Date.now()), d))
-          hush()
-        },
+        run: () => (change((d) => asTheyWere(d, moved, Date.now())), hush()),
       })
     onDone()
   }

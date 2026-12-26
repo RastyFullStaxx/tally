@@ -65,7 +65,10 @@ export const recentlyDeleted = (now = Date.now()) =>
     return known && at > now - BIN_DAYS * 86_400_000 ? [{ at: Math.min(at, now), entry: known }] : []
   })
 // Old ones only make room for new ones here: going by a clock that's wrong today would empty the list for good.
-export const rememberDeleted = (entry: Entry, now = Date.now()) => write("tally:deleted", JSON.stringify([{ at: now, entry }, ...deleted().filter((d) => d.entry?.id !== entry.id)].slice(0, BIN)))
+export function rememberDeleted(gone: readonly Entry[], now = Date.now()) {
+  const ids = new Set(gone.map((e) => e.id))
+  write("tally:deleted", JSON.stringify([...gone.map((entry) => ({ at: now, entry })), ...deleted().filter((d) => !ids.has(d.entry?.id))].slice(0, BIN)))
+}
 
 /** Reminders put off, by name, until a time. */
 export const snoozed = (name: string, now = Date.now()) => (readJson<Record<string, number>>("tally:snoozed", {})[name] ?? 0) > now

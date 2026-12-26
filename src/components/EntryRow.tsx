@@ -9,8 +9,18 @@ import { useCategories, useGoals } from "@/store/notebook"
 
 const TONE = { ink: "", mint: "text-mint", lime: "text-lime", muted: "text-muted" }
 
+type Props = {
+  entry: Entry
+  onOpen: (entry: Entry) => void
+  lead?: ReactNode
+  amount?: string
+  note?: string | null
+  /** Whether it's one of those selected, where a tap selects. */
+  selected?: boolean
+}
+
 /** One entry, the same in every list: what it was, its category, and what of it was yours. */
-export function EntryRow({ entry, onOpen, lead, amount, note }: { entry: Entry; onOpen: (entry: Entry) => void; lead?: ReactNode; amount?: string; note?: string | null }) {
+export function EntryRow({ entry, onOpen, lead, amount, note, selected }: Props) {
   const categories = useCategories()
   const goals = useGoals()
   const own = amountOf(entry)
@@ -18,7 +28,7 @@ export function EntryRow({ entry, onOpen, lead, amount, note }: { entry: Entry; 
   const detail = note === undefined ? detailOf(entry, categories, goals) : note
   return (
     // Where they don't fit side by side, the category goes under the name and the amount under both: a name is never cut to a letter.
-    <button type="button" onClick={() => onOpen(entry)} className="flex min-h-11 w-full flex-wrap items-center gap-x-2.5 py-1.5 text-left transition-colors active:bg-press">
+    <button type="button" aria-pressed={selected} onClick={() => onOpen(entry)} className="flex min-h-11 w-full flex-wrap items-center gap-x-2.5 py-1.5 text-left transition-colors active:bg-press">
       {lead}
       <span className="min-w-0 flex-[1_1_7rem]">
         <span className="flex min-w-0 flex-wrap items-center gap-x-2">

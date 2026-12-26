@@ -61,6 +61,8 @@ The round button beside the tabs. Words, amounts and dates together: `grab last 
 
 A row of months over the results shows what the search came to in each: a category, a shop, a person, a goal. Tap one to see only that month.
 
+**Select** marks several entries: it says what they come to, and moves them to another category or day, or deletes them. Each has an Undo.
+
 Days can be open-ended or a weekday (`since dec 10`, `before november`, `weekend jollibee`), and `biggest december` or `cheapest lunch` sorts by amount. A goal's
 name finds what it paid for, and `from savings` finds all of it.
 

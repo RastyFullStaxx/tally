@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { Drawer } from "@base-ui/react/drawer"
 
 import { CloseIcon, LeftIcon } from "@/components/icons"
@@ -21,8 +21,13 @@ type Props = {
 
 /** The inside of every sheet: a grip, a title between Close and the one main action, and a body that scrolls. */
 export function Frame({ title, action, back, tall, foot, children }: Props) {
+  const root = useRef<HTMLDivElement>(null)
+  // When this takes the place of what held the button that was tapped, the focus goes to the sheet and not to the page behind it.
+  useEffect(() => {
+    if (document.activeElement === document.body) root.current?.closest<HTMLElement>("[role=dialog]")?.focus({ preventScroll: true })
+  }, [])
   return (
-    <div className={cx("flex min-h-0 flex-col", tall && "h-dvh")}>
+    <div ref={root} className={cx("flex min-h-0 flex-col", tall && "h-dvh")}>
       <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-track" />
       <header className="grid shrink-0 grid-cols-[minmax(60px,auto)_minmax(0,1fr)_minmax(60px,auto)] items-center gap-x-1.5 px-4 pt-1 pb-2">
         {/* The circle lines up with what's under it, and its target reaches past it. */}

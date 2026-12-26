@@ -32,7 +32,9 @@ export type Hit = { entry: Entry; amount: number; part: string | null }
  * `corrected` is the text that was really searched, when a misspelt word had to be replaced. `ignored` are the words left
  * out of it, because nothing in the notebook has them and the rest was enough to go on.
  */
-export type Result = { hits: Hit[]; spent: number; income: number; saved: number; average: number; corrected: string | null; ignored: string[]; order: Order | null }
+export type Result = Totals & { hits: Hit[]; corrected: string | null; ignored: string[]; order: Order | null }
+/** What hits come to. `average` is for one purchase, so money back stays out of it. */
+export type Totals = { spent: number; income: number; saved: number; average: number }
 /** By amount, when that's what was asked: "biggest", "cheapest lunch". */
 export type Order = "big" | "small"
 
@@ -726,17 +728,34 @@ function foundReceipt({ rows }: Index, asked: Ask, row: number, parts: number[])
   return rank ? { hit: rows[row], rank } : null
 }
 
+/** What a hit is counted in. Loans and paybacks are in nothing: that money only passed through. */
+const sideOf = ({ entry }: Hit) => (isLoan(entry) ? null : isSaving(entry) ? "saved" : entry.category === "income" ? "income" : "spent")
+
+export function totalsOf(hits: readonly Hit[]): Totals {
+  const sums = { spent: 0, income: 0, saved: 0 }
+  let [bought, purchases] = [0, 0]
+  for (const hit of hits) {
+    const side = sideOf(hit)
+    if (side) sums[side] += hit.amount
+    if (side === "spent" && hit.amount > 0) {
+      bought += hit.amount
+      purchases++
+    }
+  }
+  return { ...sums, average: purchases ? Math.round(bought / purchases) : 0 }
+}
+
 /**
  * What the hits come to month by month, from the first one with any to the last. It's what was spent on them. Only when
  * there's no spending among them is it what came in, or what was put aside.
  */
 export function byMonth(hits: readonly Hit[]): { of: "spent" | "income" | "saved"; months: { month: string; amount: number }[] } {
   const sums = { spent: new Map<string, number>(), income: new Map<string, number>(), saved: new Map<string, number>() }
-  for (const { entry, amount } of hits) {
-    if (isLoan(entry)) continue
-    const sum = sums[isSaving(entry) ? "saved" : entry.category === "income" ? "income" : "spent"]
-    const month = monthOf(entry.date)
-    sum.set(month, (sum.get(month) ?? 0) + amount)
+  for (const hit of hits) {
+    const side = sideOf(hit)
+    if (!side) continue
+    const month = monthOf(hit.entry.date)
+    sums[side].set(month, (sums[side].get(month) ?? 0) + hit.amount)
   }
   const of = sums.spent.size ? "spent" : sums.income.size ? "income" : "saved"
   const known = [...sums[of].keys()].sort()
@@ -753,47 +772,29 @@ export function inOrder(hits: readonly Hit[], order: Order): Hit[] {
 
 /**
  * The entries that match the text and the filters already picked. Better matches come first (a whole word, the start of one,
- * inside one), and the newest first among equals. The totals are of everything found. `average` is for one purchase, so
- * money back stays out of it.
+ * inside one), and the newest first among equals. The totals are of everything found.
  */
 export function search(entries: readonly Entry[], text: string, tokens: readonly Token[], today: string, categories: Categories = BUILT_IN, goals = NO_GOALS): Result {
   const index = indexOf(entries, categories, goals)
   const asked = ask(index, text, tokens, today)
-  const result: Result = { hits: [], spent: 0, income: 0, saved: 0, average: 0, corrected: asked?.corrected ?? null, ignored: asked?.ignored ?? [], order: asked?.order ?? null }
-  if (!asked) return result
-  const { rows, flags, own } = index
+  const said = { corrected: asked?.corrected ?? null, ignored: asked?.ignored ?? [], order: asked?.order ?? null }
+  if (!asked) return { hits: [], ...totalsOf([]), ...said }
+  const { rows, flags } = index
   const ranked: Hit[][] = [[], [], []]
-  let bought = 0
-  let purchases = 0
   for (let row = asked.lo; row < asked.hi; row++) {
-    const kind = flags[row]
     let found: { hit: Hit; rank: number } | null = null
     let rank: number
-    if (kind & SPLIT) {
+    if (flags[row] & SPLIT) {
       const receipt = row
       const parts: number[] = []
       while (rows[row + 1]?.part) parts.push(++row)
       found = foundReceipt(index, asked, receipt, parts)
       rank = found?.rank ?? 0
     } else rank = rankOf(asked, row)
-    if (!rank) continue
-    ranked[rank - 1].push(found?.hit ?? rows[row])
-    const amount = found ? found.hit.amount : own[row]
-    if (kind & LOAN) continue
-    if (kind & SAVED) result.saved += amount
-    else if (kind & INCOME) result.income += amount
-    else {
-      result.spent += amount
-      if (amount > 0) {
-        bought += amount
-        purchases++
-      }
-    }
+    if (rank) ranked[rank - 1].push(found?.hit ?? rows[row])
   }
   const hits = ranked[0].concat(ranked[1], ranked[2])
-  result.hits = asked.order ? inOrder(hits, asked.order) : hits
-  result.average = purchases ? Math.round(bought / purchases) : 0
-  return result
+  return { hits: asked.order ? inOrder(hits, asked.order) : hits, ...totalsOf(hits), ...said }
 }
 
 /** Whether a search would find anything, without collecting it. */

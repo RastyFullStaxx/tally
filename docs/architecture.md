@@ -46,14 +46,14 @@ src/
 | `advice/` | `facts.ts` works everything out once; `safety.ts`, `saving.ts` and `habits.ts` turn it into cards, `rules.ts` picks which show; `afford.ts` and `ask.ts` answer questions; `sources.ts` holds official rules with an end date (ADR 0011, 0012) |
 | `news.ts` | Checks the list again, and picks the three that matter to this notebook |
 | `search.ts` | Words, amounts, dates and typos over an index |
-| `ledger.ts`, `own-categories.ts`, `merge.ts`, `backup.ts` | Changes, those to your own categories, merging two copies, files in and out (ADR 0004) |
+| `ledger.ts`, `own-categories.ts`, `several.ts`, `merge.ts`, `backup.ts` | Changes, those to your own categories and to several entries at once, merging two copies, files in and out (ADR 0004) |
 
 ## Rules that keep it easy to change
 
 - **Money rules live in `lib/`** as functions from data to data. Screens call them and never work a sum out themselves.
 - **Totals come from the Book**, never from `entry.amount`: that's the money that moved, not what was yours. Whether a bill is paid goes by
   all of it (`payments` in the Book), also what savings paid or others owe you.
-- **Changes go through `change(d => next)`**, with a function from `ledger.ts`, `own-categories.ts` or `budget.ts` that stamps them. An unstamped change can be
+- **Changes go through `change(d => next)`**, with a function from `ledger.ts` or one of the files built on it, which stamps them. An unstamped change can be
   undone by a merge.
 - **The stored shape only grows by optional fields.** `readData` in `merge.ts` rebuilds whatever comes from outside. What it doesn't know it
   carries along untouched, and an item it can't read goes in `unread`, so an older build never erases what a newer one added. A new field is

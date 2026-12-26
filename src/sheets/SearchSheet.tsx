@@ -1,10 +1,11 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 
+import { deleteSeveral, fileSeveral, moveSeveral } from "@/app/several"
 import { Cat } from "@/components/Cat"
 import { artColor } from "@/components/category"
 import { EntryRow } from "@/components/EntryRow"
 import { CloseIcon, SearchIcon } from "@/components/icons"
-import { HistoryIcon } from "@/components/icons-more"
+import { CheckIcon, HistoryIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { bookOf } from "@/lib/book"
 import { dayLabel, monthName, monthOf, monthShort, shiftMonth, shortDate } from "@/lib/dates"
@@ -12,8 +13,11 @@ import { cx } from "@/lib/cx"
 import { count, formatPeso, formatPesoWhole as pesos, formatShort } from "@/lib/format"
 import { keyOf, type Categories } from "@/lib/categories"
 import { fromSavings, isLoan, paidOfMine, type Data } from "@/lib/model"
-import { byMonth, datesIn, inOrder, monthIn, monthToken, search, suggest, type Hit, type Suggestion, type Token } from "@/lib/search"
+import { byMonth, datesIn, inOrder, monthIn, monthToken, search, suggest, totalsOf, type Hit, type Suggestion, type Token, type Totals } from "@/lib/search"
+import { canFile } from "@/lib/several"
+import { CategoryList } from "@/sheets/CategoryList"
 import { Frame } from "@/sheets/Frame"
+import { DayPicker } from "@/sheets/PickSheets"
 import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
 import { useCategories } from "@/store/notebook"
 import { openSheet } from "@/store/ui"
@@ -31,6 +35,18 @@ const labelOf = (t: Token, categories: Categories) =>
         ? { refund: "Money back", shared: "Shared", split: "Split", drawn: "From savings" }[t.type]
         : t.label
 
+/** "12 entries, ₱3,410 spent, about ₱284 each". */
+const sumUp = (n: number, sums: Totals, fromSaved = 0) =>
+  [
+    count(n, "entry", "entries"),
+    sums.spent && `${formatPeso(sums.spent)} spent${fromSaved ? `, ${formatPeso(fromSaved)} of it from savings` : ""}`,
+    n > 1 && sums.average > 0 && `about ${pesos(sums.average)} each`,
+    sums.income && `${formatPeso(sums.income)} in`,
+    sums.saved && `${formatPeso(sums.saved)} saved`,
+  ]
+    .filter(Boolean)
+    .join(", ")
+
 /** Every entry ever logged. Type what you remember of it, or tap a filter; all of them have to fit. */
 export function SearchSheet({ data, today, start, category }: { data: Data; today: string; start?: string; category?: string }) {
   const categories = useCategories()
@@ -40,6 +56,9 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
   const [shown, setShown] = useState(PAGE)
   const [byAmount, setByAmount] = useState(false)
   const [recent, setRecent] = useState(recentSearches)
+  // The entries selected to change together, null when a tap opens one. `asking` is what for.
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
+  const [asking, setAsking] = useState<"category" | "day" | null>(null)
   const input = useRef<HTMLInputElement>(null)
   // Typing stays instant on a long history: the list catches up a beat later.
   const typed = useDeferredValue(text)
@@ -59,9 +78,12 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
     setText(next)
     setTokens(chips)
     setShown(PAGE)
+    // What was selected may not be in the new list, and changing what you can't see would surprise you.
+    setPicked(picked && (next.trim() || chips.length) ? new Set() : null)
   }
   const take = (s: Suggestion) => update(s.text ?? "", s.token ? [...tokens.filter((t) => t.kind !== s.token!.kind || t.kind === "person"), s.token] : tokens)
   const open = (hit: Hit) => {
+    if (picked) return setPicked(new Set(picked.has(hit.entry.id) ? [...picked].filter((id) => id !== hit.entry.id) : [...picked, hit.entry.id]))
     rememberSearch(text)
     openSheet({ kind: "entry", entry: hit.entry })
   }
@@ -98,8 +120,50 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
     return [...groups].map(([month, hits]) => ({ month, hits })).sort((a, b) => (a.month < b.month ? 1 : -1))
   }, [found, shown, byAmount])
 
+  const chosen = picked ? (found?.hits ?? []).filter((h) => picked.has(h.entry.id)) : []
+  const entries = chosen.map((h) => h.entry)
+  const finish = () => (setPicked(null), setAsking(null))
+  if (asking && chosen.length)
+    return (
+      <Frame key={asking} title={`Move ${count(chosen.length, "entry", "entries")} to`} back={() => setAsking(null)} tall>
+        {asking === "category" ? (
+          <CategoryList onPick={(key) => (fileSeveral(entries, key, categories), finish())} />
+        ) : (
+          <DayPicker data={data} today={today} start={monthOf(entries[0].date)} onPick={(date) => (moveSeveral(entries, date), finish())} />
+        )}
+      </Frame>
+    )
+  const all = !!found && chosen.length === found.hits.length
+
   return (
-    <Frame title="Search" tall>
+    <Frame
+      key="found"
+      title={!picked ? "Search" : chosen.length ? `${chosen.length} selected` : "Select entries"}
+      tall
+      back={picked ? () => setPicked(null) : undefined}
+      action={
+        !found?.hits.length
+          ? undefined
+          : picked
+            ? { label: all ? "None" : "All", run: () => setPicked(new Set(all ? [] : found.hits.map((h) => h.entry.id))) }
+            : { label: "Select", run: () => (setPicked(new Set()), input.current?.blur()) }
+      }
+      foot={
+        picked && (
+          <div className="grid grid-cols-3 gap-2">
+            <Button kind="quiet" className="px-2" disabled={!entries.some(canFile)} onClick={() => setAsking("category")}>
+              Category
+            </Button>
+            <Button kind="quiet" className="px-2" disabled={!entries.length} onClick={() => setAsking("day")}>
+              Day
+            </Button>
+            <Button kind="danger" className="px-2" disabled={!entries.length} onClick={() => (deleteSeveral(entries), finish())}>
+              Delete
+            </Button>
+          </div>
+        )
+      }
+    >
       <form
         role="search"
         onSubmit={(e) => {
@@ -211,17 +275,7 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
             )}
             {found.hits.length > 0 && (
               <div className="flex items-center justify-between gap-2">
-                <p>
-                  {[
-                    count(found.hits.length, "entry", "entries"),
-                    found.spent && `${formatPeso(found.spent)} spent${paid ? `, ${formatPeso(paid)} of it from savings` : ""}`,
-                    found.hits.length > 1 && found.average > 0 && `about ${pesos(found.average)} each`,
-                    found.income && `${formatPeso(found.income)} in`,
-                    found.saved && `${formatPeso(found.saved)} saved`,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
-                </p>
+                <p>{chosen.length ? sumUp(chosen.length, totalsOf(chosen)) : sumUp(found.hits.length, found, paid)}</p>
                 {found.hits.length > 2 && !found.order && (
                   <Button kind="plain" size="small" className="-mr-3 shrink-0" onClick={() => setByAmount(!byAmount)}>
                     {byAmount ? "Newest first" : "Biggest first"}
@@ -244,11 +298,15 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
                     <EntryRow
                       entry={hit.entry}
                       onOpen={() => open(hit)}
+                      selected={picked?.has(hit.entry.id)}
                       lead={
-                        <span className="w-13 shrink-0 text-small whitespace-nowrap text-faint money">
-                          {month ? dayLabel(hit.entry.date) : shortDate(hit.entry.date)}
-                          {!month && hit.entry.date.slice(0, 4) !== today.slice(0, 4) && <span className="block">{hit.entry.date.slice(0, 4)}</span>}
-                        </span>
+                        <>
+                          {picked && <Mark on={picked.has(hit.entry.id)} />}
+                          <span className="w-13 shrink-0 text-small whitespace-nowrap text-faint money">
+                            {month ? dayLabel(hit.entry.date) : shortDate(hit.entry.date)}
+                            {!month && hit.entry.date.slice(0, 4) !== today.slice(0, 4) && <span className="block">{hit.entry.date.slice(0, 4)}</span>}
+                          </span>
+                        </>
                       }
                       {...(hit.part ? { amount: formatPeso(hit.amount), note: `${categories.get(hit.part).name} part of ${formatPeso(hit.entry.amount)}` } : {})}
                     />
@@ -268,6 +326,13 @@ export function SearchSheet({ data, today, start, category }: { data: Data; toda
     </Frame>
   )
 }
+
+/** The round box in front of an entry while several are being selected. */
+const Mark = ({ on }: { on: boolean }) => (
+  <span aria-hidden className={cx("flex size-6 shrink-0 items-center justify-center rounded-full", on ? "bg-gold text-on-gold" : "border-2 border-faint")}>
+    {on && <CheckIcon className="size-4" />}
+  </span>
+)
 
 /** What the search comes to in each of six months. A tap narrows it to that month, and a second one opens it up again. */
 function MonthRow({ of, months, hits, picked, pick, today }: ReturnType<typeof byMonth> & { hits: Hit[]; picked: string | null; pick: (month: string) => void; today: string }) {

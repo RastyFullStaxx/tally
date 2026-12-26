@@ -6,17 +6,6 @@ import type { CategorySetting, Data, Entry, ExpenseId } from "./model.ts"
 /** Adds a category of your own, or changes how one is set up. */
 export const withCategory = (data: Data, category: CategorySetting): Data => ({ ...data, categories: placed(data, data.categories, category) })
 
-/** Files entries under a category, whole ones: a split receipt keeps its parts. */
-export function fileUnder(data: Data, ids: readonly string[], { category, own }: Pick<Entry, "category" | "own">, now: number): Data {
-  if (!ids.length) return data
-  const move = new Set(ids)
-  const filed = (e: Entry): Entry => {
-    const { own: _, ...rest } = e
-    return { ...rest, category, ...(own ? { own } : {}), updatedAt: stamp(now, changedAt(e)) }
-  }
-  return { ...data, entries: data.entries.map((e) => (move.has(e.id) ? filed(e) : e)) }
-}
-
 /** Files everything in a category of your own under another built-in one: whole entries, parts of receipts, and bills. */
 export function moveCategory(data: Data, id: string, like: ExpenseId, now: number): Data {
   const move = <T extends { own?: string; category: Entry["category"] }>(x: T): T => (x.own === id ? { ...x, category: like } : x)

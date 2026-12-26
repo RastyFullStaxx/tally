@@ -136,7 +136,7 @@ export function saveEdit(entry: Entry) {
 }
 
 export function removeEntry(entry: Entry) {
-  rememberDeleted(entry)
+  rememberDeleted([entry])
   change((d) => removeEntries(d, [entry.id], Date.now()).data)
   say(`Deleted ${entry.note || "entry"}, ${formatPeso(entry.amount)}.`, { label: "Undo", run: () => (change((d) => restoreEntries(d, [entry], Date.now())), hush()) })
 }

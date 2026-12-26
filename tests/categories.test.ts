@@ -12,7 +12,8 @@ import { BUILT_IN, categoriesOf, filedUnder, keyOf } from "../src/lib/categories
 import { predictCategory, trainCategoryModel } from "../src/lib/classifier.ts"
 import { labelOf } from "../src/lib/describe.ts"
 import { settle } from "../src/lib/ledger.ts"
-import { fileUnder, moveCategory, restoreCategory, withCategory, withoutCategory } from "../src/lib/own-categories.ts"
+import { moveCategory, restoreCategory, withCategory, withoutCategory } from "../src/lib/own-categories.ts"
+import { asTheyWere, canFile, fileUnder, moveToDay } from "../src/lib/several.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import type { CategorySetting, Data, Entry } from "../src/lib/model.ts"
 import { readLine } from "../src/lib/parse.ts"
@@ -142,6 +143,31 @@ test("making one a category for bills makes what's in it bills", () => {
   const receipt = entry("2026-12-02", 2000, "puregold", { category: "food", parts: [{ category: "groceries", own: PETS.id, amount: 60000 }] })
   const moved = moveCategory(book([entry("2026-12-01", 500, "vet plan", pets), receipt, entry("2026-12-01", 90, "taho")]), PETS.id, "bills", 100)
   assert.deepEqual(moved.entries.map((e) => [e.category, e.parts?.[0].category, e.updatedAt]), [["bills", undefined, 100], ["food", "bills", 100], ["other", undefined, undefined]]) // prettier-ignore
+})
+
+test("several entries move to a category or a day together, and back to where each one was", () => {
+  const [kibble, vet, taho] = [entry("2026-12-01", 500, "kibble", pets), entry("2026-12-02", 900, "vet", { category: "health" }), entry("2026-12-03", 20, "taho", { category: "food" })]
+  const before = book([kibble, vet, taho])
+  const chosen = [kibble, vet]
+  const ids = chosen.map((e) => e.id)
+  const filed = fileUnder(before, ids, { category: "food", own: COFFEE.id }, 100)
+  assert.deepEqual(filed.entries.map((e) => [e.category, e.own]), [["food", COFFEE.id], ["food", COFFEE.id], ["food", undefined]]) // prettier-ignore
+  const moved = moveToDay(filed, ids, "2026-12-09", 100)
+  assert.deepEqual(moved.entries.map((e) => [e.date, e.updatedAt]), [["2026-12-09", 101], ["2026-12-09", 101], ["2026-12-03", undefined]]) // prettier-ignore
+  // What was written on one of them in between stays.
+  const renamed = { ...moved, entries: moved.entries.map((e) => (e.id === vet.id ? { ...e, note: "vet and vaccine", updatedAt: 150 } : e)) }
+  const back = asTheyWere(renamed, chosen, 120)
+  assert.deepEqual(back.entries.map((e) => [e.date, e.category, e.own, e.note]), [["2026-12-01", "groceries", PETS.id, "kibble"], ["2026-12-02", "health", undefined, "vet and vaccine"], ["2026-12-03", "food", undefined, "taho"]]) // prettier-ignore
+  assert.equal(merge(moved, back).entries[0].category, "groceries", "newer than the move")
+  const loan = entry("2026-12-04", 500, "ana borrowed", { people: [{ name: "Ana", amount: 50000 }] })
+  const kinds = [
+    kibble,
+    loan,
+    entry("2026-12-05", 100, "salary", { income: true, category: "income" }),
+    entry("2026-12-05", 100, "", { category: "savings" }),
+    entry("2026-12-06", 90, "refund", { income: true, category: "shopping" }),
+  ]
+  assert.deepEqual(kinds.map(canFile), [true, false, false, false, true])
 })
 
 test("a new one finds the past entries that name it", () => {

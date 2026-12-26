@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useRef } from "react"
 import { Drawer } from "@base-ui/react/drawer"
 
 import { NoticeBar } from "@/components/NoticeBar"
@@ -63,10 +63,6 @@ export function SheetHost({ data, today }: { data: Data; today: string }) {
   const sheet = useUi((ui) => ui.sheet)
   const open = useUi((ui) => ui.open)
   const popup = useRef<HTMLDivElement>(null)
-  // One sheet opened from another takes the place of the button that had the focus.
-  useEffect(() => {
-    if (open && document.activeElement === document.body) popup.current?.focus({ preventScroll: true })
-  }, [open, sheet?.key])
   return (
     <Drawer.Root open={open} onOpenChange={(next) => !next && closeSheet()} onOpenChangeComplete={(next) => !next && forgetSheet()}>
       <Drawer.VirtualKeyboardProvider>
