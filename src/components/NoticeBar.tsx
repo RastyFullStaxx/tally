@@ -18,7 +18,7 @@ export function NoticeBar({ inSheet = false, low = false }: { inSheet?: boolean;
     <div
       role="status"
       className={
-        inSheet ? "shrink-0" : cx("pointer-events-none fixed inset-x-3 z-60 mx-auto max-w-md", low ? "bottom-[calc(var(--covered,0px)+0.75rem)]" : "bottom-[calc(env(safe-area-inset-bottom)+5.25rem)]")
+        inSheet ? "shrink-0" : cx("pointer-events-none fixed inset-x-4 z-60 mx-auto max-w-md", low ? "bottom-[calc(var(--covered,0px)+0.75rem)]" : "bottom-[calc(env(safe-area-inset-bottom)+5.25rem)]")
       }
     >
       {notice && (

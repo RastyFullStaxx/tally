@@ -248,7 +248,7 @@ export function EntrySheet({ entry, data, today, back: list }: { entry: Entry; d
               <span className="font-medium">{formatPeso(Math.max(0, (amount ?? 0) - inShares))}</span>
             </p>
             {shares.map((p) => (
-              <div key={p.key} className="flex items-center gap-2">
+              <div key={p.key} className="flex flex-wrap items-center gap-2">
                 <input
                   aria-label="Name"
                   list={`${form}-names`}
@@ -256,14 +256,14 @@ export function EntrySheet({ entry, data, today, back: list }: { entry: Entry; d
                   placeholder="Name"
                   autoComplete="off"
                   onChange={(e) => setPeople(people.map((x) => (x.key === p.key ? { ...x, name: e.target.value } : x)))}
-                  className="h-11 min-w-0 flex-1 rounded-control bg-press px-3"
+                  className="h-11 min-w-0 flex-[1_1_6rem] rounded-control bg-press px-3"
                 />
                 <PesoField
                   label={`Amount for ${p.name || "this person"}`}
                   value={p.text ?? pesosText(each)}
                   placeholder={formatPeso(each).slice(1)}
                   onChange={(e) => typeShare(p, e.target.value)}
-                  className="w-32 min-w-0"
+                  className="flex-[1_1_5rem]"
                 />
                 <IconButton label={`Remove ${p.name || "this person"}`} onClick={() => setPeople(people.filter((x) => x.key !== p.key))} className="-mx-1.5">
                   <CloseIcon />

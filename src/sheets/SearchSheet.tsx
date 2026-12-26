@@ -18,7 +18,7 @@ import { canFile } from "@/lib/several"
 import { CategoryList } from "@/sheets/CategoryList"
 import { Frame, openFrom } from "@/sheets/Frame"
 import { DayPicker } from "@/sheets/PickSheets"
-import { clearSearches, recentSearches, rememberSearch } from "@/store/device"
+import { clearSearches, recentSearches, rememberSearch } from "@/store/lately"
 import { useCategories } from "@/store/notebook"
 
 // Kept while the app runs, so opening a result and coming back finds the same list.

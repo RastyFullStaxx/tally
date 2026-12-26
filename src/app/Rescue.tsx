@@ -33,7 +33,7 @@ export class Rescue extends Component<{ children: ReactNode }, { failed: boolean
       <main role="alert" className="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-3 px-6">
         <h1 className="text-title font-semibold">Tally didn't open</h1>
         <p className="text-row text-muted">Your notebook is still on this phone. Don't delete the icon: that would delete it.</p>
-        <button type="button" onClick={() => void tryAgain()} className="mt-2 min-h-12 rounded-control bg-gold px-5 font-semibold text-on-gold">
+        <button type="button" onClick={() => void tryAgain()} className="mt-2 min-h-12 rounded-control bg-gold-fill px-5 font-semibold text-on-gold">
           Try again
         </button>
         <button type="button" onClick={() => void saveCopy()} className="min-h-12 rounded-control bg-press px-5 font-medium">

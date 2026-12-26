@@ -24,7 +24,7 @@ const WHITE = [1, 1, 1]
 
 test("text is at least 4.5 to 1 on every surface, in both themes", () => {
   for (const [name, t] of Object.entries(THEMES)) {
-    const press = (surface: string) => (name === "night" ? over(WHITE, 0.06, rgb(surface)) : over(rgb(t.ink), 0.06, rgb(surface)))
+    const press = (surface: string) => (name === "night" ? over(WHITE, 0.06, rgb(surface)) : over([96 / 255, 70 / 255, 24 / 255], 0.08, rgb(surface)))
     for (const surface of ["bg", "card", "raised"]) {
       for (const ink of ["ink", "muted", "faint", "gold", "mint", "coral", "lime"]) {
         for (const [where, under] of [
@@ -36,7 +36,7 @@ test("text is at least 4.5 to 1 on every surface, in both themes", () => {
         }
       }
     }
-    assert.ok(contrast(rgb(t["on-gold"]), rgb(t.gold)) >= 4.5, `${name}: a gold button's label`)
+    assert.ok(contrast(rgb(t["on-gold"]), rgb(t["gold-fill"])) >= 4.5, `${name}: a gold button's label`)
     // The heatmap's strongest shade still carries its numbers.
     assert.ok(contrast(rgb(t.ink), over(rgb(t.heat), 0.42, rgb(t.card))) >= 4.5, `${name}: the heatmap`)
   }
@@ -63,6 +63,13 @@ test("the chosen option of a few stands out from its track, and carries its labe
   const track = over(WHITE, 0.06, rgb(night.card))
   assert.ok(contrast(rgb(night.chosen), track) >= 1.6, `${contrast(rgb(night.chosen), track).toFixed(2)} on the night track`)
   for (const [name, t] of Object.entries({ night, paper })) assert.ok(contrast(rgb(t.ink), rgb(t.chosen)) >= 4.5, name)
+})
+
+test("a switch reads the same way in both themes: its knob stands out, on and off", () => {
+  for (const [name, t] of Object.entries(THEMES)) {
+    assert.ok(contrast(rgb(t.knob), rgb(t.off)) >= 3, `${name}: off`)
+    assert.ok(contrast(rgb(t["on-gold"]), rgb(t["gold-fill"])) >= 3, `${name}: on`)
+  }
 })
 
 test("marks and category colours are at least 3 to 1 on a card", () => {

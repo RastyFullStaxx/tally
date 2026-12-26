@@ -1,6 +1,5 @@
-// Small choices that belong to this phone and stay out of backups: theme, whether the cat moves, recent searches, when
-// the last backup was made. Blocked storage means the choice lasts until the app closes, which is harmless.
-import { readEntry, type Entry } from "@/lib/model"
+// Small choices that belong to this phone and stay out of backups: theme, whether the cat moves, when the last
+// backup was made. What only the sheets remember is in `lately.ts`. Blocked storage means the choice lasts until the app closes, which is harmless.
 import type { Theme } from "@/lib/theme"
 
 function read(key: string): string | null {
@@ -11,7 +10,7 @@ function read(key: string): string | null {
   }
 }
 
-function write(key: string, value: string) {
+export function write(key: string, value: string) {
   try {
     localStorage.setItem(key, value)
   } catch {
@@ -19,7 +18,7 @@ function write(key: string, value: string) {
   }
 }
 
-function readJson<T>(key: string, fallback: T): T {
+export function readJson<T>(key: string, fallback: T): T {
   try {
     return (JSON.parse(read(key) ?? "null") as T) ?? fallback
   } catch {
@@ -36,39 +35,10 @@ export const saveCatMoves = (on: boolean) => write("tally:animate-mascot", on ? 
 export const helpSeen = () => read("tally:help-seen") !== null
 export const markHelpSeen = () => write("tally:help-seen", "1")
 
-const RECENT = 6
-export const recentSearches = () => readJson<string[]>("tally:searches", [])
-export const clearSearches = () => write("tally:searches", "[]")
-export function rememberSearch(query: string) {
-  const text = query.trim()
-  if (text.length < 2) return
-  write("tally:searches", JSON.stringify([text, ...recentSearches().filter((q) => q.toLowerCase() !== text.toLowerCase())].slice(0, RECENT)))
-}
-
 /** The last backup made from this phone: when, and how many entries it held. */
 export type LastBackup = { at: number; entries: number }
 export const lastBackup = () => readJson<LastBackup | null>("tally:last-backup", null)
 export const saveLastBackup = (b: LastBackup | null) => write("tally:last-backup", JSON.stringify(b))
-
-/**
- * Entries deleted on this phone, whole and newest first. The daily versions don't have one that was typed and
- * deleted on the same day. They stay out of the notebook and its backups: what you deleted shouldn't travel with it.
- */
-export type Deleted = { at: number; entry: Entry }
-const BIN = 300
-const BIN_DAYS = 14
-const deleted = () => readJson<Deleted[]>("tally:deleted", [])
-/** The ones young enough to show. A time ahead of now was written by a wrong clock, so it counts as just now. */
-export const recentlyDeleted = (now = Date.now()) =>
-  deleted().flatMap(({ at, entry }) => {
-    const known = readEntry(entry)
-    return known && at > now - BIN_DAYS * 86_400_000 ? [{ at: Math.min(at, now), entry: known }] : []
-  })
-// Old ones only make room for new ones here: going by a clock that's wrong today would empty the list for good.
-export function rememberDeleted(gone: readonly Entry[], now = Date.now()) {
-  const ids = new Set(gone.map((e) => e.id))
-  write("tally:deleted", JSON.stringify([...gone.map((entry) => ({ at: now, entry })), ...deleted().filter((d) => !ids.has(d.entry?.id))].slice(0, BIN)))
-}
 
 /** Reminders put off, by name, until a time. */
 export const snoozed = (name: string, now = Date.now()) => (readJson<Record<string, number>>("tally:snoozed", {})[name] ?? 0) > now

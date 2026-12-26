@@ -53,17 +53,6 @@ export function carryInto(data: Data, month: string): number {
   return carried
 }
 
-/** What the month before left behind, before anyone decides what to do with it. Null when it can't be known. */
-export function leftFrom(data: Data, month: string): number | null {
-  const book = bookOf(data.entries)
-  const before = shiftMonth(month, -1)
-  const had = budgetFor(data, before)
-  if (!had || !book.months.has(before)) return null
-  const left = had.amount + carryInto(data, before) - monthBook(book, before).spent - keptFor(data, before, `${month}-01`)
-  // A first month that had a whole month's budget for its last days.
-  return left > 0 && beganLate(firstDay(data), before) && had.amount === budgetFor(data, month)?.amount ? null : left
-}
-
 export type LimitRow = { category: string | null; limit: number; spent: number; left: number } // null: everything else
 
 export type BudgetPlan = {

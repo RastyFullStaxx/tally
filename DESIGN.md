@@ -61,14 +61,15 @@ Tailwind's own colours, sizes, corners and shadows are switched off, so a value 
 
 ## Colour
 
-| Token   | Means                                         | Never               |
-| ------- | --------------------------------------------- | ------------------- |
-| `gold`  | Something you can do, and today               | A figure, a warning |
-| `spent` | Your spending, in bars and lines              | Text                |
-| `coral` | Really over, late, or about to lose something | "A bit ahead"       |
-| `mint`  | Money in, money back, under budget            | Decoration          |
-| `lime`  | Savings                                       | Anything else       |
-| `cat-*` | A category                                    | Status              |
+| Token       | Means                                                                                                              | Never               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| `gold`      | Something you can do, and today                                                                                    | A figure, a warning |
+| `gold-fill` | What's gold all over, with `on-gold` on it. On paper it's lighter than `gold`, which has to be dark enough to read | Text, lines         |
+| `spent`     | Your spending, in bars and lines                                                                                   | Text                |
+| `coral`     | Really over, late, or about to lose something                                                                      | "A bit ahead"       |
+| `mint`      | Money in, money back, under budget                                                                                 | Decoration          |
+| `lime`      | Savings                                                                                                            | Anything else       |
+| `cat-*`     | A category                                                                                                         | Status              |
 
 `chosen` is the picked option of a few, and has to stand out from its track at a glance: it decides whether money counts as
 spending.
@@ -76,7 +77,8 @@ spending.
 A bar on a track is a part of a whole, so its length and the share beside it always agree. A bar that only compares has no
 track. The gold tick is an even pace, and only for spending that can have one: bills come when they come.
 
-Over a limit is striped as well as coral, and says "over": colour never carries meaning alone. Text is at least 4.5:1 on
+Past a limit the bar is all that was spent: the limit in its own colour, a gap, and the rest striped, so ₱133 over never looks
+like ₱24,000 over. Over a limit is striped as well as coral, and says "over": colour never carries meaning alone. Text is at least 4.5:1 on
 every surface in both themes, marks at least 3:1.
 
 The category hues were checked for colour blindness in the order of `EXPENSES` in `src/lib/model.ts`, on the card
@@ -117,8 +119,13 @@ Modelled in Blender from `scripts/art`, rendered to WebP by `npm run art`. One c
 
 - One cat per screen, plus the small face in the header. None beside a routine figure. On Insights it's the one saying the
   sentence.
+- It always sits on something: the page's top line, the line under the sentence, the budget's bar.
 - Moments, not decoration: an empty page, a month closed, a goal, a search with no result, a backup.
 - The cat is never sad or judging. When money is tight it's kind.
+- On Today each line's object stands in the margin, 26px, and the category's name beside the line is plain text: one mark for each is
+  enough. Elsewhere a date stands there, and the name is the coloured chip. Money lent or owed has no object.
+- A day closes like a ledger: tally marks for its lines and a double rule under what was spent. They count that day and compare it
+  with nothing.
 - Objects stand for a category or a savings goal, and their name is always beside them. The 18 to choose from for your own
   are in `scripts/art/keepsakes.py`; each brings its colour (`--cat-*` in `src/index.css`).
 

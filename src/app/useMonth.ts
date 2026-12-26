@@ -26,7 +26,7 @@ export function useMonth(today: string, ahead = 0) {
       title: monthName(month),
       previous: { label: "Previous month", go: () => show(shiftMonth(month, -1)) },
       next: { label: "Next month", go: month < last ? () => show(shiftMonth(month, 1)) : null },
-      home: month === now ? null : { label: "This month", go: () => show(now) },
+      home: month === now ? null : { label: "This month", go: () => show(now), ahead: month > now },
     },
   }
 }

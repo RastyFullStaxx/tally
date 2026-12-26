@@ -94,7 +94,7 @@ export function AskTally({ facts }: { facts: Facts }) {
                 }}
                 className={cx(
                   "relative h-9 shrink-0 pressable rounded-full px-3.5 text-row after:absolute after:inset-x-0 after:-inset-y-1",
-                  q.id === open ? "bg-gold font-medium text-on-gold" : "bg-press"
+                  q.id === open ? "bg-gold-fill font-medium text-on-gold" : "bg-press"
                 )}
               >
                 {q.ask}

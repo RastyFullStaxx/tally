@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from "react"
 import { cx } from "@/lib/cx"
 
 const KIND = {
-  primary: "bg-gold text-on-gold font-semibold",
+  primary: "bg-gold-fill text-on-gold font-semibold",
   quiet: "bg-press text-ink font-medium",
   soft: "bg-press text-gold font-medium",
   plain: "text-gold font-medium active:bg-press",

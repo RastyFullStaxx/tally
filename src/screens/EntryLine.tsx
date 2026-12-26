@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent } from "react"
 
 import { saveMany, saveReading } from "@/app/actions"
-import { CategoryChip } from "@/components/category"
+import { artOf, CategoryChip, MarginArt } from "@/components/category"
 import { DownIcon, ReturnIcon } from "@/components/icons"
 import { keyOf } from "@/lib/categories"
 import { predictCategory, trainCategoryModel } from "@/lib/classifier"
@@ -130,6 +130,7 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
   const payer = many && payerOf(many.map((r) => r.draft))
   const theirs = !many && reading?.kind === "entry" && WHO_PAID.test(text) ? readPaidBy(text, context) : null
   const complete = !!good
+  const art = !many && (good?.kind === "entry" || good?.kind === "later") ? artOf(good.draft, categories, data.goals ?? []) : null
   const usuals = useMemo(() => (complete ? [] : usualLines(entries, today, text)), [entries, today, text, complete])
 
   // Text sent here from elsewhere ("Log it" on a bill), waiting to be checked and saved.
@@ -191,7 +192,8 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
 
   return (
     <form onSubmit={submit}>
-      <div className="flex h-14 items-center gap-2 border-b border-margin pr-3 pl-9">
+      <div className="relative flex h-14 items-center gap-2 border-b border-margin pr-3 pl-[52px]">
+        {art && <MarginArt key={art} art={art} />}
         <input
           ref={input}
           id="entry-line"
@@ -218,14 +220,14 @@ export function EntryLine({ entries, date, today }: { entries: Entry[]; date: st
           disabled={!text.trim()}
           className={cx(
             "flex size-11 shrink-0 pressable items-center justify-center rounded-full transition-[scale,opacity] duration-150",
-            good ? "bg-gold text-on-gold" : "text-faint disabled:opacity-0"
+            good ? "bg-gold-fill text-on-gold" : "text-faint disabled:opacity-0"
           )}
         >
           <ReturnIcon className="size-5" />
         </button>
       </div>
 
-      <div id="line-help" className="flex h-11 items-center gap-2 border-b border-rule pr-3 pl-9">
+      <div id="line-help" className="flex h-11 items-center gap-2 border-b border-rule pr-3 pl-[52px]">
         {hint ? (
           <p role="alert" className="line-clamp-2 text-small text-coral">
             {hint}

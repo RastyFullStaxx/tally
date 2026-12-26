@@ -87,6 +87,6 @@ await sharp(face).resize(144, 144).webp({ quality: 88 }).toFile(path.join(OUT, "
 const small = await sharp(face).resize(560, 560).png({ palette: true, quality: 92 }).toBuffer()
 await writeFile(
   "public/logo.svg",
-  `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><radialGradient id="g" cx="50%" cy="34%" r="80%"><stop offset="0" stop-color="#2b4272"/><stop offset="1" stop-color="#0b1426"/></radialGradient></defs><rect width="512" height="512" fill="url(#g)"/><image x="56" y="66" width="400" height="400" href="data:image/png;base64,${small.toString("base64")}"/></svg>\n`
+  `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><radialGradient id="g" cx="50%" cy="34%" r="80%"><stop offset="0" stop-color="#2b4272"/><stop offset="1" stop-color="#0b1426"/></radialGradient></defs><rect width="512" height="512" fill="url(#g)"/><image x="26" y="52" width="460" height="460" href="data:image/png;base64,${small.toString("base64")}"/></svg>\n`
 )
 console.log(`Packed ${files.length} masters into ${OUT}`)

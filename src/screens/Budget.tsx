@@ -14,9 +14,11 @@ import { Card, CardTitle, RowButton } from "@/components/ui/Card"
 import { Hero } from "@/components/ui/Hero"
 import { payLine } from "@/lib/advice/card"
 import { factsOf, type Facts } from "@/lib/advice/facts"
-import { billId, billWord, comingBills, dueIn, maybeBills } from "@/lib/bills"
+import { billId, billWord, comingBills, maybeBills } from "@/lib/bills"
+import { dueIn } from "@/lib/bills-ahead"
 import { blankDays, total } from "@/lib/book"
-import { budgetFor, budgetPlan, carryable, fromTomorrow, leftFrom, type BudgetPlan, type LimitRow } from "@/lib/budget"
+import { budgetFor, budgetPlan, carryable, fromTomorrow, type BudgetPlan, type LimitRow } from "@/lib/budget"
+import { leftFrom } from "@/lib/set-budget"
 import { cx } from "@/lib/cx"
 import { dayOf, daysBetween, daysIn, localDate, monthName, shiftMonth, shortDate } from "@/lib/dates"
 import { capitalize, count, formatPeso, formatPesoWhole as pesos, roundDown } from "@/lib/format"
@@ -166,36 +168,38 @@ function Left({ plan, current, likely }: { plan: BudgetPlan; current: boolean; l
           : `of ${pesos(available)}. ${pesos(due)} is for ${billWord(due, likely)}, so ${pesos(left - due)} is free to spend`
   return (
     <section className="mb-2 pt-1.5">
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0">
-          <Hero room="66vw" className={over ? "text-coral" : undefined}>
-            {pesos(Math.abs(left))}
-          </Hero>
-          <span className="block text-row">{over ? "over budget" : current ? `left in ${monthName(plan.month)}` : blank.days ? "left by what's written" : "left at the end"}</span>
-        </h2>
-        {current ? (
-          <Button kind="plain" size="small" onClick={() => openSheet({ kind: "budget", month: plan.month })} className="-mr-2">
-            Edit
-          </Button>
-        ) : (
-          <Cat pose={over ? "reassurance" : blank.days ? "thinking" : "celebration"} size={96} className="-mb-9" />
+      <div className={cx(!current && "min-h-22 pr-24")}>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="min-w-0">
+            <Hero room="66vw" className={over ? "text-coral" : undefined}>
+              {pesos(Math.abs(left))}
+            </Hero>
+            <span className="block text-row">{over ? "over budget" : current ? `left in ${monthName(plan.month)}` : blank.days ? "left by what's written" : "left at the end"}</span>
+          </h2>
+          {current && (
+            <Button kind="plain" size="small" onClick={() => openSheet({ kind: "budget", month: plan.month })} className="-mr-3">
+              Edit
+            </Button>
+          )}
+        </div>
+        <p className="text-small text-muted money">{state}</p>
+        {blank.days > 0 && (
+          <p className="text-small text-muted">{current ? `${blank.days} days are blank. What a day can take leaves room for them.` : `${blank.days} days are blank, so it may have cost more.`}</p>
+        )}
+        {carried !== 0 && (
+          <p className="text-small text-muted money">
+            {carried > 0 ? `${pesos(plan.amount)} + ${pesos(carried)} from ${before}` : `${pesos(plan.amount)} less ${pesos(-carried)} overspent in ${before}`}
+          </p>
+        )}
+        {kept > 0 && (
+          <p className="text-small text-muted money">
+            {pesos(kept)} {current ? "is" : "was"} kept for your goals first
+          </p>
         )}
       </div>
-      <p className="text-small text-muted money">{state}</p>
-      {blank.days > 0 && (
-        <p className="text-small text-muted">{current ? `${blank.days} days are blank. What a day can take leaves room for them.` : `${blank.days} days are blank, so it may have cost more.`}</p>
-      )}
-      {carried !== 0 && (
-        <p className="text-small text-muted money">
-          {carried > 0 ? `${pesos(plan.amount)} + ${pesos(carried)} from ${before}` : `${pesos(plan.amount)} less ${pesos(-carried)} overspent in ${before}`}
-        </p>
-      )}
-      {kept > 0 && (
-        <p className="text-small text-muted money">
-          {pesos(kept)} {current ? "is" : "was"} kept for your goals first
-        </p>
-      )}
-      <div className="mt-3 mb-3">
+      <div className="relative mt-3 mb-3">
+        {/* It sits on the bar, however many lines there are beside it. */}
+        {!current && <Cat pose={over ? "reassurance" : blank.days ? "thinking" : "celebration"} size={96} className="absolute right-0 bottom-[calc(100%-3px)]" />}
         <Bar thick label="Spent of the budget" text={`${pesos(spent)} spent of ${pesos(available)}`} value={spent} max={available} ahead={due} mark={current ? plan.pace : undefined} />
       </div>
       {current && !over && (

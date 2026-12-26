@@ -12,7 +12,7 @@ import type { Entry, SavingGoal } from "@/lib/model"
 import type { Draft } from "@/lib/line/reading"
 import { asTheyWere, canFile, fileUnder, moveToDay, namesakes } from "@/lib/several"
 import { withoutBill } from "@/lib/without-bill"
-import { rememberDeleted } from "@/store/device"
+import { rememberDeleted } from "@/store/lately"
 import { change, currentData } from "@/store/notebook"
 import { say, undo } from "@/store/ui"
 

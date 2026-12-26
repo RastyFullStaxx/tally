@@ -5,7 +5,7 @@ import { between, bookOf, total, type Book, type Spend } from "./book.ts"
 import { keyOf } from "./categories.ts"
 import { dayInMonth, dayNumber, dayOf, daysBetween, daysIn, fromDayNumber, monthOf, shiftDay, shiftMonth } from "./dates.ts"
 import { goalNamed, savingsOf } from "./goals.ts"
-import { PER_YEAR, type Cadence, type Data, type Entry, type ExpenseId, type PlannedBill, type SavingGoal } from "./model.ts"
+import type { Cadence, Data, Entry, ExpenseId, PlannedBill, SavingGoal } from "./model.ts"
 import { itemKeys, itemName, nameWords } from "./items.ts"
 import { isMonthName } from "./line/when.ts"
 import { MARKETS, alsoCalled, fold, wordsOf } from "./words.ts"
@@ -505,9 +505,6 @@ export function billsOf(data: Data, today: string): Bill[] {
 /** Tells one bill from another: two you added can share a name. */
 export const billId = (b: Bill) => b.plan?.id ?? b.key
 
-/** What each takes in a month, a weekly one four times and a third. One with a single payment isn't something a month costs. */
-export const aMonth = (bills: readonly Bill[]) => bills.filter((b) => b.left !== 0 && b.times !== 1).map((bill) => ({ bill, amount: (bill.amount * PER_YEAR[bill.every]) / 12 }))
-
 /** What Tally found by itself, sure or not. */
 export const foundBills = (data: Data, today: string): Bill[] => look(data, plansOf(data, today), today)
 
@@ -531,7 +528,7 @@ export const likelyBills = (data: Data, today: string): Bill[] => look(data, pla
 export type Due = { bill: Bill; date: string; amount: number; hand: number; held: number }
 
 /** Payments soonest first, with what goals hold for them taken off, each peso once. */
-function payable(list: readonly { bill: Bill; date: string }[]): Due[] {
+export function payable(list: readonly { bill: Bill; date: string }[]): Due[] {
   const left = new Map<string, number>()
   return [...list]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.bill.amount - a.bill.amount))
@@ -599,15 +596,5 @@ export const billWord = (due: number, likely: number) => (due === likely ? "like
 
 /** Every payment still to come this month. */
 export const dueThisMonth = (bills: readonly Bill[], today: string): Due[] => dueBetween(bills, today, monthEnd(today))
-
-/** Every payment that falls in a later month. Payments due before it count as made, so an installment stops when it should. */
-export function dueIn(bills: readonly Bill[], month: string): Due[] {
-  const list: { bill: Bill; date: string }[] = []
-  for (const bill of bills) {
-    let left = bill.left ?? Infinity
-    for (let k = 0, date = bill.due; left > 0 && monthOf(date) <= month; date = dateAt(bill.every, bill.due, ++k), left--) list.push({ bill, date })
-  }
-  return payable(list).filter((d) => monthOf(d.date) === month)
-}
 
 export const dueTotal = (bills: readonly Bill[], today: string): number => total(dueThisMonth(bills, today))

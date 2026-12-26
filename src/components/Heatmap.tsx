@@ -53,9 +53,9 @@ export function Heatmap({ month, today, selected, quiet = [], onPick }: Props) {
               )}
               style={{ background: `color-mix(in oklab, var(--heat) ${STEPS[shade(everyday[i])]}%, transparent)` }}
             >
-              <span className={cx("text-small", isToday ? "rounded-full bg-gold px-1.5 font-semibold text-on-gold" : amount ? "font-medium" : "text-muted")}>{i + 1}</span>
+              <span className={cx("text-small", isToday ? "rounded-full bg-gold-fill px-1 font-semibold text-on-gold" : amount ? "font-medium" : "text-muted")}>{i + 1}</span>
               <span className="sr-only"> {monthName(month.key)}, </span>
-              <span className="h-3.5 text-tiny money">
+              <span className="h-3.5 text-[length:min(var(--text-tiny),3vw)] leading-[1.27] money">
                 {amount ? formatShort(amount) : quiet.includes(date) ? "0" : ""}
                 <span className="sr-only">{amount || quiet.includes(date) ? " pesos spent" : "nothing logged"}</span>
               </span>

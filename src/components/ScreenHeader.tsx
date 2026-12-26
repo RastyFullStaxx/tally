@@ -11,7 +11,7 @@ type Props = {
   previous: { label: string; go: () => void }
   next: { label: string; go: (() => void) | null }
   /** Back to now, when you're looking at another time. */
-  home?: { label: string; go: () => void } | null
+  home?: { label: string; go: () => void; ahead?: boolean } | null // `ahead` when you're past it, so it's to the left
 }
 
 /**
@@ -23,15 +23,18 @@ export function ScreenHeader({ over, title, previous, next, home }: Props) {
   return (
     <header className="flex items-end px-4 pt-3 pb-2">
       <div className="min-w-0 flex-1">
-        <p className="flex gap-2.5 text-small text-muted">
+        <p className="flex gap-2.5 text-[length:min(var(--text-small),4.8vw)] text-muted">
           <span className="truncate">{over}</span>
           {home && (
             <button
               type="button"
               onClick={() => (home.go(), toTitle())}
-              className="relative z-10 shrink-0 animate-fade font-medium text-gold after:absolute after:-inset-x-2.5 after:-top-5 after:-bottom-1.5 active:opacity-70"
+              aria-label={`Back to ${home.label.toLowerCase()}`}
+              className="relative z-10 flex shrink-0 animate-fade items-center font-medium text-gold after:absolute after:-inset-x-2.5 after:-top-5 after:-bottom-1.5 active:opacity-70"
             >
+              {home.ahead && <LeftIcon className="size-3.5" />}
               {home.label}
+              {!home.ahead && <RightIcon className="size-3.5" />}
             </button>
           )}
         </p>

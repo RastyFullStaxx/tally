@@ -37,9 +37,9 @@ export function Switch({ checked, onChange, children, hint }: { checked: boolean
         <input type="checkbox" {...{ switch: "" }} checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0" />
         <span
           aria-hidden
-          className="absolute inset-0 rounded-full bg-track transition-colors peer-checked:bg-gold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold"
+          className="absolute inset-0 rounded-full bg-off transition-colors peer-checked:bg-gold-fill peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold"
         />
-        <span aria-hidden className="absolute top-0.5 left-0.5 size-6 rounded-full bg-ink transition-transform peer-checked:translate-x-5 peer-checked:bg-on-gold" />
+        <span aria-hidden className="absolute top-0.5 left-0.5 size-6 rounded-full bg-knob transition-transform peer-checked:translate-x-5 peer-checked:bg-on-gold" />
       </span>
     </label>
   )

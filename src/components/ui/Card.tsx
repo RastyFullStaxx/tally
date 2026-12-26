@@ -10,7 +10,7 @@ export function Card({ className, ...props }: ComponentProps<"section">) {
 /** A card's title, with room for one quiet action beside it. A long title takes more lines before the action gives way. */
 export function CardTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="-mt-1 -mr-2 flex min-h-9 flex-wrap items-center justify-between gap-x-2">
+    <div className="-mt-1 -mr-3 flex min-h-9 flex-wrap items-center justify-between gap-x-2">
       <h2 className="min-w-0 flex-[1_1_4rem] text-row font-semibold">{children}</h2>
       {action}
     </div>

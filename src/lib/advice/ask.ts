@@ -1,6 +1,7 @@
 // Questions a person would ask someone who knows their money, answered from the notebook with the sums shown. Only the ones
 // it can answer today are offered, so an answer is never "not enough data".
-import { aMonth, billsOf, billWord, comingBills, dateAt, dueBetween } from "../bills.ts"
+import { billsOf, billWord, comingBills, dateAt, dueBetween } from "../bills.ts"
+import { aMonth } from "../bills-ahead.ts"
 import { between, total, type Spend } from "../book.ts"
 import { dayOf, daysBetween, longDate, monthName, shiftDay, shiftMonth, shortDate } from "../dates.ts"
 import { completeness, ENOUGH_DAYS, forecastMonth, MOST_DAYS } from "../forecast.ts"

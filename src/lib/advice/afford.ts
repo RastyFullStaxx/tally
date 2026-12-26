@@ -1,5 +1,6 @@
 // "Can I afford it?" One price against the budget, the cash you've said you have, and the goal, with the sums shown.
-import { comingBills, dueBetween, dueIn } from "../bills.ts"
+import { comingBills, dueBetween } from "../bills.ts"
+import { dueIn } from "../bills-ahead.ts"
 import { total } from "../book.ts"
 import { budgetPlan } from "../budget.ts"
 import { daysBetween, monthName, shiftDay, shiftMonth } from "../dates.ts"
