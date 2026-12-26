@@ -147,21 +147,30 @@ await flow("typing a line saves it, and it's there after a restart", null, async
   await page.getByRole("listitem").getByText("jollibee").waitFor()
 })
 
-await flow("the first launch shows how it works, once", null, async (page) => {
+await flow("the first launch shows how it works, once, and the way to the Home Screen before the first line", null, async (page) => {
   await sheet(page).getByText("Type it like a note").waitFor()
-  // Only what a first line needs, with the way in on the first screen. The rest is one tap away.
+  // Only what a first line needs. What's typed in a tab stays in the tab, so the icon comes first.
   assert.equal(await sheet(page).getByText("Lend and borrow").count(), 0)
-  const start = sheet(page).getByRole("button", { name: "Start writing" })
+  const install = sheet(page).getByRole("button", { name: "Put it on your home screen" })
   await page.waitForTimeout(500)
-  const box = await start.boundingBox()
-  assert.ok(box.y + box.height <= page.viewportSize().height, "Start writing is in view")
-  await sheet(page).getByRole("button", { name: "More ways to write" }).click()
-  await sheet(page).getByText("Lend and borrow").waitFor()
-  await start.click()
+  const box = await install.boundingBox()
+  assert.ok(box.y + box.height <= page.viewportSize().height, "the way there is in view")
+  await sheet(page).getByRole("button", { name: "Try it here first" }).click()
   await sheet(page).waitFor({ state: "detached" })
+  assert.ok(await line(page).evaluate((e) => e === document.activeElement), "ready to type")
   await page.reload()
   await page.waitForTimeout(600)
   assert.equal(await sheet(page).count(), 0)
+}, { first: true }) // prettier-ignore
+
+await flow("the first launch of the installed app goes straight to writing", null, async (page) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  await page.evaluate(() => localStorage.removeItem("tally:help-seen"))
+  await page.reload()
+  await sheet(page).getByRole("button", { name: "More ways to write" }).click()
+  await sheet(page).getByText("Lend and borrow").waitFor()
+  await sheet(page).getByRole("button", { name: "Start writing" }).click()
+  await sheet(page).waitFor({ state: "detached" })
 }, { first: true }) // prettier-ignore
 
 await flow("a wiped first copy comes back from the second one", coffees, async (page) => {
@@ -649,6 +658,7 @@ await flow(
     await page.getByRole("button", { name: "Change January's budget" }).click()
     await sheet(page).getByLabel("Budget for the month in pesos").fill("12000")
     await sheet(page).getByRole("button", { name: "Save" }).click()
+    await sheet(page).waitFor({ state: "detached" })
     await page.getByText("₱12,000", { exact: true }).waitFor()
     const { budgets } = await stored(page)
     assert.deepEqual([budgets["2027-01"].amount, budgets["2026-12"], budgets["2026-11"].amount], [1200000, undefined, 1000000], "December keeps its own")
