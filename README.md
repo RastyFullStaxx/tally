@@ -72,7 +72,7 @@ Two copies on the phone, and a daily snapshot for two weeks. If one copy loses s
 in Settings for two weeks. Neither copy survives a lost phone or a deleted icon, so **make a backup**: tap the cat, then Back up. Restoring adds what's
 missing, says first what else it changes, and never removes anything.
 
-On an iPhone, use Tally from its Home Screen icon. A Safari tab keeps its own separate notebook, which Safari may clear. It needs iOS 16.4 or later.
+On an iPhone, use Tally from its Home Screen icon. A browser tab, or a chat app's own browser, keeps a separate notebook, which may be cleared. It needs iOS 16.4 or later.
 
 ## Developing
 

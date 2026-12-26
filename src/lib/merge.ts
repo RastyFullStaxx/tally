@@ -336,7 +336,8 @@ export function readData(x: unknown): { data: Data; skipped: number } | null {
         typeof p.every === "string" &&
         Object.hasOwn(CADENCES, p.every) &&
         isDay(p.from) &&
-        (p.times === undefined || isAmountLike(p.times)) &&
+        // The form stops at 600 too: a bill with millions of payments takes the screens down.
+        (p.times === undefined || (isAmountLike(p.times) && p.times <= 600)) &&
         (p.item === undefined || typeof p.item === "string") &&
         time(p.at) !== null
     )

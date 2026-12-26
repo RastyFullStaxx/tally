@@ -44,6 +44,11 @@ How that can happen on an iPhone:
 
 ## Consequences
 
+- **A restore can be taken back** for ten seconds (`src/lib/back-to.ts`). The second copy has what the file brought by then, so everything is
+  put back as a change of its own, later than the file's. A file that was restored counts as the last backup, up to the day it was made.
+- **When the app can't be drawn at all** there's one more screen (`src/app/Rescue.tsx`) that uses nothing of the notebook's code: it hands over
+  the stored text, which Restore reads, and takes a waiting update before it reloads, because a reload alone never does.
+- **The backup is plain text.** A password would lose the notebook with it, so the button says to keep the file where only you can open it.
 - Neither copy survives deleting the icon or losing the phone. Only the file does, or sign-in later (ADR 0008).
 - The stored shape grew by optional fields. An older build opens it and keeps what it doesn't know. Version 2.0.0 itself didn't yet.
 - A copy with one budget for every month gets it written under its first month when it's read.

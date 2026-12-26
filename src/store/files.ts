@@ -2,17 +2,18 @@
 import { localDate } from "@/lib/dates"
 import { categoriesOf } from "@/lib/categories"
 import { restoreBackup, summarize, toBackup, toCsv, type Restore } from "@/lib/backup"
+import { count } from "@/lib/format"
 import type { Data } from "@/lib/model"
 import { saveLastBackup } from "@/store/device"
 
-/** Hands a file to the share sheet (Save to Files on iPhone), or downloads it. False when you closed the sheet. */
-async function shareFile(file: File): Promise<boolean> {
+/** Hands a file to the share sheet (Save to Files on iPhone), or downloads it where a phone won't share one. Null when you closed the sheet. */
+async function shareFile(file: File): Promise<"shared" | "downloaded" | null> {
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] })
-      return true
+      return "shared"
     } catch (error) {
-      if ((error as Error).name === "AbortError") return false
+      if ((error as Error).name === "AbortError") return null
     }
   }
   const url = URL.createObjectURL(file)
@@ -21,7 +22,7 @@ async function shareFile(file: File): Promise<boolean> {
   link.download = file.name
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
-  return true
+  return "downloaded"
 }
 
 /** Saves a backup file and says what's in it. An empty notebook makes no file. */
@@ -29,10 +30,11 @@ export async function exportBackup(data: Data): Promise<string | null> {
   const text = toBackup(data)
   if (!text) return "This copy of Tally is empty, so there's nothing to back up. If you use Tally from another icon or browser, back up from there."
   const { entries } = summarize(data)
-  const done = await shareFile(new File([text], `tally-backup-${localDate()}.json`, { type: "application/json" }))
-  if (!done) return null
+  // The number tells two files of one day apart, where a phone's picker shows only their names.
+  const went = await shareFile(new File([text], `tally-backup-${localDate()}-${entries}-${entries === 1 ? "entry" : "entries"}.json`, { type: "application/json" }))
+  if (!went) return null
   saveLastBackup({ at: Date.now(), entries })
-  return `Backed up ${entries.toLocaleString("en")} ${entries === 1 ? "entry" : "entries"}.`
+  return went === "shared" ? `Backed up ${count(entries, "entry", "entries")}.` : "Saved in your downloads. Keep a copy off this phone too."
 }
 
 /** The notebook copies that couldn't be read, as they were, for someone who can repair them. */
@@ -46,7 +48,8 @@ export async function readBackup(file: File, current: Data): Promise<Restore> {
   try {
     parsed = JSON.parse(await file.text())
   } catch {
-    throw new Error("That file isn't a Tally backup.")
+    // Also a whole backup that's still in iCloud, or one that was cut off on its way.
+    throw new Error("Tally couldn't read that file. If it's your backup, download it again and try once more.")
   }
   return restoreBackup(current, parsed)
 }

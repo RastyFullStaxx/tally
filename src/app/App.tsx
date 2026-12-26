@@ -2,6 +2,7 @@ import { Component, Suspense, useEffect, useState, type ReactNode } from "react"
 
 import { Banners } from "@/app/Banners"
 import { later, loadScreens, loadSheets, preloadWhenIdle } from "@/app/chunks"
+import { tryAgain } from "@/app/updates"
 import { useKeyboard } from "@/app/useKeyboard"
 import { useToday } from "@/app/useToday"
 import { Heard, NoticeBar } from "@/components/NoticeBar"
@@ -45,7 +46,7 @@ class Boundary extends Component<{ children: ReactNode; onFail?: () => void }, {
         <p className="text-body font-semibold">This part didn't open</p>
         <p className="mt-0.5 text-row text-muted">Your entries are safe.</p>
         {/* Browsers remember a failed module for the life of the page, so only a reload retries it. */}
-        <Button size="small" className="mt-3" onClick={() => location.reload()}>
+        <Button size="small" className="mt-3" onClick={() => void tryAgain()}>
           Try again
         </Button>
       </div>
@@ -57,7 +58,7 @@ class Boundary extends Component<{ children: ReactNode; onFail?: () => void }, {
 function sheetFailed() {
   closeSheet()
   forgetSheet()
-  say("This part didn't open. Your entries are safe.", { label: "Try again", run: () => location.reload() }, 10_000)
+  say("This part didn't open. Your entries are safe.", { label: "Try again", run: () => void tryAgain() }, 10_000)
 }
 
 export function App() {

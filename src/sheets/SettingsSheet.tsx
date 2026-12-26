@@ -7,6 +7,7 @@ import { AlertIcon, RightIcon, WalletIcon } from "@/components/icons"
 import { BulbIcon, DownloadIcon, HistoryIcon, PhoneIcon, QuestionIcon, ReceiptIcon, RefreshIcon, TableIcon, TagIcon, TargetIcon, TrashIcon, UploadIcon } from "@/components/icons-more"
 import { Button } from "@/components/ui/Button"
 import { Segments, Switch } from "@/components/ui/Choice"
+import { backTo } from "@/lib/back-to"
 import { bringBack, goneFrom, inWords, summarize, type Restore } from "@/lib/backup"
 import { cx } from "@/lib/cx"
 import { fullDate, localDate, monthOf, shortDate } from "@/lib/dates"
@@ -16,11 +17,11 @@ import { merge, readData } from "@/lib/merge"
 import type { Data } from "@/lib/model"
 import { switchTheme, type Theme } from "@/lib/theme"
 import { Frame } from "@/sheets/Frame"
-import { catMoves, lastBackup, recentlyDeleted, saveCatMoves, saveTheme, savedTheme } from "@/store/device"
+import { catMoves, lastBackup, recentlyDeleted, saveCatMoves, saveLastBackup, saveTheme, savedTheme } from "@/store/device"
 import { exportCsv, exportUnreadable, readBackup } from "@/store/files"
 import { readSnapshots, type Snapshot } from "@/store/mirror"
 import { change, currentData, dropAside, useNotebook } from "@/store/notebook"
-import { closeSheet, openSheet, say } from "@/store/ui"
+import { closeSheet, hush, openSheet, say } from "@/store/ui"
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -111,17 +112,17 @@ export function SettingsSheet({ data }: { data: Data }) {
               ? "Not saved: storage is full or blocked."
               : last
                 ? `Last backup ${shortDate(localDate(new Date(last.at)))}, ${count(last.entries, "entry", "entries")}.`
-                : "No backup made from this phone yet."}
+                : "Only on this phone, with no backup yet. A lost phone or a deleted icon takes it all."}
             {kept === false && " The phone may clear this to make room, so keep a backup."}
             {fill > 0.5 && ` Storage ${Math.round(fill * 100)}% full.`}
           </p>
         </div>
-        <Item icon={UploadIcon} label="Back up" detail="A file for Files, Drive or a chat with yourself" onClick={() => void exportAll().then(() => setLast(lastBackup()))} />
+        <Item icon={UploadIcon} label="Back up" detail="Keep it off this phone, where only you can open it: iCloud or Drive" onClick={() => void exportAll().then(() => setLast(lastBackup()))} />
         <Item icon={DownloadIcon} label="Restore a backup" detail="Adds what's missing, and says what it changes" onClick={() => file.current?.click()} />
         {aside && <Unreadable text={aside} />}
         <Deleted data={data} />
         {snapshots.length > 0 && <Snapshots all={snapshots} data={data} />}
-        <Item icon={TableIcon} label="Export for spreadsheets" onClick={() => void exportCsv(data)} />
+        <Item icon={TableIcon} label="Export for spreadsheets" detail="A copy to read. Tally can't restore from it" onClick={() => void exportCsv(data)} />
       </Group>
       <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ""))} />
 
@@ -204,8 +205,9 @@ function Versions({ all, data }: { all: Snapshot[]; data: Data }) {
             size="small"
             aria-label={`Bring back what's missing from ${shortDate(s.day)}`}
             onClick={() => {
+              const before = currentData()
               change((d) => bringBack(d, readData(s.data)!.data, Date.now()))
-              say(`Brought back ${missing}.`)
+              say(`Brought back ${missing}.`, { label: "Undo", run: () => (change((d) => backTo(d, before, Date.now())), hush()) })
             }}
           >
             Bring back
@@ -261,7 +263,7 @@ function Unreadable({ text }: { text: string }) {
         icon={AlertIcon}
         label="Save the unreadable copy"
         detail="A notebook Tally couldn't open. Its file may still be repaired"
-        onClick={async () => setHanded((await exportUnreadable(text)) || handed)}
+        onClick={async () => setHanded(!!(await exportUnreadable(text)) || handed)}
       />
       {handed && <Item icon={TrashIcon} label="Remove the unreadable copy" detail="Once its file is somewhere safe" onClick={drop} end={<span />} />}
     </>
@@ -278,10 +280,14 @@ export function RestoreSheet({ restore, from }: { restore: Restore; from: string
   const removed = listed(inWords(gone))
   const brings = added > 0 || updated > 0 || also.length > 0 || unreadable > 0
   const run = () => {
+    const [before, last] = [currentData(), lastBackup()]
     change((d) => {
       const merged = merge(d, restore.data)
       return all ? bringBack(merged, restore.file, Date.now()) : merged
     })
+    // The file in hand is a backup of what's here now, up to the day it was made.
+    const made = restore.made && restore.made.at <= Date.now() && restore.made.at > (last?.at ?? 0) ? restore.made : null
+    if (made) saveLastBackup(made)
     closeSheet()
     const n = added + (all ? gone.entries.length : 0)
     const brought = [
@@ -291,7 +297,12 @@ export function RestoreSheet({ restore, from }: { restore: Restore; from: string
       ...(all ? inWords({ ...gone, entries: [] }) : []),
       ...(unreadable > 0 ? [`${count(unreadable, "line")} Tally can't read yet`] : []),
     ]
-    say(`Restored ${listed(brought)}.`)
+    const undo = () => {
+      change((d) => backTo(d, before, Date.now()))
+      if (made) saveLastBackup(last)
+      hush()
+    }
+    say(`Restored ${listed(brought)}.`, { label: "Undo", run: undo }, 10_000)
   }
   return (
     <Frame title="Restore a backup">

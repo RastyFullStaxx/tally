@@ -46,7 +46,7 @@ src/
 | `advice/` | `facts.ts` works everything out once; `safety.ts`, `saving.ts` and `habits.ts` turn it into cards, `rules.ts` picks which show; `afford.ts` and `ask.ts` answer questions; `sources.ts` holds official rules with an end date (ADR 0011, 0012) |
 | `news.ts` | Checks the list again, and picks the three that matter to this notebook |
 | `search.ts` | Words, amounts, dates and typos over an index |
-| `ledger.ts`, `own-categories.ts`, `several.ts`, `merge.ts`, `backup.ts` | Changes, those to your own categories and to several entries at once, merging two copies, files in and out (ADR 0004) |
+| `ledger.ts`, `own-categories.ts`, `several.ts`, `merge.ts`, `backup.ts`, `back-to.ts` | Changes, those to your own categories and to several entries at once, merging two copies, files in and out, and taking a restore back (ADR 0004) |
 
 ## Rules that keep it easy to change
 

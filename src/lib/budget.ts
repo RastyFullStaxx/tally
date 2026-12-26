@@ -35,8 +35,10 @@ export function setBudget(data: Data, month: string, amount: number, limits: Bud
   return { ...data, budget: budgets[Object.keys(budgets).reduce((a, b) => (b > a ? b : a))].amount, budgets }
 }
 
+/** The first day written down: with a line on it, or marked as one with nothing spent. */
+const firstDay = (data: Pick<Data, "entries" | "quiet">) => [bookOf(data.entries).first, data.quiet?.[0]].filter((d) => typeof d === "string").sort().at(0) // prettier-ignore
 /** Whether the notebook began in this month, more than a week into it: what came before was spent, and nobody wrote it down. */
-const beganLate = (first: string | null, month: string) => !!first && monthOf(first) === month && dayOf(first) > 7
+const beganLate = (first: string | undefined, month: string) => !!first && monthOf(first) === month && dayOf(first) > 7
 
 /**
  * What a first budget comes to in the month it's set in, when that's when the notebook began: the part for the days from then
@@ -44,7 +46,7 @@ const beganLate = (first: string | null, month: string) => !!first && monthOf(fi
  * leave something over on the 1st that nobody has. Null when the month gets all of it.
  */
 export function firstShare(data: Data, month: string, amount: number, today: string): number | null {
-  const first = bookOf(data.entries).first ?? today
+  const first = firstDay(data) ?? today
   if (data.budgets || data.budget > 0 || month !== monthOf(today) || !beganLate(first, month)) return null
   return Math.round((amount * (daysIn(month) - dayOf(first) + 1)) / daysIn(month) / 10000) * 10000
 }
@@ -87,7 +89,7 @@ export function leftFrom(data: Data, month: string): number | null {
   if (!had || !book.months.has(before)) return null
   const left = had.amount + carryInto(data, before) - monthBook(book, before).spent - keptFor(data, before, `${month}-01`)
   // A first month that had a whole month's budget for its last days.
-  return left > 0 && beganLate(book.first, before) && had.amount === budgetFor(data, month)?.amount ? null : left
+  return left > 0 && beganLate(firstDay(data), before) && had.amount === budgetFor(data, month)?.amount ? null : left
 }
 
 export type LimitRow = { category: string | null; limit: number; spent: number; left: number } // null: everything else
@@ -177,7 +179,8 @@ export function budgetPlan(data: Data, month: string, today: string, due = 0): B
   const daysLeft = current ? days - day + 1 : 0
   const { bills } = m
   // Even spending starts with the notebook.
-  const before = beganLate(book.first, month) ? Math.min(dayOf(book.first!), day) - 1 : 0
+  const first = firstDay(data)
+  const before = beganLate(first, month) ? Math.min(dayOf(first!), day) - 1 : 0
   const spentToday = current ? everyday(between(m.spends, today, today)) : 0
   const blank = current ? forgotten(data, today) : { days: day && available > m.spent ? blankDays(data, month) : 0, cost: 0 }
   const limits: LimitRow[] = []

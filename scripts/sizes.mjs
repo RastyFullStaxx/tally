@@ -10,7 +10,7 @@ const PARTS = {
   // part grows with every way of writing it understands. What only the sheets and other screens use belongs in the rest.
   "to open": { most: 134, files: files.filter((f) => /^index-.*\.js$/.test(f)) },
   // Budget, Insights, the sheets and what they share, fetched once the phone is idle.
-  "the rest": { most: 112, files: files.filter((f) => f.endsWith(".js") && !f.startsWith("index-")) },
+  "the rest": { most: 118, files: files.filter((f) => f.endsWith(".js") && !f.startsWith("index-")) },
   styles: { most: 12, files: files.filter((f) => f.endsWith(".css")) },
 }
 let failed = false

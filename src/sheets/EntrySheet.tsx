@@ -116,7 +116,7 @@ export function EntrySheet({ entry, data, today }: { entry: Entry; data: Data; t
         <Segments label="Kind" value={kind} options={KINDS} onChange={(k) => (setKind(k), setBack(false), setPot(k === first ? was : null), setFrom(""))} />
 
         <div className="flex flex-wrap gap-2">
-          <Field label="What it was" value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" enterKeyHint="done" className="flex-[1_1_7rem]" />
+          <Field label="What it was" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} autoComplete="off" enterKeyHint="done" className="flex-[1_1_7rem]" />
           <Field label="Day" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className="w-37 shrink-0" />
         </div>
 

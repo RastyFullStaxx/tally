@@ -1,5 +1,6 @@
 // What saving a line does. Ids and clock readings are made here, away from rendering, and every change that can be undone
 // says so with an Undo. What the sheets change is in `edits.ts`, which comes with them.
+import { tryAgain } from "@/app/updates"
 import { alreadyDue, keptFor, mayHavePaid } from "@/lib/bills"
 import { bookOf } from "@/lib/book"
 import { localDate, fullDate, longDate } from "@/lib/dates"
@@ -156,7 +157,9 @@ export const worthBackingUp = () => bookOf(currentData().entries).size >= 20
 
 /** Hands over a backup file and says what's in it. */
 export async function exportAll() {
-  const { exportBackup } = await import("@/store/files")
+  const files = await import("@/store/files").catch(() => null)
+  if (!files) return say("This part didn't open. Your entries are safe.", { label: "Try again", run: () => void tryAgain() }, 10_000)
+  const { exportBackup } = files
   const said = await exportBackup(currentData())
   if (said) say(said)
 }

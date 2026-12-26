@@ -48,7 +48,7 @@ export function rememberSearch(query: string) {
 /** The last backup made from this phone: when, and how many entries it held. */
 export type LastBackup = { at: number; entries: number }
 export const lastBackup = () => readJson<LastBackup | null>("tally:last-backup", null)
-export const saveLastBackup = (b: LastBackup) => write("tally:last-backup", JSON.stringify(b))
+export const saveLastBackup = (b: LastBackup | null) => write("tally:last-backup", JSON.stringify(b))
 
 /**
  * Entries deleted on this phone, whole and newest first. The daily versions don't have one that was typed and
@@ -75,6 +75,19 @@ export const snoozed = (name: string, now = Date.now()) => (readJson<Record<stri
 export const snooze = (name: string, days: number, now = Date.now()) =>
   write("tally:snoozed", JSON.stringify({ ...readJson<Record<string, number>>("tally:snoozed", {}), [name]: now + days * 86_400_000 }))
 
+/**
+ * What was written with the clock ahead, put right at launch: a last backup from tomorrow is one from now, and nothing is put
+ * off for longer than a reminder can be. Otherwise a wrong date silences the reminder until that date comes.
+ */
+export function checkClock(now = Date.now()) {
+  const last = lastBackup()
+  if (last && last.at > now) saveLastBackup({ ...last, at: now })
+  const until = Object.entries(readJson<Record<string, number>>("tally:snoozed", {}))
+  if (until.some(([, at]) => at > now + LONGEST)) write("tally:snoozed", JSON.stringify(Object.fromEntries(until.map(([name, at]) => [name, Math.min(at, now + LONGEST)]))))
+}
+/** The longest a reminder is put off. */
+const LONGEST = 7 * 86_400_000
+
 /** The line being typed and the past day it's for, so a reload doesn't lose it: taking an update reloads every window. */
 type HalfTyped = { text: string; day: string | null }
 export function halfTyped(): HalfTyped | null {
@@ -92,6 +105,12 @@ export function keepHalfTyped(line: HalfTyped) {
     // Then it's lost, as any page's fields are.
   }
 }
+
+/**
+ * Whether Tally is open inside another app, a chat's own browser. What's typed stays there, and such a browser has no way to
+ * the Home Screen. On an iPhone the installed app doesn't call itself Safari either, so that's asked first.
+ */
+export const isInsideAnotherApp = (agent = navigator.userAgent) => /FBAN|FBAV|FB_IAB|Instagram|; wv\)/.test(agent) || (isIPhone() && !isInstalled() && !/Safari\//.test(agent))
 
 /** Whether this is the Home Screen app. A browser tab on an iPhone keeps a separate notebook that Safari may clear. */
 export const isInstalled = () => matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true

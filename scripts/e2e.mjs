@@ -25,10 +25,10 @@ const NOW = "2026-12-10T10:30:00+08:00"
 const failures = []
 
 /** Each flow gets a fresh phone: its own storage, with the first-launch help already seen unless asked for. */
-async function flow(name, seed, run, { first = false, worker = false } = {}) {
+async function flow(name, seed, run, { first = false, worker = false, agent, errors: expected } = {}) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return
   const { defaultBrowserType: _, ...iphone } = playwright.devices["iPhone 13"]
-  const context = await browser.newContext({ ...iphone, timezoneId: "Asia/Manila", serviceWorkers: worker ? "allow" : "block", acceptDownloads: true })
+  const context = await browser.newContext({ ...iphone, ...(agent ? { userAgent: agent } : {}), timezoneId: "Asia/Manila", serviceWorkers: worker ? "allow" : "block", acceptDownloads: true })
   await context.clock.setFixedTime(new Date(NOW))
   await context.addInitScript(
     ([data, skip]) => {
@@ -43,7 +43,7 @@ async function flow(name, seed, run, { first = false, worker = false } = {}) {
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
   const errors = []
-  page.on("pageerror", (e) => errors.push(e.message))
+  page.on("pageerror", (e) => !expected?.test(e.message) && errors.push(e.message))
   page.on("console", (m) => /Content Security Policy/.test(m.text()) && errors.push(m.text()))
   try {
     await page.goto(url)
@@ -437,6 +437,44 @@ await flow("several found entries are moved or deleted together, and undone", co
   await notice(page).getByRole("button", { name: "Undo" }).click()
   await page.waitForTimeout(100)
   assert.deepEqual(await kinds(), before)
+})
+
+await flow(
+  "when nothing can be drawn, there's still a way to the notebook",
+  coffees,
+  async (page) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Intl.NumberFormat.prototype, "format", { get: () => () => { throw new Error("made up") } }) // prettier-ignore
+    })
+    await page.reload()
+    await page.getByText("Tally didn't open").waitFor()
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Save a copy" }).click()])
+    assert.equal(JSON.parse(readFileSync(await download.path(), "utf8")).entries.length, 5)
+  },
+  { errors: /made up/ }
+)
+
+await flow(
+  "inside a chat app's own browser it says so before anything is typed",
+  null,
+  async (page) => {
+    await page.getByText("Tally is open inside another app").waitFor()
+  },
+  { agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/MessengerForiOS;FBAV/500.0]" }
+)
+
+await flow("a restore can be taken back", coffees, async (page) => {
+  await settings(page)
+  await give(page, { app: "tally", version: 2, entries: [entry("z", "2026-12-08", 900, "shoes", { category: "shopping" })], budget: 2000000 })
+  await sheet(page).getByRole("button", { name: "Restore", exact: true }).click()
+  await notice(page)
+    .getByText(/^Restored 1 entry/)
+    .waitFor()
+  assert.equal((await stored(page)).entries.length, 6)
+  await notice(page).getByRole("button", { name: "Undo" }).click()
+  await page.waitForTimeout(300)
+  await page.reload()
+  assert.deepEqual([(await stored(page)).entries.length, (await stored(page)).budget], [5, 0])
 })
 
 await flow("a backup downloads, restores on another phone, and an empty one is refused", coffees, async (page, context) => {

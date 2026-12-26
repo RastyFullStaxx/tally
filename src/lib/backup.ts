@@ -41,6 +41,7 @@ export type Restore = {
   skipped: number // things in the file that can't be read. They're kept, out of every figure
   unreadable: number // how many of those weren't here already
   gone: Gone // what the file has and was removed here later. Kept out unless it's asked for
+  made: { at: number; entries: number } | null // when the file was saved, and with how many entries
 }
 
 /** Whether one version of a thing has all that's in another. */
@@ -164,6 +165,7 @@ export function restoreBackup(current: Data, file: unknown, today = localDate())
   const here = new Map(current.entries.map((e) => [e.id, e]))
   const theirs = new Map(incoming.entries.map((e) => [e.id, e]))
   const data = merge(current, asAnAddition(current, incoming))
+  const at = Date.parse(String((file as { exportedAt?: unknown }).exportedAt))
   const added = data.entries.filter((e) => !here.has(e.id)).length
   return {
     data,
@@ -176,6 +178,7 @@ export function restoreBackup(current: Data, file: unknown, today = localDate())
     skipped: Math.max(read.skipped, incoming.unread?.length ?? 0),
     unreadable: (data.unread?.length ?? 0) - (current.unread?.length ?? 0),
     gone: goneFrom(data, incoming),
+    made: at ? { at, entries: incoming.entries.length } : null,
   }
 }
 
@@ -216,7 +219,7 @@ export function bringBack(data: Data, was: Data, now: number): Data {
 }
 
 // A note typed as "=1+1" or "-50 refund" must stay text: spreadsheets would run it as a formula.
-const FORMULA = /^[=+\-@\t\r]/
+const FORMULA = /^\s*[=+\-@＝＋－＠]|^[\t\r\n]/
 
 /** One CSV field: a guard on formula-like notes, and quotes around commas, quotes and line breaks (RFC 4180). */
 function csvField(value: string) {

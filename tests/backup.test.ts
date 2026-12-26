@@ -4,9 +4,11 @@ process.env.TZ = "Asia/Manila"
 
 import assert from "node:assert/strict"
 import test from "node:test"
+import { backTo } from "../src/lib/back-to.ts"
 import { bringBack, inWords, restoreBackup, toBackup, toCsv } from "../src/lib/backup.ts"
 import { bookOf } from "../src/lib/book.ts"
-import { editEntry, removeEntries, withoutCheck, withoutGoal, withoutPlanned } from "../src/lib/ledger.ts"
+import { budgetFor, setBudget } from "../src/lib/budget.ts"
+import { editEntry, removeEntries, withAside, withBill, withCarry, withGoal, withoutCheck, withoutGoal, withoutPlanned, withQuiet } from "../src/lib/ledger.ts"
 import { savingsOf } from "../src/lib/goals.ts"
 import { merge, readData } from "../src/lib/merge.ts"
 import { withoutCategory } from "../src/lib/own-categories.ts"
@@ -319,4 +321,51 @@ test("the spreadsheet adds up to what Tally says, and can't run a formula", () =
   const phone = entry("p", 12000, { note: "phone and case", category: "shopping", goal: "g", covered: 1000000, parts: [{ category: "other", amount: 100000 }] })
   const paid = toCsv([phone], undefined, [{ id: "g", name: "Phone", amount: 1000000, at: 1 }]).trim().split("\r\n").slice(1) // prettier-ignore
   assert.deepEqual(paid.map((r) => r.split(",").slice(-2)), [["Phone", "10000.00"], ["Phone", ""]]) // prettier-ignore
+})
+
+test("a restore that's taken back leaves the notebook as it was, also after the second copy is merged in", () => {
+  // What a person sees of a notebook: no times, and each month's budget in place of when it was set.
+  const seen = (d: Data) => {
+    const { entries, goals, planned, checks, categories, bills, quiet, carry, aside, muted } = merge(d, d)
+    const lists = [entries, goals, planned, checks, categories].map((x) => (x ?? []).map((y) => ({ ...y, at: 0, updatedAt: 0 })).sort((a, b) => (a.id < b.id ? -1 : 1)))
+    const months = ["2026-12", "2027-01", "2027-06"].map((m) => budgetFor(d, m)).map((b) => (b ? [b.amount, b.limits ?? null] : [0, null]))
+    return JSON.parse(JSON.stringify([lists, months, bills ?? {}, quiet ?? [], carry ?? null, aside ?? null, muted ?? []])) as unknown
+  }
+  let seed = 7
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]
+  const T = Date.parse("2026-12-01T00:00:00Z")
+  const some = (who: string): Data => {
+    let d: Data = {
+      entries: Array.from({ length: 6 }, (_, i) => entry(random() < 0.4 ? `both${i}` : `${who}${i}`, 100 * (i + 1), { createdAt: T + i, category: "food" })),
+      budget: random() < 0.5 ? 1000000 : 0,
+    }
+    for (let i = 0; i < 8; i++) {
+      const at = T + Math.floor(random() * 1e8)
+      d = pick([
+        () => withCarry(d, { auto: random() < 0.5 }, at),
+        () => withAside(d, pick([5, 10, undefined]), at),
+        () => withBill(d, pick(["rent", "gym"]), pick(["bill", "not", null]), at),
+        () => withQuiet(d, pick(["2026-12-03", "2026-12-04"]), at),
+        () => setBudget(d, pick(["2026-11", "2026-12", "2027-01"]), pick([0, 1000000, 2000000]), undefined, at),
+        () => withGoal(d, { id: pick(["goal", "g2", "g9"]), name: pick(["Laptop", "Trip"]), amount: 100, rest: random() < 0.3 || undefined, at }),
+        () => removeEntries(d, [pick(d.entries).id], at).data,
+        () => editEntry(d, { ...pick(d.entries), amount: 7 }, at),
+        () => (d.goals?.length ? withoutGoal(d, pick(d.goals).id, at) : d),
+      ])()
+      if (!d.entries.length) d = { ...d, entries: [entry(`${who}x`, 5)] }
+    }
+    return d
+  }
+  for (let i = 0; i < 300; i++) {
+    const [here, other] = [some("a"), some("b")]
+    const restored = merge(here, restoreBackup(here, file(other)).data)
+    const undone = backTo(restored, here, T + 2e8)
+    for (const [how, d] of [
+      ["at once", undone],
+      ["merged into", merge(undone, restored)],
+      ["merged with", merge(restored, undone)],
+    ] as const)
+      assert.deepEqual(seen(d), seen(here), `round ${i}, ${how}`)
+  }
 })
